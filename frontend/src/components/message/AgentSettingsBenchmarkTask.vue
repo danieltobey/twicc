@@ -33,7 +33,7 @@ function onTaskTypeChange(event) {
 }
 
 function onDifficultyInput(event) {
-    store.setDifficulty(event.target.value)
+    store.setDifficulty(Number(event.target.value) * 100 / 9)
 }
 </script>
 
@@ -57,9 +57,9 @@ function onDifficultyInput(event) {
                 class="task-control"
                 size="small"
                 :min.prop="0"
-                :max.prop="100"
+                :max.prop="9"
                 :step.prop="1"
-                :value.prop="store.difficulty"
+                :value.prop="Math.round(store.difficulty * 9 / 100)"
                 :aria-label="$t('session.agentSettings.benchmark.difficulty')"
                 @input="onDifficultyInput"
             ></wa-slider>

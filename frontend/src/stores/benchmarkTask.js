@@ -13,7 +13,7 @@ import { TASK_TYPES } from '../utils/benchmarkScores.js'
 export const useBenchmarkTaskStore = defineStore('benchmarkTask', {
     state: () => ({
         taskType: 'general',
-        difficulty: 50,
+        difficulty: 56,
         favor: 'cost',
         autoSelectBest: false,
         defaultProviderOnly: false,

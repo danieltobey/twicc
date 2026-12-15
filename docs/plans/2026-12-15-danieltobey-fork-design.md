@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 18. F1–F4, F6 and F8–F32 are approved and built on `daniel`.**
+Status: **revision 19. F1–F4, F6 and F8–F32 are approved and built on `daniel`; F33–F34 requested.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -567,6 +567,18 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Preserve update detection on package version changes when build IDs are
   unavailable. A matching build shows no prompt.
 - Settings: no new settings.
+
+### F33. Context usage after Codex compaction — requested 2026-12-15
+
+- Show the context size Codex reports in its post-compaction token snapshot
+  immediately, even when the cumulative billing total has not changed.
+- Preserve cost deduplication and replace the snapshot with the next measured usage.
+
+### F34. Task difficulty slider — requested 2026-12-15
+
+- Offer ten positions across the full difficulty range in both model pickers.
+- Start at the position just above the midpoint, with the displayed position and
+  scoring value in agreement.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
