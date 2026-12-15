@@ -110,7 +110,9 @@ const paceItems = computed(() => {
 })
 
 // The pace the strip's gauge shows: the selected box, else the whole window's.
-const shownPace = computed(() => paceItems.value.find(item => item.key === selectedPace.value) ?? paceItems.value.find(item => item.key === 'window') ?? null)
+// The popover shows one period; its selection is that period's own.
+const periodKey = computed(() => props.roundToHour ? 'seven-day' : 'five-hour')
+const shownPace = computed(() => paceItems.value.find(item => item.key === selectedPace.value[periodKey.value]) ?? paceItems.value.find(item => item.key === 'window') ?? null)
 const stripPace = computed(() => shownPace.value ? paceGaugeState(shownPace.value.rate) : null)
 
 const costItems = computed(() => {
@@ -195,7 +197,7 @@ const costItems = computed(() => {
                     class="quota-tip-pace-box"
                     :class="{ 'is-selected': shownPace?.key === item.key }"
                     :aria-pressed="shownPace?.key === item.key"
-                    @click="selectedPace = item.key"
+                    @click="selectedPace[periodKey] = item.key"
                 >
                     <small>{{ item.label }}</small>
                     <strong :class="`quota-tip-pace-${item.severity}`">{{ item.value }}</strong>

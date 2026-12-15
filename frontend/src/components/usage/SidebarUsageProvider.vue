@@ -44,14 +44,15 @@ function usedCells(source) {
 
 // The rate the pace gauge shows, following the popover's selection: the whole window's, or a recent
 // window's when it was picked and has a real measure (else the whole window's).
-function selectedPaceRate(data) {
-    const recent = selectedPace.value === 'long' ? data.recentLong : selectedPace.value === 'short' ? data.recentShort : null
+function selectedPaceRate(data, period) {
+    const chosen = selectedPace.value[period]
+    const recent = chosen === 'long' ? data.recentLong : chosen === 'short' ? data.recentShort : null
     return recent?.rate != null && !recent.isFallback ? recent.rate : data.burnRate
 }
 
 // The gauge takes the colour of the pace it shows (its band), red when the quota is used up.
-function paceColor(data) {
-    const severity = getUsedPct(data) >= 100 ? 'danger' : getPaceSeverity(selectedPaceRate(data))
+function paceColor(data, period) {
+    const severity = getUsedPct(data) >= 100 ? 'danger' : getPaceSeverity(selectedPaceRate(data, period))
     return `var(--wa-color-${severity})`
 }
 
@@ -70,8 +71,8 @@ const rows = computed(() => {
             label: t(periodKey),
             ...usedCells(data),
             timeLeft: time ? formatQuotaDuration(time.leftMs, { wholeDays: true }) : '',
-            pace: paceGaugeState(selectedPaceRate(data)),
-            paceColor: paceColor(data),
+            pace: paceGaugeState(selectedPaceRate(data, period)),
+            paceColor: paceColor(data, period),
         })
     }
     const extra = extraUsage.value
@@ -99,9 +100,9 @@ const rows = computed(() => {
             <wa-icon v-if="isStale" :id="staleId" name="triangle-exclamation" class="usage-stale-icon"></wa-icon>
         </div>
         <div v-for="row in rows" :id="row.id" :key="row.key" class="usage-row">
+            <span class="usage-period">{{ row.label }}</span>
             <span v-if="row.credits != null" class="usage-credits">{{ $t('usage.extra.credits', { count: formatCreditCount(row.credits) }, row.credits) }}</span>
             <div v-else class="usage-track"><div class="usage-track-fill" :style="{ width: row.width, background: row.color }"></div></div>
-            <span class="usage-period">{{ row.label }}</span>
             <span class="usage-percent">{{ row.percent }}</span>
             <span class="usage-time-left">{{ row.timeLeft }}</span>
             <span v-if="row.pace" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.paceColor, '--pace-pos': row.pace.position }"></span>
@@ -234,7 +235,9 @@ const rows = computed(() => {
 .usage-percent {
     text-align: right;
 }
-.usage-period,
+.usage-period {
+    font-weight: var(--wa-font-weight-semibold);
+}
 .usage-time-left {
     color: var(--wa-color-text-quiet);
 }

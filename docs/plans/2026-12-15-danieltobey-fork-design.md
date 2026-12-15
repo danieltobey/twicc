@@ -266,7 +266,8 @@ their bars for consistency."
 - **Pace boxes select the pace shown:** the three boxes ("Quota Window", "Last 1 h", "Last
   30 min", or the 7-day ones) are buttons. The selected box has a heavier border and its
   rate drives the strip's gauge. Default "Quota Window". The choice is shared by every
-  popover and kept while the page is open (not saved across reloads). **It also drives the
+  popover and kept while the page is open (not saved across reloads). **Each period has its own
+  selection** (the 7-day choice does not change the 5-hour one; Daniel, 2026-12-15). **It also drives the
   mini panel's gauges** (F18), row by row: "Last 1 h" / "Last 30 min" show each row's own recent
   rate; a row without a real recent measure falls back to its whole-window pace (Daniel, 2026-12-15).
 - **Bars:** the labels move inside the bars, which are taller (1.5 rem), with the same
@@ -282,7 +283,7 @@ Replaces the one-provider card at the bottom left of the sidebar.
 - One block per enabled provider that has usage data (Claude, then Codex), separated by
   a line. No provider switch in the panel any more.
 - **One grid for the whole panel**, so every element lines up in columns across all rows:
-  provider name | bar | period ("5h", "7d") | % used | time left. The text right of the
+  provider name | period ("5h", "7d", in bold, ahead of the bar; changed 2026-12-15) | bar | % used | time left | pace gauge (F18). The text right of the
   bars is **left-aligned** in its columns, except the percentage, which is
   **right-aligned** (so the digits line up).
 - Bar: quota used, in F13's severity colour. Time left: "27m", "2h 10m", and whole days
