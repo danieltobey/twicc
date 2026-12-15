@@ -448,8 +448,14 @@ frequently. Search should remain a first-class action. Message count, last activ
 all be removed. Context window should move to the bottom, near the model selector below the chat message
 box. The entire claude state window can be removed. Remove the redundant Archive button."
 
-- **Title:** takes all the width the row leaves (ellipsis only when it truly does not fit); the
-  other items on the row keep their natural size.
+- **Title, folder path and branch name share the spare width** (Daniel, 2026-12-15: "If there's
+  excess space in the title bar, we should also expand the branch name and folder path... expand the
+  title, branch, and folder path roughly the same amount so expanding always shows a bit more of
+  everything"). The row uses all its width: the three texts grow together by roughly the same amount
+  of extra width (equal shares of what is left after the other items), each shortening with an
+  ellipsis only when its text truly does not fit; the title never takes everything while the path
+  and branch stay shortened. Shrinking takes from all three in the same way. The path still
+  shortens from its left. The other items (project chip, Search, ⋮) keep their natural size.
 - **Folder icon** (the one before the directory path): a click opens the session's working
   directory (the git working directory; the session's directory when it is not a git one) in the
   system file explorer, **on the machine running TwiCC**. New small backend endpoint; the path comes
