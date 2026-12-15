@@ -72,15 +72,10 @@ const PROVIDER_DEFAULTS_SIMPLE_FIELDS = [
 
 // Resolve the per-choice icon props for a nested "Change Default …" sub-item,
 // reusing the value's real icon from the shared agent-setting icon system:
-//   effort            → coloured 5-bar level SVG (iconSrc)
 //   permission_mode*  → tinted permission glyph (permIcon + permColor)
 //   flag fields       → on/off flag glyph (flagField + flagOn)
-// Returns {} for fields without a per-value icon (e.g. context_max).
+// Returns {} for fields without a per-value icon (e.g. effort, context_max).
 function choiceIconProps(helpers, field, value) {
-    if (field === 'effort') {
-        const iconSrc = helpers.getEffortIconSrc(value)
-        return iconSrc ? { iconSrc } : {}
-    }
     if (field === 'permission_mode' || field === 'permission_mode_if_untrusted') {
         const info = helpers.getChoiceIcon('permission_mode', value)
         return info ? { permIcon: info.icon, permColor: info.color } : {}

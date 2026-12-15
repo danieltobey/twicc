@@ -50,9 +50,8 @@ function richSummaryParts(helpers, bundle, current) {
     const parts = []
 
     // Model (+ folded context suffix) + effort — fused into one part, exactly
-    // like the live summary. The effort renders as a 5-bar level icon glued
-    // after the model label (or standalone when a preset forces effort but not
-    // a model).
+    // like the live summary. The effort is its word after the model label (or
+    // standalone when a preset forces effort but not a model).
     const showModel = shown('selected_model')
     const showEffort = shown('effort')
     const showContext = shown('context_max')
@@ -78,9 +77,8 @@ function richSummaryParts(helpers, bundle, current) {
         const part = { text, forced }
         if (showEffort) {
             const effortValue = val('effort')
-            part.effortSrc = helpers.getEffortIconSrc(effortValue)
-            part.effortLabel = helpers.getChoiceDisplayLabel('effort', effortValue)
-                ?? helpers.getChoiceLabel('effort', effortValue) ?? String(effortValue ?? '')
+            part.effortText = helpers.getChoiceLabel('effort', effortValue) ?? String(effortValue ?? '')
+            part.effortLabel = helpers.getChoiceDisplayLabel('effort', effortValue) ?? part.effortText
             part.forced = part.forced || forcedVs('effort')
         }
         parts.push(part)

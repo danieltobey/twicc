@@ -3,20 +3,21 @@
 // inside the composer's settings chip (the trigger of the agent-settings
 // popover). The provider's helpers compute the parts from the session's
 // ``summaryState`` via ``getSummaryParts(state, { compact: true })``: the model
-// (with its effort level), the permission as its glyph only, and the fast flag
+// (with its effort as a word), the permission as its glyph only, and the fast flag
 // when on. No context size, thinking nor Chrome MCP in this compact form. The
 // chevron that hints the popover is part of the summary.
 //
 // When the chip lacks room (``availableWidth``, given by the composer), the
 // summary gives space back in a fixed order:
 //   1. the provider icon goes (the model name already tells the provider);
-//   2. the model name shrinks with an ellipsis (CSS: the model is the only
+//   2. the chevron goes (a hint, not a setting);
+//   3. the model name shrinks with an ellipsis (CSS: the model is the only
 //      item allowed to shrink) down to its first two letters and the ellipsis,
 //      then to its first letter alone;
-//   3. the settings icons and the chevron go, the last one first; the model
+//   4. the settings icons then the effort go, the last one first; the model
 //      name stays at its first letter then.
 // An item that goes is removed, not hidden, so the chip always has the width
-// of what it shows. Steps 1 and 3 need the natural width of each item: an
+// of what it shows. The steps need the natural width of each item: an
 // invisible copy of the full summary gives it, whatever is shown.
 //
 // The gaps grow with the composer's width, within bounds. A value changed in
@@ -67,12 +68,10 @@ const modelFirst = computed(() => Array.from(modelPart.value?.text ?? '')[0] ?? 
 const modelRest = computed(() => Array.from(modelPart.value?.text ?? '').slice(1).join(''))
 const modelSecond = computed(() => Array.from(modelRest.value)[0] ?? '')
 
-// Every settings icon shows the same ink height as the effort bars, centred
-// on one line, so the row reads as one even band. All the icons (the chevron
+// Every settings icon shows the same ink height, centred on one line, so the row reads as one even band. All the icons (the chevron
 // too) get the same 1.1em box: the browser paints each SVG snapped to a whole
 // CSS pixel from its box's top, so boxes of different heights would land up to
-// half a pixel apart. The effort bars, the provider glyphs and the permission
-// glyphs fill their box exactly (measured on the rendered pixels, the stroke
+// half a pixel apart. The provider glyphs and the permission glyphs fill their box exactly (measured on the rendered pixels, the stroke
 // included). The bolt overflows its box (GLYPH_INK: share of the box height
 // its ink covers): a ``scale`` (paint only, the box stays) brings its ink back
 // to the box height. All in em: the result follows the user's font size. Here
@@ -84,12 +83,12 @@ function glyphStyle(ink) {
     return ink ? { scale: `${1 / ink}` } : null
 }
 
-// The icons after the model, in display order; the last ones go first.
+// The effort and the icons after the model, in display order; the last ones go first.
 const tailItems = computed(() => {
     const items = []
     const model = modelPart.value
-    if (model?.effortSrc) {
-        items.push({ key: 'effort', kind: 'effort', src: model.effortSrc, label: model.effortLabel, pending: isPending('effort') })
+    if (model?.effortText) {
+        items.push({ key: 'effort', kind: 'effort', text: model.effortText, label: model.effortLabel, pending: isPending('effort') })
     }
     parts.value.slice(1).forEach((part, i) => {
         if (part.field) {
@@ -138,15 +137,21 @@ function relayout() {
         return
     }
     showProvider.value = false
-    if (total([widthOf('ellipsis'), ...tailWidths]) <= room) {
+    if (total([widthOf('model'), ...tailWidths]) <= room) {
+        modelInitialOnly.value = false
+        return
+    }
+    // The chevron is the last item of the tail.
+    let count = tailWidths.length - 1
+    tailCount.value = count
+    if (total([widthOf('ellipsis'), ...tailWidths.slice(0, count)]) <= room) {
         // The name shrinks in CSS, down to its first two letters and the ellipsis.
         modelInitialOnly.value = false
         return
     }
     modelInitialOnly.value = true
-    let count = tailWidths.length
     while (count > 0 && total([widthOf('first'), ...tailWidths.slice(0, count)]) > room) count--
-    tailCount.value = count === tailWidths.length ? Infinity : count
+    tailCount.value = count
 }
 
 watch(() => props.availableWidth, relayout)
@@ -174,7 +179,7 @@ const iconId = (key) => `${uid}-icon-${key}`
             class="summary-item"
             :class="{ 'setting-pending': item.pending }"
         >
-            <wa-icon v-if="item.kind === 'effort'" auto-width :src="item.src" :label="item.label" class="summary-effort-icon"></wa-icon>
+            <span v-if="item.kind === 'effort'" class="summary-effort"><span class="summary-effort-dot">·</span>{{ item.text }}</span>
             <SettingFlagIcon v-else-if="item.kind === 'flag'" :field="item.part.field" :on="item.part.on" :label="item.part.label" class="summary-flag" :style="item.glyphStyle" />
             <PermissionModeIcon v-else-if="item.kind === 'permission'" :icon="item.part.permissionIcon" :color="item.part.permissionColor" :label="item.part.text" class="summary-permission-icon" />
             <!-- Affordance hinting the button opens the settings popover (upward). -->
@@ -196,7 +201,7 @@ const iconId = (key) => `${uid}-icon-${key}`
                  before the ellipsis, below that it clips the ellipsis. -->
             <span data-measure="ellipsis" class="summary-model"><span>{{ modelFirst }}</span><span>{{ modelSecond }}…</span></span>
             <span v-for="item in tailItems" :key="item.key" data-measure="tail" class="summary-item">
-                <wa-icon v-if="item.kind === 'effort'" auto-width :src="item.src" class="summary-effort-icon"></wa-icon>
+                <span v-if="item.kind === 'effort'" class="summary-effort"><span class="summary-effort-dot">·</span>{{ item.text }}</span>
                 <SettingFlagIcon v-else-if="item.kind === 'flag'" :field="item.part.field" :on="item.part.on" class="summary-flag" :style="item.glyphStyle" />
                 <PermissionModeIcon v-else-if="item.kind === 'permission'" :icon="item.part.permissionIcon" :color="item.part.permissionColor" class="summary-permission-icon" />
                 <wa-icon v-else name="chevron-up" class="summary-chevron"></wa-icon>
@@ -249,10 +254,18 @@ const iconId = (key) => `${uid}-icon-${key}`
 .summary-item {
     display: inline-flex;
     align-items: center;
+    white-space: nowrap;
+}
+
+.summary-effort {
+    color: var(--wa-color-text-quiet);
+}
+
+.summary-effort-dot {
+    margin-inline-end: var(--summary-gap);
 }
 
 /* One box height for every icon (see GLYPH_INK in the script). */
-.summary-effort-icon,
 .summary-provider-icon,
 .summary-permission-icon,
 .summary-flag,
