@@ -1,8 +1,8 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **APPROVED 2026-12-15 (revision 6)** (F7 dropped: the existing "Keep the icon bar visible when the sidebar is closed" setting covers it; F1 split keyboard/touch); (F6, F7 added; F4 = option b: add the switch, AI titles stay off). F1 approved 2026-12-15; F2/F5 reshaped, F3 placement
-changed, F4 pending Daniel's choice. Nothing below is built yet.
-Date: 2026-12-15. Base: upstream `v1.99.1` (= `upstream/main` today).
+Status: **APPROVED 2026-12-15 (revision 6).** Features F1, F2, F3, F4, F6 (F5 merged into
+F2; F7 dropped: the existing "Keep the icon bar visible when the sidebar is closed"
+setting covers it). Implementation in progress.
 
 ## Goal
 
