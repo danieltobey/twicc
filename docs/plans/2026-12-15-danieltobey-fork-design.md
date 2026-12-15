@@ -369,16 +369,15 @@ end of the chat is visible in the chat window."
 - **The rule:** the chat scrolls for a new message (the one he sends, or one that arrives) **only if
   the end of the chat is visible in the chat window** at that moment ("visible" = within a few pixels of
   the very bottom, as the existing at-bottom test). If he is reading higher up, nothing moves.
-- When the end is visible, behaviour is the existing one (sending places the sent message in the upper
-  half of the view as upstream does; arrivals follow as upstream does when at the end).
+- When the end is visible, sending places the sent message in the upper half of the view as before.
+  Arriving replies follow an active send anchor. Without one, they leave the view in place, even
+  when the user is at the bottom (Q7).
 - Applies to the main chat, on a send and on new items arriving. Not to explicit navigation (End key
   F22, scroll buttons, opening a chat, etc.).
 - A setting "Only scroll on new messages when the end of the chat is visible", per device, **on by
-  default in the `daniel` branch** (off = upstream behaviour: a send always scrolls). It replaces the
-  earlier "Scroll the chat when I send" setting (same stored key may be reused, inverted default
-  handled in the code, no migration needed since it was never set by Daniel).
-- Built first as `feat/no-scroll-on-send` (send never scrolls); being reworked on
-  `feat/scroll-only-at-end` to this rule.
+  default in the `daniel` branch** (off = a send always scrolls). The setting uses `scrollOnlyAtEnd`
+  and replaces the earlier "Scroll the chat when I send" setting.
+- Built on `feat/scroll-only-at-end-impl` and merged into `daniel`.
 
 ### F24. Session header: collapse before wrapping *(fork)* — approved 2026-12-15
 
