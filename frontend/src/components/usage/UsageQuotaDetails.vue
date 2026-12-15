@@ -45,7 +45,7 @@ const showCosts = computed(() => settingsStore.areCostsShown)
             <QuotaStaleContent :quota="quota" />
         </div>
         <!-- Both periods: one card, the provider once, the usage page once (with the 7d period). -->
-        <div v-if="fiveHour && sevenDay" class="usage-details-card usage-details-periods">
+        <div v-if="fiveHour && sevenDay" class="usage-details-card">
             <div class="usage-details-title">
                 <ProviderIcon class="usage-details-provider-icon" :provider="provider" />
                 <span>{{ label }}</span>
@@ -112,14 +112,10 @@ const showCosts = computed(() => settingsStore.areCostsShown)
     min-width: 0;
 }
 
-/* Both periods in one card: a line between them, the period names read as section titles. */
+/* Both periods in one card: a line between them. */
 .usage-details-separator {
     margin-block: var(--wa-space-m);
     border-top: 1px solid var(--divider-color);
-}
-.usage-details-periods :deep(.quota-tip-period) {
-    font-weight: var(--wa-font-weight-semibold);
-    color: var(--wa-color-text-normal);
 }
 
 /* As the head of the 5h / 7d bodies (QuotaTooltipContent). */

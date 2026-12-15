@@ -159,8 +159,8 @@ test('floating surfaces, mobile geometry, and conditional footer replace old con
     for (const edge of ['left', 'bottom']) assert.ok(css.includes(`${edge}: calc(var(--sidebar-toggle-offset) + var(--panel-gap));`))
     const toggleRules = [...css.matchAll(/\.sidebar-toggle \{([^}]*)}/g)].map(match => match[1])
     for (const rule of toggleRules) assert.doesNotMatch(rule, /transition|transform|translate/)
-    assert.match(script, /const hasSidebarFooter = computed\(\(\) => !!\(\(quotaHasUsage.value && quotaComputed.value\) \|\| unauthenticatedProviders.value.length\)\)/)
-    assert.match(source, /<wa-divider v-if="hasSidebarFooter" :class="\{ 'sidebar-footer-divider--usage': quotaHasUsage && quotaComputed \}"><\/wa-divider>\s*<div v-if="hasSidebarFooter" v-show="sidebarOpen" class="sidebar-footer">/)
+    assert.match(script, /const hasSidebarFooter = computed\(\(\) => !!\(usageProviders.value.length \|\| unauthenticatedProviders.value.length\)\)/)
+    assert.match(source, /<wa-divider v-if="hasSidebarFooter" :class="\{ 'sidebar-footer-divider--usage': usageProviders.length \}"><\/wa-divider>\s*<div v-if="hasSidebarFooter" v-show="sidebarOpen" class="sidebar-footer">/)
     assert.match(source, /'sidebar--no-footer': !hasSidebarFooter/)
     assert.match(css, /\.sidebar--no-footer \{\s*padding-bottom: var\(--panel-gap\);/)
     assert.match(css, /@container sidebar \(width <= 50px\) \{[\s\S]*?\.sidebar-header \{\s*visibility: hidden;/)
@@ -201,7 +201,7 @@ function sidebarHarness({ mobile, open, artifacts = false, bookmarkId, bookmarks
         window: {}, document: { getElementById: () => checkbox },
         SIDEBAR_COLLAPSE_THRESHOLD: 50, requestAnimationFrame: () => {},
         settingsStore: { isSidebarRailVisibleWhenClosed: true },
-        quotaHasUsage: ref(false), quotaComputed: ref(null), unauthenticatedProviders: ref([]),
+        usageProviders: ref([]), unauthenticatedProviders: ref([]),
         shallowRef: ref, saveSidebarState: state => saved.push(state),
     }
     const state = script.slice(script.indexOf('const initialSidebarChecked ='), script.indexOf('watch(initialSidebarChecked') >= 0

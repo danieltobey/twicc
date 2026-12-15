@@ -1,16 +1,13 @@
 <script setup>
-// UsageQuotaCard.vue - The compact usage quota card of one provider, as the
-// sidebar footer shows it: a header (provider, last update, stale warning),
+// UsageQuotaCard.vue - The compact usage quota card of one provider in the
+// home's "Usage quotas" module: a header (provider, last update, stale warning),
 // then one bar row per quota (5h, 7d, extra usage). Each row opens its
-// detailed tooltip (QuotaTooltipContent, QuotaExtraUsageContent).
-//
-// Used by the sidebar footer (one provider at a time, which the user can cycle:
-// `canCycleProvider`) and by the home's "Usage quotas" module (one card per
-// provider). The readings come from useProviderQuota().
+// detailed tooltip (QuotaTooltipContent, QuotaExtraUsageContent). The readings
+// come from useProviderQuota().
 import { computed, ref, useId } from 'vue'
 import { useSettingsStore } from '../../stores/settings'
 import { getProviderIcon } from '../../providers'
-import { extraUsageResetDate, resetsAtToDate, useProviderQuota, useUsageTimeFormat } from '../../composables/useProviderQuota'
+import { extraUsageResetDate, resetsAtToDate, useProviderQuota, useQuotaTooltipTrigger, useUsageTimeFormat } from '../../composables/useProviderQuota'
 import { formatCreditCount } from '../../utils/usage'
 import AppTooltip from '../ui/AppTooltip.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
@@ -20,13 +17,11 @@ import QuotaStaleContent from './QuotaStaleContent.vue'
 
 const props = defineProps({
     provider: { type: String, required: true },
-    /** The header and the tooltips offer to show the next provider (`cycle-provider`). */
-    canCycleProvider: { type: Boolean, default: false },
     /** Placement of the row tooltips. */
     tooltipPlacement: { type: String, default: 'right' },
 })
 
-const emit = defineEmits(['cycle-provider', 'open-graph'])
+const emit = defineEmits(['open-graph'])
 
 const settingsStore = useSettingsStore()
 const quota = useProviderQuota(() => props.provider)
@@ -38,7 +33,7 @@ const { useRelativeTime, relativeFormat, formatAbsolute } = useUsageTimeFormat()
 const providerIcon = computed(() => getProviderIcon(props.provider))
 const showCosts = computed(() => settingsStore.areCostsShown)
 
-// Unique anchors: several cards can live in the page (the sidebar, the home).
+// Unique anchors: several cards live in the page.
 const uid = useId()
 const ids = {
     provider: `${uid}-provider`,
@@ -48,17 +43,7 @@ const ids = {
     extra: `${uid}-extra`,
 }
 
-// Tooltip trigger: a pointer that hovers keeps hover/focus; a touch pointer uses
-// click only, so a tap toggles the tooltip (re-tapping the same row hides it,
-// freeing the view to reach another row). Mixing hover with click on touch would
-// race (synthetic mouseover re-shows what the click just hid), hence click-only.
-//
-// The condition is the pointer's hover capability, NOT the viewport width: a wide
-// touch screen (unfolded foldable, tablet) would otherwise keep the hover trigger,
-// where the tap-emulated mouseover opens the tooltip and nothing ever closes it —
-// the sticky :hover stays on the anchor, so wa-tooltip's mouseout handler returns
-// before it schedules the hide.
-const tooltipTrigger = computed(() => (settingsStore.isTouchDevice ? 'click' : 'hover focus'))
+const tooltipTrigger = useQuotaTooltipTrigger()
 
 // Each row's tooltip can cycle to the other period; it opens on its own row's period.
 const fiveHourTooltipPeriod = ref('five-hour')
@@ -98,25 +83,16 @@ function timeLaneWidth(period) {
 <template>
     <div class="usage-card">
         <div class="usage-header">
-            <div
-                :id="ids.provider"
-                class="usage-provider-group"
-                :class="{ 'usage-provider-group-clickable': canCycleProvider }"
-                @click="canCycleProvider && emit('cycle-provider')"
-            >
+            <div :id="ids.provider" class="usage-provider-group">
                 <ProviderIcon
                     v-if="providerIcon"
                     class="usage-provider-icon"
                     :provider="provider"
                 />
                 <span class="usage-provider-name">{{ label }}</span>
-                <wa-icon v-if="canCycleProvider" class="usage-switch" name="arrow-right-arrow-left"></wa-icon>
             </div>
             <AppTooltip :for="ids.provider" hoist>
-                <div class="usage-provider-tooltip">
-                    <span class="usage-provider-tooltip-name">{{ $t('usage.provider.label', { provider: label }) }}</span>
-                    <span v-if="canCycleProvider" class="usage-provider-tooltip-hint">{{ $t('usage.provider.next') }}</span>
-                </div>
+                <span class="usage-provider-tooltip-name">{{ $t('usage.provider.label', { provider: label }) }}</span>
             </AppTooltip>
             <div class="usage-header-when">
                 <wa-icon v-if="isStale" :id="ids.stale" name="triangle-exclamation" class="quota-stale-icon"></wa-icon>
@@ -151,16 +127,14 @@ function timeLaneWidth(period) {
                 </span>
             </div>
         </div>
-        <AppTooltip v-if="fiveHour" :for="ids.fiveHour" hoist force interactive :keep-open-on="ids.provider" class="quota-tooltip-wide" :placement="tooltipPlacement" :trigger="tooltipTrigger" @wa-show="resetTooltipPeriod($event, 'five-hour')">
+        <AppTooltip v-if="fiveHour" :for="ids.fiveHour" hoist force interactive class="quota-tooltip-wide" :placement="tooltipPlacement" :trigger="tooltipTrigger" @wa-show="resetTooltipPeriod($event, 'five-hour')">
             <QuotaTooltipContent
                 v-bind="fiveHourTooltipData"
                 :provider="provider"
                 :provider-label="label"
-                :can-cycle-provider="canCycleProvider"
                 :can-cycle-period="canCyclePeriod"
                 :show-costs="showCosts"
                 :external-link="externalLink"
-                @cycle-provider="emit('cycle-provider')"
                 @cycle-period="fiveHourTooltipPeriod = fiveHourTooltipData.roundToHour ? 'five-hour' : 'seven-day'"
                 @open-graph="emit('open-graph', fiveHourTooltipData.roundToHour ? 'seven-day' : 'five-hour')"
             />
@@ -187,16 +161,14 @@ function timeLaneWidth(period) {
                 </span>
             </div>
         </div>
-        <AppTooltip v-if="sevenDay" :for="ids.sevenDay" hoist force interactive :keep-open-on="ids.provider" class="quota-tooltip-wide" :placement="tooltipPlacement" :trigger="tooltipTrigger" @wa-show="resetTooltipPeriod($event, 'seven-day')">
+        <AppTooltip v-if="sevenDay" :for="ids.sevenDay" hoist force interactive class="quota-tooltip-wide" :placement="tooltipPlacement" :trigger="tooltipTrigger" @wa-show="resetTooltipPeriod($event, 'seven-day')">
             <QuotaTooltipContent
                 v-bind="sevenDayTooltipData"
                 :provider="provider"
                 :provider-label="label"
-                :can-cycle-provider="canCycleProvider"
                 :can-cycle-period="canCyclePeriod"
                 :show-costs="showCosts"
                 :external-link="externalLink"
-                @cycle-provider="emit('cycle-provider')"
                 @cycle-period="sevenDayTooltipPeriod = sevenDayTooltipData.roundToHour ? 'five-hour' : 'seven-day'"
                 @open-graph="emit('open-graph', sevenDayTooltipData.roundToHour ? 'seven-day' : 'five-hour')"
             />
@@ -238,7 +210,6 @@ function timeLaneWidth(period) {
     padding: var(--wa-space-3xs) 0;
 }
 
-/* Provider icon + name + switch icon: one clickable group that cycles providers. */
 .usage-provider-group {
     display: flex;
     align-items: center;
@@ -246,14 +217,6 @@ function timeLaneWidth(period) {
     min-width: 0;
     padding: var(--wa-space-3xs) var(--wa-space-2xs);
     margin: calc(-1 * var(--wa-space-3xs)) calc(-1 * var(--wa-space-2xs));
-    border-radius: var(--wa-border-radius-m);
-    transition: background 0.12s;
-}
-.usage-provider-group-clickable {
-    cursor: pointer;
-}
-.usage-provider-group-clickable:hover {
-    background: var(--wa-color-neutral-fill-quiet);
 }
 
 .usage-provider-name {
@@ -263,15 +226,6 @@ function timeLaneWidth(period) {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.usage-switch {
-    font-size: var(--wa-font-size-s);
-    color: var(--wa-color-text-quiet);
-    transition: color 0.12s;
-}
-.usage-provider-group-clickable:hover .usage-switch {
-    color: var(--wa-color-text-normal);
 }
 
 .usage-header-when {
@@ -292,50 +246,9 @@ function timeLaneWidth(period) {
     gap: var(--wa-space-xs);
     max-width: 100%;
     padding: var(--wa-space-3xs) 0;
-    position: relative;
 }
 .usage-quota + .usage-quota {
     border-top: 1px solid var(--divider-color);
-}
-
-/* Hover-safe bridge for the interactive quota tooltips.
- *
- * These tooltips hold buttons ("View graph", the external link) on their last
- * row, i.e. right at the ~8px gap wa-tooltip leaves between the anchor and the
- * tooltip body (its `distance` default). To reach a button the pointer must
- * cross that gap. wa-tooltip bridges it with its own "hover-bridge" — but that
- * bridge is a `position: fixed` element clipped via `clip-path` to viewport
- * coordinates from getBoundingClientRect(), while the tooltip body itself is
- * rendered in the browser top layer (native popover). The two only line up when
- * nothing displaces the fixed element: any ancestor establishing a containing
- * block for fixed descendants (a page-level `filter`/`transform`, e.g. injected
- * by an extension such as Dark Reader) or fractional display scaling shifts the
- * bridge off the gap, so the tooltip is dismissed the instant the pointer leaves
- * the ring — before it reaches the buttons. Reported by users on Chromium; not
- * reproducible on a plain 100%/integer-DPR setup.
- *
- * In the sidebar on desktop the quota tooltips are placed to the right of their
- * row, so the gap to bridge is on the right edge. Extending the anchor's own
- * hit-area rightward keeps `anchor:matches(':hover')` true across the gap (the
- * condition wa-tooltip re-checks on mouseout), independent of that coordinate
- * math. The strip is transparent, sits beside the row (never over it), and stays
- * below the top-layer tooltip, so it never blocks the buttons. (On a touch device
- * the tooltip is shown on tap, not on hover, so this bridge is a no-op there.)
- *
- * This strip only covers the row's own height, so it misses a diagonal move
- * towards a button further down a tall tooltip. AppTooltip's `interactive` prop
- * is what actually makes the crossing safe, whatever its shape; the strip stays
- * because it keeps the straight-across move instant, with no timer involved. */
-.usage-quota::after,
-.quota-stale-icon::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 100%;
-    /* Slightly wider than the tooltip's 8px distance so it overlaps the
-       tooltip body with no bare pixel in between. */
-    width: 12px;
 }
 
 .usage-provider-icon {
@@ -344,20 +257,8 @@ function timeLaneWidth(period) {
     flex: 0 0 auto;
 }
 
-.usage-provider-tooltip {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--wa-space-3xs);
-}
-
 .usage-provider-tooltip-name {
     font-weight: var(--wa-font-weight-bold);
-}
-
-.usage-provider-tooltip-hint {
-    font-size: var(--wa-font-size-2xs);
-    color: var(--wa-color-text-quiet);
 }
 
 /* ── C′ quota bar: dual usage/time lanes + burn chip + stacked meta ── */
@@ -489,7 +390,7 @@ html.wa-dark .usage-burn-chip-danger {
 /* Two stacked lines (period label + reset time), but the reset line only exists
    once the period has started. Reserve its height and center the block, so a row
    without a reset time keeps the same height (the label stays centered instead of
-   jumping up) and the footer no longer resizes when switching provider. */
+   jumping up). */
 .usage-quota-info {
     display: flex;
     flex-direction: column;
@@ -498,17 +399,6 @@ html.wa-dark .usage-burn-chip-danger {
     min-height: calc(1.2 * (var(--wa-font-size-xs) + var(--wa-font-size-2xs)));
     line-height: 1.2;
     flex: 0 0 auto;
-}
-
-/* Hide the labels only in a genuinely narrow sidebar. The stacked one-row-per-quota
-   layout leaves more horizontal room than the old side-by-side rings, so this kicks
-   in much later (150px) than the original ≤13rem breakpoint. Outside the sidebar
-   (the home), no `sidebar` container: the labels always show. */
-@container sidebar (width <= 150px) {
-    .usage-quota-info,
-    .usage-provider-name {
-        display: none;
-    }
 }
 
 .usage-quota-label {
@@ -525,7 +415,7 @@ html.wa-dark .usage-burn-chip-danger {
 /* The rich 5h / 7d body sizes the tooltip (wa-tooltip caps it at 30ch by default); it stays
    inside the viewport. */
 .quota-tooltip-wide {
-    --max-width: min(24rem, calc(100vw - 2rem));
+    --max-width: min(26rem, calc(100vw - 2rem));
 }
 /* One even inset all around (the theme's body padding is tighter and uneven). */
 .quota-tooltip-wide::part(body) {
@@ -535,7 +425,5 @@ html.wa-dark .usage-burn-chip-danger {
 .quota-stale-icon {
     color: var(--wa-color-warning);
     font-size: var(--wa-font-size-l);
-    /* position: relative — see .usage-quota::after (hover-safe tooltip bridge). */
-    position: relative;
 }
 </style>

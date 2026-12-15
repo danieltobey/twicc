@@ -86,10 +86,10 @@ test('ProjectView: the sidebar divider and header classes use the conditions of 
     assert.equal(footerDivider.tag, 'wa-divider')
     assert.equal(branch(footerDivider, aside), 'hasSidebarFooter')
     assert.equal(branch(footer, aside), 'hasSidebarFooter')
-    assert.equal(directive(footerDivider, 'bind', 'class').exp.content, "{ 'sidebar-footer-divider--usage': quotaHasUsage && quotaComputed }")
+    assert.equal(directive(footerDivider, 'bind', 'class').exp.content, "{ 'sidebar-footer-divider--usage': usageProviders.length }")
     const usage = footer.children.filter(c => c.type === ELEMENT).filter(c => (staticAttr(c, 'class') ?? '').split(' ').includes('sidebar-footer-usage'))
     assert.equal(usage.length, 1)
-    assert.equal(branch(usage[0], footer), 'quotaHasUsage && quotaComputed')
+    assert.equal(branch(usage[0], footer), 'usageProviders.length')
     // The other direct wa-divider children of the sidebar are not followed by the list or the footer.
     assert.equal(kids.filter(k => k.tag === 'wa-divider').length, 2)
 })

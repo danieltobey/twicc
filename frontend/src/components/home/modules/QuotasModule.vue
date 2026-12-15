@@ -1,9 +1,8 @@
 <script setup>
 // Home module: the usage quotas of every enabled provider that has some, in
-// their compact form (the sidebar footer's card, UsageQuotaCard), one under
-// the other in one home card. Each row opens its detailed tooltip; "View graph"
-// opens the usage graph of that provider. Without usage data, the module is
-// hidden.
+// their compact form (UsageQuotaCard), one under the other in one home card.
+// Each row opens its detailed tooltip; "View graph" opens the usage graph of
+// that provider. Without usage data, the module is hidden.
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { providerHasUsage, useUsageProviders } from '../../../composables/useProviderQuota'
@@ -43,7 +42,7 @@ async function openGraph(provider, period) {
 </template>
 
 <style scoped>
-/* The home cards' look; the inset is the sidebar card's own (ProjectView, .sidebar-footer-usage). */
+/* The home cards' look; the inset is the sidebar panel's own (ProjectView, .sidebar-footer-usage). */
 .quotas-module-card {
     padding: var(--wa-space-xs) var(--wa-space-s);
     background-color: var(--block-card-bg);

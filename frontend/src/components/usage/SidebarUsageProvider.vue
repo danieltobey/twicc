@@ -1,0 +1,267 @@
+<script setup>
+// SidebarUsageProvider.vue - One provider's block in the sidebar's usage panel:
+// its name, then one row per quota (5h, 7d, extra usage). Each row opens its
+// detailed popover. The columns are those of the panel's grid (SidebarUsagePanel).
+import { computed, useId } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { extraUsageResetDate, useProviderQuota, useQuotaTooltipTrigger, useUsageTimeFormat } from '../../composables/useProviderQuota'
+import { formatCreditCount, formatQuotaDuration, getQuotaTime, getUsedPct } from '../../utils/usage'
+import AppTooltip from '../ui/AppTooltip.vue'
+import ProviderIcon from '../ui/ProviderIcon.vue'
+import QuotaExtraUsageContent from './QuotaExtraUsageContent.vue'
+import QuotaPopover from './QuotaPopover.vue'
+import QuotaStaleContent from './QuotaStaleContent.vue'
+
+const props = defineProps({
+    provider: { type: String, required: true },
+    /** Every provider of the panel: the popovers can switch between them. */
+    providers: { type: Array, required: true },
+    /** Placement of the row popovers. */
+    tooltipPlacement: { type: String, default: 'right' },
+})
+
+// `open-graph` (provider, period)
+const emit = defineEmits(['open-graph'])
+
+const { t, locale } = useI18n()
+const quota = useProviderQuota(() => props.provider)
+const { label, fiveHour, sevenDay, fiveHourColor, sevenDayColor, extraUsage, extraColor, now, fetchedDate, isStale } = quota
+const { useRelativeTime, relativeFormat, formatAbsolute } = useUsageTimeFormat()
+const trigger = useQuotaTooltipTrigger()
+
+const uid = useId()
+const nameId = `${uid}-name`
+const staleId = `${uid}-stale`
+
+function usedCells(source) {
+    const used = getUsedPct(source)
+    return {
+        width: `${Math.min(used, 100)}%`,
+        percent: new Intl.NumberFormat(locale.value, { style: 'percent' }).format(used / 100),
+    }
+}
+
+const rows = computed(() => {
+    const result = []
+    for (const [period, data, color, periodKey] of [
+        ['five-hour', fiveHour.value, fiveHourColor.value, 'usage.period.fiveHoursShort'],
+        ['seven-day', sevenDay.value, sevenDayColor.value, 'usage.period.sevenDaysShort'],
+    ]) {
+        if (!data) continue
+        const time = getQuotaTime(data, now.value)
+        result.push({
+            key: period,
+            id: `${uid}-${period}`,
+            color,
+            label: t(periodKey),
+            ...usedCells(data),
+            timeLeft: time ? formatQuotaDuration(time.leftMs, { wholeDays: true }) : '',
+        })
+    }
+    const extra = extraUsage.value
+    if (extra) {
+        const row = { key: 'extra', id: `${uid}-extra`, color: extraColor.value, label: t('usage.extra.label') }
+        if (extra.utilization != null) {
+            Object.assign(row, usedCells(extra), { timeLeft: formatQuotaDuration(extraUsageResetDate() - now.value, { wholeDays: true }) })
+        } else if (extra.remainingCredits != null) {
+            // A balance without a limit (Codex): no share to draw.
+            row.credits = Math.round(extra.remainingCredits)
+        }
+        result.push(row)
+    }
+    return result
+})
+</script>
+
+<template>
+    <div class="usage-block">
+        <div class="usage-name" :style="{ gridRow: `1 / span ${rows.length}` }">
+            <span :id="nameId" class="usage-name-label">
+                <ProviderIcon class="usage-name-icon" :provider="provider" />
+                <span class="usage-name-text">{{ label }}</span>
+            </span>
+            <wa-icon v-if="isStale" :id="staleId" name="triangle-exclamation" class="usage-stale-icon"></wa-icon>
+        </div>
+        <div v-for="row in rows" :id="row.id" :key="row.key" class="usage-row">
+            <span v-if="row.credits != null" class="usage-credits">{{ $t('usage.extra.credits', { count: formatCreditCount(row.credits) }, row.credits) }}</span>
+            <div v-else class="usage-track"><div class="usage-track-fill" :style="{ width: row.width, background: row.color }"></div></div>
+            <span class="usage-period">{{ row.label }}</span>
+            <span class="usage-percent">{{ row.percent }}</span>
+            <span class="usage-time-left">{{ row.timeLeft }}</span>
+        </div>
+
+        <AppTooltip :for="nameId" hoist force :trigger="trigger">
+            <div class="usage-name-tooltip">
+                <strong>{{ $t('usage.provider.label', { provider: label }) }}</strong>
+                <span v-if="fetchedDate" class="usage-name-tooltip-when">
+                    <span>{{ $t('usage.lastUpdate') }}</span>
+                    <wa-relative-time v-if="useRelativeTime" :date.prop="fetchedDate" :format="relativeFormat" numeric="always" sync></wa-relative-time>
+                    <span v-else>{{ formatAbsolute(fetchedDate) }}</span>
+                </span>
+            </div>
+        </AppTooltip>
+        <!-- Above its icon: to the right, it would cover the rows. -->
+        <AppTooltip v-if="isStale" :for="staleId" hoist force interactive placement="top-start" class="usage-stale-popover" :trigger="trigger">
+            <QuotaStaleContent :quota="quota" />
+        </AppTooltip>
+        <template v-for="row in rows" :key="row.key">
+            <AppTooltip v-if="row.key === 'extra'" :for="row.id" hoist force interactive :placement="tooltipPlacement" :trigger="trigger">
+                <QuotaExtraUsageContent :quota="quota" />
+            </AppTooltip>
+            <QuotaPopover
+                v-else
+                :for="row.id"
+                :provider="provider"
+                :period="row.key"
+                :providers="providers"
+                :placement="tooltipPlacement"
+                @open-graph="(shownProvider, period) => emit('open-graph', shownProvider, period)"
+            />
+        </template>
+    </div>
+</template>
+
+<style scoped>
+/* Subgrids all the way down: every cell sits in the panel's own columns. */
+.usage-block {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+}
+.usage-block + .usage-block {
+    margin-top: var(--wa-space-2xs);
+    padding-top: var(--wa-space-2xs);
+    border-top: 1px solid var(--divider-color);
+}
+
+.usage-name {
+    grid-column: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--wa-space-2xs);
+    min-width: 0;
+}
+.usage-name-label {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    font-weight: var(--wa-font-weight-semibold);
+}
+.usage-name-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.usage-name-icon {
+    display: none;
+    font-size: var(--wa-font-size-l);
+}
+
+.usage-row {
+    grid-column: 2 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    padding-block: var(--wa-space-3xs);
+    position: relative;
+}
+
+.usage-track {
+    height: 0.45rem;
+    border-radius: var(--wa-border-radius-pill);
+    background: var(--progress-track);
+    overflow: hidden;
+}
+.usage-track-fill {
+    height: 100%;
+}
+.usage-credits {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.usage-percent {
+    text-align: right;
+}
+.usage-period,
+.usage-time-left {
+    color: var(--wa-color-text-quiet);
+}
+
+/* A narrow sidebar: the time left goes first, then every other text (the provider's icon takes
+   the place of its name). The panel drops the matching columns at the same widths. */
+@container sidebar (width <= 13.5rem) {
+    .usage-time-left {
+        display: none;
+    }
+}
+@container sidebar (width <= 150px) {
+    .usage-name-text,
+    .usage-period,
+    .usage-percent {
+        display: none;
+    }
+    .usage-name-icon {
+        display: inline-flex;
+    }
+}
+
+/* Hover-safe bridge for the interactive popovers.
+ *
+ * These popovers hold buttons ("View graph", the external link) on their last
+ * row, i.e. right at the gap wa-tooltip leaves between the anchor and the
+ * tooltip body (its `distance`). To reach a button the pointer must
+ * cross that gap. wa-tooltip bridges it with its own "hover-bridge" — but that
+ * bridge is a `position: fixed` element clipped via `clip-path` to viewport
+ * coordinates from getBoundingClientRect(), while the tooltip body itself is
+ * rendered in the browser top layer (native popover). The two only line up when
+ * nothing displaces the fixed element: any ancestor establishing a containing
+ * block for fixed descendants (a page-level `filter`/`transform`, e.g. injected
+ * by an extension such as Dark Reader) or fractional display scaling shifts the
+ * bridge off the gap, so the tooltip is dismissed the instant the pointer leaves
+ * the row — before it reaches the buttons. Reported by users on Chromium; not
+ * reproducible on a plain 100%/integer-DPR setup.
+ *
+ * On desktop the popovers are placed to the right of their row, so the gap to
+ * bridge is on the right edge. Extending the anchor's own hit-area rightward
+ * keeps `anchor:matches(':hover')` true across the gap (the condition wa-tooltip
+ * re-checks on mouseout), independent of that coordinate math. The strip is
+ * transparent, sits beside the row (never over it), and stays below the top-layer
+ * tooltip, so it never blocks the buttons. (On a touch device the tooltip is shown
+ * on tap, not on hover, so this bridge is a no-op there.)
+ *
+ * This strip only covers the row's own height, so it misses a diagonal move
+ * towards a button further down a tall tooltip. AppTooltip's `interactive` prop
+ * is what actually makes the crossing safe, whatever its shape; the strip stays
+ * because it keeps the straight-across move instant, with no timer involved. */
+.usage-row::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    /* Slightly wider than the tooltip's distance so it overlaps the
+       tooltip body with no bare pixel in between. */
+    width: 12px;
+}
+.usage-stale-icon {
+    color: var(--wa-color-warning);
+    font-size: var(--wa-font-size-m);
+    flex: 0 0 auto;
+}
+/* Room for the full date of the last update on one line. */
+.usage-stale-popover {
+    --max-width: min(22rem, calc(100vw - 2rem));
+}
+
+.usage-name-tooltip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--wa-space-3xs);
+}
+.usage-name-tooltip-when {
+    display: flex;
+    gap: var(--wa-space-2xs);
+    font-size: var(--wa-font-size-2xs);
+    color: var(--wa-color-text-quiet);
+}
+</style>

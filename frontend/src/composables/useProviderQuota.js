@@ -1,6 +1,6 @@
 // useProviderQuota.js - The usage quota readings of one provider, shared by
-// the sidebar's quota card and the home's quota modules (UsageQuotaCard,
-// UsageQuotaDetails). It reads the provider's store (`usage`, pushed by the
+// the sidebar's usage panel and the home's quota modules (SidebarUsagePanel,
+// UsageQuotaCard, UsageQuotaDetails). It reads the provider's store (`usage`, pushed by the
 // `usage_updated` WebSocket message) and derives what both views show: the 5h
 // and 7d quotas with their colors, costs and burn chips, the extra usage, the
 // staleness of the data, and the manual refresh.
@@ -22,8 +22,8 @@ const STALE_CHECK_INTERVAL_MS = 60 * 1000
 // refresh timeout is 30s; 40s leaves margin).
 const USAGE_REFRESH_SAFETY_MS = 40000
 
-// One clock for every reader: a minute tick that re-evaluates the staleness,
-// running only while at least one reader is alive.
+// One clock for every reader: a minute tick that re-evaluates the staleness and
+// the time left, running only while at least one reader is alive.
 const staleNow = ref(Date.now())
 let staleReaders = 0
 let staleTimer = null
@@ -80,6 +80,23 @@ export function useUsageTimeFormat() {
         return date ? formatDate(date.getTime() / 1000, { smart: true }) : ''
     }
     return { useRelativeTime, relativeFormat, formatAbsolute }
+}
+
+/**
+ * Tooltip trigger: a pointer that hovers keeps hover/focus; a touch pointer uses
+ * click only, so a tap toggles the tooltip (re-tapping the same row hides it,
+ * freeing the view to reach another row). Mixing hover with click on touch would
+ * race (synthetic mouseover re-shows what the click just hid), hence click-only.
+ *
+ * The condition is the pointer's hover capability, NOT the viewport width: a wide
+ * touch screen (unfolded foldable, tablet) would otherwise keep the hover trigger,
+ * where the tap-emulated mouseover opens the tooltip and nothing ever closes it —
+ * the sticky :hover stays on the anchor, so wa-tooltip's mouseout handler returns
+ * before it schedules the hide.
+ */
+export function useQuotaTooltipTrigger() {
+    const settingsStore = useSettingsStore()
+    return computed(() => (settingsStore.isTouchDevice ? 'click' : 'hover focus'))
 }
 
 /** The reset date of a quota (now when the period has not started). */
@@ -186,7 +203,7 @@ export function useProviderQuota(provider) {
 
     /**
      * The QuotaTooltipContent props of a period. Without the asked period, the
-     * other one (the sidebar's tooltips cycle between both).
+     * other one (the tooltips cycle between both).
      *
      * @param {'five-hour'|'seven-day'} period
      */
@@ -199,6 +216,7 @@ export function useProviderQuota(provider) {
             periodLabel: isSevenDay ? t('usage.period.sevenDays') : t('usage.period.fiveHours'),
             periodShort: isSevenDay ? t('usage.period.sevenDaysShort') : t('usage.period.fiveHoursShort'),
             roundToHour: isSevenDay,
+            now: now.value,
         }
     }
 
@@ -262,6 +280,7 @@ export function useProviderQuota(provider) {
         extraChipText,
         canCyclePeriod,
         periodData,
+        now,
         fetchedDate,
         isStale,
         lastUpdateFormatted,
