@@ -48,6 +48,7 @@ import MessageHistoryPickerPopup from './MessageHistoryPickerPopup.vue'
 import MessageSnippetsBar from './MessageSnippetsBar.vue'
 import MessageSnippetsDialog from './MessageSnippetsDialog.vue'
 import AgentSettingsSummary from './AgentSettingsSummary.vue'
+import ContextUsageRing from './ContextUsageRing.vue'
 import AgentSettingsPopover from './AgentSettingsPopover.vue'
 import CollapsedBar from './CollapsedBar.vue'
 import AsyncQuestions from './AsyncQuestions.vue'
@@ -2287,6 +2288,9 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                         <AgentSettingsSummary :session="session" :settings="settings" :available-width="settingsSummaryWidth" :mark-pending="!isDraft" />
                     </wa-button>
                 </div>
+                <!-- Fork (F27): how full the context window is, beside the settings chip. It is a sibling of
+                     the slot, not inside it, so the chip's measured room (the slot's width) is unchanged. -->
+                <ContextUsageRing :session-id="sessionId" />
                 <AgentSettingsPopover
                     :for="settingsButtonId"
                     :session="session"

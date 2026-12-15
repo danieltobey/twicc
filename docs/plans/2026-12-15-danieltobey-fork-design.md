@@ -1,8 +1,7 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
-`b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18, F19 and F20
-approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F28 approved, in progress.** F5 merged into F2; F7 dropped (the existing
+Status: **revision 13. F1–F4, F6 and F8–F28 are approved and built on `daniel`.**
+F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -379,7 +378,7 @@ end of the chat is visible in the chat window."
   and replaces the earlier "Scroll the chat when I send" setting.
 - Built on `feat/scroll-only-at-end-impl` and merged into `daniel`.
 
-### F24. Session header: collapse before wrapping *(fork)* — approved 2026-12-15
+### F24. Session header: collapse before wrapping *(fork, updated by F27)* — approved 2026-12-15
 
 Daniel, 2026-12-15 (screenshot of the header on a narrow window, buttons wrapped onto new lines):
 "Instead of spilling over into new lines, elements should try to collapse when the window
@@ -472,14 +471,16 @@ box. The entire claude state window can be removed. Remove the redundant Archive
   as today; Pin/Mute show their current state in the menu.
 - **Removed:** the message count, the last-activity time and the model name chips; the process
   "state" chip (turn duration and memory); the second **Archive** button on the right of the process row
-  (Archive is in the overflow menu).
-- **Kept:** the **Interrupt** and **Stop** buttons while a process runs (open question 1).
+  (Archive is in the overflow menu, including at compact height).
+- **Kept:** the **Interrupt** and **Stop** buttons while a process runs (Q8).
 - **Context window ring:** moves to the composer, to the right of / beside the model-settings chip below
   the message box, same information and tooltip as today. It must not disturb that chip's own collapsing
   (F-composer chip) nor the F19 gaps.
 - F24's header collapsing now applies to what is left (title, chips, Search + ⋮, Interrupt/Stop); parts of
   it that no longer have anything to collapse (stats chips, process stats) are removed with them.
 - Project header: unchanged.
+
+*Built on `feat/header-cleanup-impl`. All three labels share the single-line header; in the stacked header, the title fills its row and the folder and branch share theirs.*
 
 ### F28. Queue Send and Interrupt Send *(fork)* — approved 2026-12-15
 
@@ -604,8 +605,11 @@ and `~/.twicc/.env`). Untouched.
   regrow the window, drag back.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
-- F28: verify both key bindings, mode persistence, wide and compact controls, send only after the
-  interrupted turn ends, and draft retention when the interrupt fails.
+- F27: checked equal label growth, the narrow composer, compact header, Share dialog, filtered
+  Timeline, and the localhost folder action with an explorer stub. Backend tests cover the stored
+  directory choice and requests that must never launch the explorer.
+- F28: in Chromium with simulated agent states, checked both key bindings, mode persistence,
+  wide and compact controls, sending after the interrupted turn ends, and draft retention on timeout.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
@@ -622,5 +626,6 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - **Q7** Arriving agent messages (explained in plain words 2026-12-15, awaiting his answer): when the agent writes new messages and he is already looking at the very bottom of the chat, the view does not follow them today (upstream choice). Should it follow in that case? Suggestion: no, not built.
 - ~~Q8~~ Interrupt / Stop kept (F27): yes, keep them.
 - ~~Q9~~ Open folder (F27): **only when connected from the same machine** (Daniel, 2026-12-15).
-- **Q10** Keys (F28): Enter sends in the chosen mode; Ctrl/Cmd+Enter sends in the other mode. Suggestion: yes.
+- **Q10** Keys (F28): When Enter sends, should it use the chosen mode and Ctrl/Cmd+Enter use
+  the other mode? Suggestion: yes. With Enter disabled, Ctrl/Cmd+Enter uses the chosen mode.
 - **Q11** Memory of the choice (F28): per device, default Queue. Suggestion: yes (not per chat).
