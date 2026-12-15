@@ -490,11 +490,11 @@ and `~/.twicc/.env`). Untouched.
 
 ## Open questions
 
-Each has the default I built with; say if you want it otherwise.
+Each has my suggestion, which is what I built with; say if you want it otherwise.
 
-1. **Pace selection and the mini panel:** should choosing a pace box in the popover also change the gauges in the mini panel? Default: no, popover only.
-2. **End key (F22):** should the key press be consumed only when it jumps (default), or always? And should Shift+End (select to end) stay untouched? Default: yes, untouched.
-3. **Scroll on send (F23):** with the setting off, should a view at the very bottom keep following the new answer as it streams? Default: yes (only the jump on send is removed).
+1. **Pace selection and the mini panel:** should choosing a pace box in the popover also change the gauges in the mini panel? Suggestion: no, popover only.
+2. **End key (F22):** should the key press be consumed only when it jumps (default), or always? And should Shift+End (select to end) stay untouched? Suggestion: yes, untouched.
+3. **Scroll on send (F23):** with the setting off, should a view at the very bottom keep following the new answer as it streams? Suggestion: yes (only the jump on send is removed).
 4. **Pegged marker in the strip:** the strip's own colour is the status colour, so "whole bar changes colour when pegged" is shown as a wide marker block, not a recolour. OK?
 5. **Browser tab title:** the "TwiCC" fix is a pushed branch `fix/page-title-casing`; open the upstream PR?
-6. **Header collapse order (F24):** is "action text first, then path/title ellipsis, then secondary stats, then wrap" the order you want? Default: yes.
+6. **Header collapse order (F24):** is "action text first, then path/title ellipsis, then secondary stats, then wrap" the order you want? Suggestion: yes.
