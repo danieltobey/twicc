@@ -1,7 +1,8 @@
 # danieltobey/twicc fork: customizations and upkeep
 
 Status: **revision 11. F1–F4, F6 and F8–F11 approved, built and installed (build
-`2ee0ec4b7`, 2026-12-15). F12–F17 are a DRAFT awaiting Daniel's approval; not built.** F5 merged into F2; F7 dropped (the existing
+`2ee0ec4b7`, 2026-12-15). F12–F17 approved 2026-12-15,
+in progress; not installed yet.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -207,7 +208,7 @@ shown above the message box.
     from the agent shows the popup again.
 - Not part of this: changing what minimize/maximize do.
 
-### F12. Swap icon for "switch" buttons *(PR)* — DRAFT
+### F12. Swap icon for "switch" buttons *(PR)* — approved 2026-12-15
 
 - Every icon that means "switch to the other one" changes from the reload-like circular
   arrows (`repeat`) to **two opposing arrows** (`arrow-right-arrow-left`, already
@@ -216,7 +217,7 @@ shown above the message box.
   Settings footer.
 - Real reload / refresh / undo icons are unchanged.
 
-### F13. Quota popover: clearer top section *(fork)* — DRAFT
+### F13. Quota popover: clearer top section *(fork)* — approved 2026-12-15
 
 Replaces everything above the cost estimates in the popover. Cost estimates and the
 buttons at the bottom are unchanged (their redesign is a later step). Applies wherever
@@ -242,13 +243,13 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
 - **Time bar:** labels above it, "Time **4h 33m** gone" left and "**27m** left" right, in
   time, never a percentage. Neutral colour, nothing drawn on top (no red stripes). Keeps
   counting between data refreshes. Hidden when the period hasn't started.
-- **Pace:** three boxes, "Quota Window", then the two recent windows ("1 h" and "30 min"
-  for 5 hours; "24 h" and "12 h" for 7 days), each a multiplier like "1.1×" in its
+- **Pace:** three boxes, "Quota Window", then the two recent windows ("Last 1 h" and
+  "Last 30 min" for 5 hours; "Last 24 h" and "Last 12 h" for 7 days), each a multiplier like "1.1×" in its
   severity colour. 1× = using quota exactly as fast as time passes. A recent window with
   no data is left out, as today. No explanatory text.
 - Text meets 4.5:1 contrast in light and dark (3:1 for the large pace figures).
 
-### F14. Sidebar usage panel: both providers, with time left *(fork)* — DRAFT
+### F14. Sidebar usage panel: both providers, with time left *(fork)* — approved 2026-12-15
 
 Replaces the one-provider card at the bottom left of the sidebar.
 
@@ -256,7 +257,8 @@ Replaces the one-provider card at the bottom left of the sidebar.
   a line. No provider switch in the panel any more.
 - **One grid for the whole panel**, so every element lines up in columns across all rows:
   provider name | bar | period ("5h", "7d") | % used | time left. The text right of the
-  bars is **left-aligned** in its columns.
+  bars is **left-aligned** in its columns, except the percentage, which is
+  **right-aligned** (so the digits line up).
 - Bar: quota used, in F13's severity colour. Time left: "27m", "2h 10m", and whole days
   from 48 hours up ("5d").
 - Removed from the panel: the time bar, the red stripes and the "×1.6" figure (all in the
@@ -269,7 +271,7 @@ Replaces the one-provider card at the bottom left of the sidebar.
 - Narrow sidebar: "time left" goes first, then the other text (at 150 px, as today).
 - The home page's quota cards keep their current layout (F12's icon aside).
 
-### F15. Chat column up to the full width *(PR, changes F6 and F10)* — DRAFT
+### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
 Resizing will remember the set width and the chat will grow and shrink to fit if needed."
@@ -289,7 +291,7 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
 - Unchanged: symmetric dragging, one save on release, Esc, double-click = 80, arrow
   keys, no handles on touch devices.
 
-### F16. Model age and release date in the model selector *(PR)* — DRAFT
+### F16. Model age and release date in the model selector *(PR)* — approved 2026-12-15
 
 - Under each model name in the selector: its **age** ("12 weeks old") and, below it, its
   **release date** ("Sep 22, 2026"). Mockup: session artifact `model-picker`.
@@ -312,7 +314,7 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
   Luna 6 2026-09-22, 5.6 2026-07-09. To recheck against the page text during the build:
   Fable 5 and 5.1, Opus 4.8 and 5, Sonnet 5 (read through a summary only).
 
-### F17. Effort as a word, not signal bars *(fork)* — DRAFT
+### F17. Effort as a word, not signal bars *(fork)* — approved 2026-12-15
 
 - The five-bar icon for effort is removed everywhere it appears: model selector, score
   matrix headers, the button next to Send, the project defaults and the command palette.
@@ -363,4 +365,4 @@ and `~/.twicc/.env`). Untouched.
 
 ## Open questions
 
-None. F12–F17 await approval.
+None.
