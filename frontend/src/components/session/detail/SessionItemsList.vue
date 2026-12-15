@@ -3081,11 +3081,29 @@ defineExpose({
     margin-inline: auto;
 }
 
+/* Leave matching margins around the conversation for message controls. */
+@container session-items-list (min-width: 40rem) {
+    .chat-column-centered .session-items :deep(.virtual-scroller-item),
+    .chat-column-centered .chat-activity,
+    .chat-column-centered .chat-skeleton-overlay {
+        width: calc(100% - 18rem);
+    }
+    .chat-column-centered .session-footer > :deep(*:not(.pending-request-block)) {
+        width: calc(100% - 18rem);
+    }
+}
+
 /* The jump buttons follow the column's right edge instead of the panel's, above the drag
    handle that sits there when the column fills the panel. */
 .chat-column-centered :deep(.chat-nav-toolbar) {
     right: max(0px, calc((100% - var(--chat-column-max-width)) / 2));
     z-index: 4;
+}
+
+@container session-items-list (min-width: 40rem) {
+    .chat-column-centered :deep(.chat-nav-toolbar) {
+        right: max(9rem, calc((100% - var(--chat-column-max-width)) / 2));
+    }
 }
 
 /* Drop zone visual feedback */

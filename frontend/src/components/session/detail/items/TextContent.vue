@@ -31,12 +31,15 @@ const useMessageControls = computed(() => transcriptControls?.enabled.value && [
 const overlayRef = ref(null)
 let scrollContainer = null
 let anchorText = null
+let anchorRow = null
 
 function hideOverlay() {
     if (overlayRef.value?.matches(':popover-open')) overlayRef.value.hidePopover()
     scrollContainer?.removeEventListener('scroll', positionOverlay)
+    anchorRow?.removeEventListener('pointerleave', onRowLeave)
     scrollContainer = null
     anchorText = null
+    anchorRow = null
     globalThis.window?.removeEventListener('resize', positionOverlay)
 }
 onBeforeUnmount(hideOverlay)
@@ -44,18 +47,17 @@ onBeforeUnmount(hideOverlay)
 function positionOverlay() {
     const overlay = overlayRef.value
     if (!overlay || !anchorText || !scrollContainer) return
-    const handle = anchorText.closest('.chat-stage')?.querySelector('.chat-column-handle-left')
     const bounds = scrollContainer.getBoundingClientRect()
-    const leftBoundary = Math.max(bounds.left, handle?.getBoundingClientRect().right ?? 0)
     const line = anchorText.getBoundingClientRect()
     if (line.bottom <= bounds.top || line.top >= bounds.bottom) {
         hideOverlay()
         return
     }
-    overlay.style.maxWidth = `${bounds.width}px`
-    const outsideLeft = line.left - overlay.offsetWidth
-    const left = outsideLeft >= leftBoundary + 2 ? outsideLeft : line.left
-    overlay.style.left = `${Math.max(leftBoundary, Math.min(left, bounds.right - overlay.offsetWidth))}px`
+    overlay.style.maxWidth = `${Math.min(bounds.width, 144)}px`
+    const rowRight = anchorRow?.getBoundingClientRect().right ?? line.right
+    // Overlap the row edge so the overlay covers the resize handle at this height
+    // and remains reachable while crossing from the message into the controls.
+    overlay.style.left = `${Math.max(bounds.left, Math.min(rowRight - 22, bounds.right - overlay.offsetWidth))}px`
     overlay.style.top = `${Math.max(bounds.top, Math.min(line.top, bounds.bottom - overlay.offsetHeight))}px`
 }
 
@@ -66,16 +68,23 @@ function showOverlay(event) {
     const scroller = text.closest('.virtual-scroller')
     if (!scroller) return
     anchorText = text
+    anchorRow = text.closest('.virtual-scroller-item')
     scrollContainer = scroller
     // Use the top layer so a long, clamped bubble cannot clip its own overlay.
     overlay.showPopover()
     scroller.addEventListener('scroll', positionOverlay, { passive: true })
+    anchorRow?.addEventListener('pointerleave', onRowLeave)
     window.addEventListener('resize', positionOverlay, { passive: true })
     positionOverlay()
 }
 
 function onPointerLeave(event) {
-    if (!event.currentTarget.matches(':focus-within') && !event.currentTarget.contains(event.relatedTarget)) hideOverlay()
+    if (!anchorRow?.contains(event.relatedTarget) && !overlayRef.value?.contains(event.relatedTarget)
+        && !event.currentTarget.matches(':focus-within')) hideOverlay()
+}
+
+function onRowLeave(event) {
+    if (!overlayRef.value?.contains(event.relatedTarget) && !anchorText?.matches(':focus-within')) hideOverlay()
 }
 
 function onFocusOut(event) {
@@ -98,7 +107,7 @@ const tagSlashCommand = computed(() =>
         @pointerenter="showOverlay" @pointerleave="onPointerLeave" @focusin="showOverlay" @focusout="onFocusOut">
         <MarkdownContent :source="displayText" :summary-context="summaryContext" :summary-active="summaryActive" :speakable="role === 'assistant'" :inline-context="display.inlineContext" :tag-slash-command="tagSlashCommand">
             <template v-if="useMessageControls" #message-controls="{ showRaw, toggleRaw }">
-                <div ref="overlayRef" class="message-hover-controls" popover="manual">
+                <div ref="overlayRef" class="message-hover-controls" popover="manual" @pointerleave="onPointerLeave">
                     <MessageTimestamp :timestamp="transcriptControls.timestamp.value" inline />
                     <wa-button appearance="outlined" size="small" @click="toggleRaw">
                         {{ $t(showRaw ? 'markdown.tools.showRenderedMessage' : 'markdown.tools.showMarkdownMessage') }}

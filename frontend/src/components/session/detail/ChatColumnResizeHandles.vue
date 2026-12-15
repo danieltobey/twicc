@@ -65,11 +65,13 @@ function columnPx() {
 function readGeometry() {
     const panel = wrapperRef.value?.parentElement?.getBoundingClientRect()
     const panelPx = panel?.width ?? 0
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+    const margin = panelPx >= 40 * rem ? 9 * rem : 0
     return {
         chPx: columnPx() / settingsStore.getChatColumnWidth,
-        roomPx: panelPx - gutterPx.value,
+        roomPx: panelPx - gutterPx.value - 2 * margin,
         panelPx,
-        leftX: panel?.left ?? 0,
+        leftX: (panel?.left ?? 0) + margin,
     }
 }
 
@@ -265,6 +267,15 @@ const handles = computed(() => [
 
 .chat-column-handle-right {
     left: min(50% + var(--chat-column-max-width) / 2 - var(--handle-inset), 100% - var(--handle-zone) - var(--overlay-scrollbar));
+}
+
+@container session-items-list (min-width: 40rem) {
+    .chat-column-handle-left {
+        right: min(50% + var(--chat-column-max-width) / 2 - var(--handle-inset), 100% - 9rem - var(--handle-inset));
+    }
+    .chat-column-handle-right {
+        left: min(50% + var(--chat-column-max-width) / 2 - var(--handle-inset), 100% - 9rem - var(--handle-inset));
+    }
 }
 
 /* The grip line, on the column's side of the zone: hidden while just reading. */

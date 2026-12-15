@@ -529,11 +529,10 @@ near the column edge, where the width adjuster can intercept the pointer.
 - **Show Markdown** switches the message to its raw Markdown. The same button
   switches back to the rendered message. The hover control has no copy, speech
   or summary buttons. This applies to text messages in the session transcript.
-- Place the controls in an overlay immediately to the left of the text, aligned
-  with its first line. If the left gutter is too narrow or crosses the resize
-  handle, put the overlay over the left edge of the text. It uses no transcript
-  height and remains reachable from the message. On touch, tap the message to
-  reveal the overlay.
+- Place the controls to the right of the centered chat column, aligned with the
+  message's first line. Reserve space on both sides at maximum width so the chat
+  remains centered and the controls remain visible. On narrow panels, keep the
+  controls within the available panel. They use no transcript height.
 - Hide persistent times beneath messages in the app transcript. The overlay
   is the only place that shows a message's send time. The existing display
   setting still controls day separators and timeline event times. No new setting.
