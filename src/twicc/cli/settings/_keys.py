@@ -55,7 +55,7 @@ GENERIC_KEY_DESCRIPTIONS: dict[str, str] = {
     "sendWithEnterKeyboard": "Send messages with Enter from a hardware keyboard; Shift+Enter inserts a new line (Ctrl/Meta+Enter always sends).",
     "sendWithEnterTouch": "Send messages with the Enter key of an on-screen (touch) keyboard, which then shows a send arrow.",
     "chatColumnCentered": "Center the conversation and the message box in one column of at most chatColumnWidth characters.",
-    "chatColumnWidth": "Maximum width of the centered chat column, in characters (40-120; used when chatColumnCentered is on).",
+    "chatColumnWidth": "Maximum width of the centered chat column, in characters (40-600; used when chatColumnCentered is on).",
     "telemetryEnabled": "Send anonymous usage statistics (no content, ever).",
     "telemetryNoticeSeen": "One-time telemetry notice acknowledged.",
     "allowAgentSessionShares": "Let agents create session shares in their own spawn subtree, revoke any session share, and read every session share URL.",

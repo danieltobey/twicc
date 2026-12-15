@@ -179,8 +179,8 @@ _GENERIC_SYNCED_SETTINGS_DEFAULTS: dict = {
     # not settable from the settings CLI (EXCLUDED_KEYS).
     "styleLayers": [],
     # Center the conversation and the message box in one column of at most
-    # ``chatColumnWidth`` characters (40-120, the chat font's ``ch``). Off: the
-    # conversation spans the whole chat panel. Display only.
+    # ``chatColumnWidth`` characters (40-600, the chat font's ``ch``); a narrower
+    # panel is filled. Off: the conversation spans the whole chat panel. Display only.
     "chatColumnCentered": False,
     "chatColumnWidth": 80,
     # Anonymous usage telemetry (no content, ever) — see

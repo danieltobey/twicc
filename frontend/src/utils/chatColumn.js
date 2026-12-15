@@ -1,11 +1,12 @@
 // Centered chat column (Settings › Display): the conversation and the footer below it
 // (pending request, goal, message box) share one column of a maximum width, centered in
 // the chat panel. The width is a number of characters (`ch`), so it follows the font
-// size. Both settings are synced across devices; the backend owns their defaults
+// size. The set width is remembered; a narrower panel shows the column at the panel's
+// width without changing it. Both settings are synced across devices; the backend owns their defaults
 // (`chatColumnCentered`: false, `chatColumnWidth`: 80 in twicc/synced_settings.py).
 
 export const CHAT_COLUMN_WIDTH_MIN = 40
-export const CHAT_COLUMN_WIDTH_MAX = 120
+export const CHAT_COLUMN_WIDTH_MAX = 600
 export const CHAT_COLUMN_WIDTH_STEP = 5
 export const CHAT_COLUMN_WIDTH_DEFAULT = 80
 
@@ -48,31 +49,67 @@ export function clampChatColumnWidth(chars) {
 }
 
 /**
- * The width while one edge is dragged. The column stays centered, so moving an edge
- * outwards by N pixels widens it by 2N: outwards is to the right for the right edge and
- * to the left for the left edge.
- * @param {number} startChars - width when the drag started
- * @param {number} deltaPx - pointer movement since the drag started (positive: to the right)
- * @param {number} chPx - width of one `ch` in the chat's font, in pixels
- * @param {'left'|'right'} side
+ * The chat panel as measured when an edge starts moving.
+ * @typedef {object} ChatColumnGeometry
+ * @property {number} chPx - width of one `ch` in the chat's font, in pixels
+ * @property {number} roomPx - width the conversation can fill (the panel without the scrollbar's gutter)
+ * @property {number} panelPx - the panel's full width (the message box can fill it)
+ */
+
+/**
+ * The set width after moving an edge to `target` characters. From the point where the
+ * column fills the panel, it is the panel's width rounded up, so no thin gap is left;
+ * a set width that already fills the panel stays as it is (nothing changes on screen).
+ * @param {number} target - characters, may be fractional
+ * @param {number} setChars - the set width before the change
+ * @param {ChatColumnGeometry} geometry
  * @returns {number} whole characters, within the range
  */
-export function chatColumnDragWidth(startChars, deltaPx, chPx, side) {
-    if (!(chPx > 0)) return clampChatColumnWidth(startChars)
-    const outwards = side === 'left' ? -deltaPx : deltaPx
-    return clampChatColumnWidth(startChars + (2 * outwards) / chPx)
+function fitChatColumnWidth(target, setChars, { chPx, roomPx, panelPx }) {
+    const chars = clampChatColumnWidth(target)
+    if (chars * chPx < roomPx) return chars
+    return Math.max(setChars, clampChatColumnWidth(Math.ceil(panelPx / chPx)))
 }
 
 /**
- * The width after an arrow key on a focused handle: the key moves that edge, so the arrow
- * pointing outwards widens the column by one step and the other narrows it.
- * @param {number} chars - current width
+ * The set width while one edge is dragged. The column stays centered, so moving an edge
+ * outwards by N pixels widens it by 2N: outwards is to the right for the right edge and
+ * to the left for the left edge. The drag starts from the width shown, which is the
+ * panel's when the set width is larger, and stops at the panel's edges.
+ * @param {number} setChars - the set width when the drag started
+ * @param {number} deltaPx - pointer movement since the drag started (positive: to the right)
+ * @param {'left'|'right'} side
+ * @param {ChatColumnGeometry} geometry
+ * @param {boolean} [atPanelEdge] - the pointer reached the panel's edge on that side: the
+ *   column fills the panel, even if the handle was grabbed a few pixels off the column
+ * @returns {number} whole characters, within the range
+ */
+export function chatColumnDragWidth(setChars, deltaPx, side, geometry, atPanelEdge = false) {
+    const { chPx, roomPx } = geometry
+    if (!(chPx > 0)) return setChars
+    const outwards = side === 'left' ? -deltaPx : deltaPx
+    const change = (2 * outwards) / chPx
+    // A click, or less than half a character of movement, keeps the set width.
+    if (Math.abs(change) < 0.5) return setChars
+    if (atPanelEdge && outwards > 0) return fitChatColumnWidth(Infinity, setChars, geometry)
+    return fitChatColumnWidth(Math.min(setChars, roomPx / chPx) + change, setChars, geometry)
+}
+
+/**
+ * The set width after an arrow key on a focused handle: the key moves that edge, so the
+ * arrow pointing outwards widens the column by one step and the other narrows it. Like a
+ * drag, it starts from the width shown and stops at the panel's edges.
+ * @param {number} setChars - the set width
  * @param {string} key - KeyboardEvent.key
  * @param {'left'|'right'} side
+ * @param {ChatColumnGeometry} geometry
  * @returns {number|null} the new width, or null for another key
  */
-export function chatColumnKeyWidth(chars, key, side) {
+export function chatColumnKeyWidth(setChars, key, side, geometry) {
     if (key !== 'ArrowLeft' && key !== 'ArrowRight') return null
+    const { chPx, roomPx } = geometry
+    if (!(chPx > 0)) return setChars
     const outwards = (key === 'ArrowRight') === (side === 'right')
-    return clampChatColumnWidth(chars + (outwards ? CHAT_COLUMN_KEY_STEP : -CHAT_COLUMN_KEY_STEP))
+    const shownChars = Math.min(setChars, roomPx / chPx)
+    return fitChatColumnWidth(shownChars + (outwards ? CHAT_COLUMN_KEY_STEP : -CHAT_COLUMN_KEY_STEP), setChars, geometry)
 }
