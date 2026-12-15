@@ -6,7 +6,7 @@ import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { selectedPace } from '../../composables/useSelectedPace'
 import { extraUsageResetDate, useProviderQuota, useQuotaTooltipTrigger, useUsageTimeFormat } from '../../composables/useProviderQuota'
-import { formatCreditCount, formatQuotaDuration, getQuotaTime, getUsedPct, paceGaugeState } from '../../utils/usage'
+import { formatCreditCount, formatQuotaDuration, getPaceSeverity, getQuotaTime, getUsedPct, paceGaugeState } from '../../utils/usage'
 import AppTooltip from '../ui/AppTooltip.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 import QuotaExtraUsageContent from './QuotaExtraUsageContent.vue'
@@ -49,6 +49,12 @@ function selectedPaceRate(data) {
     return recent?.rate != null && !recent.isFallback ? recent.rate : data.burnRate
 }
 
+// The gauge takes the colour of the pace it shows (its band), red when the quota is used up.
+function paceColor(data) {
+    const severity = getUsedPct(data) >= 100 ? 'danger' : getPaceSeverity(selectedPaceRate(data))
+    return `var(--wa-color-${severity})`
+}
+
 const rows = computed(() => {
     const result = []
     for (const [period, data, color, periodKey] of [
@@ -65,6 +71,7 @@ const rows = computed(() => {
             ...usedCells(data),
             timeLeft: time ? formatQuotaDuration(time.leftMs, { wholeDays: true }) : '',
             pace: paceGaugeState(selectedPaceRate(data)),
+            paceColor: paceColor(data),
         })
     }
     const extra = extraUsage.value
@@ -97,7 +104,7 @@ const rows = computed(() => {
             <span class="usage-period">{{ row.label }}</span>
             <span class="usage-percent">{{ row.percent }}</span>
             <span class="usage-time-left">{{ row.timeLeft }}</span>
-            <span v-if="row.pace" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.color, '--pace-pos': row.pace.position }"></span>
+            <span v-if="row.pace" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.paceColor, '--pace-pos': row.pace.position }"></span>
             <span v-else class="usage-pace-none"></span>
         </div>
 
