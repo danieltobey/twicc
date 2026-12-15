@@ -219,7 +219,12 @@ const settingsStore = useSettingsStore()
 
 // Centered chat column (Settings › Display): one custom property on the root, read by
 // the CSS below; null when off, so the list keeps the upstream full-width layout.
-const chatColumnRootStyle = computed(() => chatColumnStyle(settingsStore.isChatColumnCentered, settingsStore.getChatColumnWidth))
+// The width a column-edge drag shows before release (ChatColumnResizeHandles), else null.
+const liveChatColumnWidth = ref(null)
+const chatColumnRootStyle = computed(() => chatColumnStyle(
+    settingsStore.isChatColumnCentered,
+    liveChatColumnWidth.value ?? settingsStore.getChatColumnWidth,
+))
 
 // Main chats anchor sends. Only subagents follow the bottom.
 const isMainChat = computed(() => !props.parentSessionId)
@@ -2664,6 +2669,7 @@ defineExpose({
                 v-if="chatColumnRootStyle && showVirtualScroller && !settingsStore.isTouchDevice"
                 :column-root="rootRef"
                 :scroller-el="scrollerRef?.$el ?? null"
+                @live-width="liveChatColumnWidth = $event"
             />
 
             <!-- One skeleton instance per reveal phase, over the load and the positioning.

@@ -2,8 +2,8 @@
 // Drag handles on both edges of the centered chat column (Settings › Display, F6). Each
 // handle sits in the gap just outside one edge, over the whole conversation area, and
 // shows a thin grip line only when hovered, dragged or focused. Dragging resizes the
-// column symmetrically, live through the custom property on the chat list's root (no
-// store write per pixel), and saves the synced width once on release. Esc cancels a
+// column symmetrically, live through the `live-width` event (the chat list binds the
+// width it emits on its root while a drag runs: no store write per pixel), and saves the synced width once on release. Esc cancels a
 // drag, a double-click resets the default width, Left/Right arrows step by 5.
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -24,6 +24,11 @@ const props = defineProps({
     // its scrollbar gutter; wheel events over a handle are passed on to it.
     scrollerEl: { type: Object, default: null },
 })
+
+// The width shown during a drag (chars), or null when no drag runs. The parent binds it on
+// the column's root: a DOM write here would be undone by the parent's next render, which
+// patches the root's bound style back to the saved width.
+const emit = defineEmits(['live-width'])
 
 const PROPERTY = '--chat-column-max-width'
 // Width of each handle's hover zone, in pixels (see .chat-column-handle). The handles
@@ -70,7 +75,7 @@ watch(
 let drag = null
 
 function setLiveWidth(chars) {
-    props.columnRoot?.style.setProperty(PROPERTY, `${chars}ch`)
+    emit('live-width', chars)
 }
 
 function onPointerDown(event, side) {
@@ -113,10 +118,9 @@ function endDrag(commit) {
     if (commit && chars !== startChars) {
         // One synced write per drag; the root's bound style then carries the same value.
         settingsStore.setChatColumnWidth(chars)
-    } else {
-        // Back to the saved width (the value the root's bound style holds).
-        setLiveWidth(settingsStore.getChatColumnWidth)
     }
+    // Back to the bound width: the saved one, just updated on a committed drag.
+    setLiveWidth(null)
     dragChars.value = null
     dragSide.value = null
     nextTick(measure)

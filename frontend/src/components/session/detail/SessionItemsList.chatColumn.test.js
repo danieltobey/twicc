@@ -9,7 +9,7 @@ const handles = readFileSync(new URL('./ChatColumnResizeHandles.vue', import.met
 const popover = readFileSync(new URL('../../app/SettingsPopover.vue', import.meta.url), 'utf8')
 
 test('the list root carries the column class and custom property only when on', () => {
-    assert.match(list, /chatColumnStyle\(settingsStore\.isChatColumnCentered, settingsStore\.getChatColumnWidth\)/)
+    assert.match(list, /chatColumnStyle\(\s*settingsStore\.isChatColumnCentered,\s*liveChatColumnWidth\.value \?\? settingsStore\.getChatColumnWidth,\s*\)/)
     assert.match(list, /'chat-column-centered': !!chatColumnRootStyle/)
     assert.match(list, /:style="chatColumnRootStyle"/)
 })
@@ -33,10 +33,14 @@ test('drag handles show only with the column on, after load, on pointer devices'
 })
 
 test('a drag updates the root property live and saves the width once, on release', () => {
-    assert.match(handles, /function setLiveWidth\(chars\) \{\s*props\.columnRoot\?\.style\.setProperty\(PROPERTY, `\$\{chars\}ch`\)/)
+    // The live width goes through the root's bound style: a direct DOM write would be
+    // patched back to the saved width by the list's next render.
+    assert.match(handles, /function setLiveWidth\(chars\) \{\s*emit\('live-width', chars\)/)
+    assert.doesNotMatch(handles, /style\.setProperty\(/)
+    assert.match(list, /@live-width="liveChatColumnWidth = \$event"/)
     // The store is written only in endDrag (commit), the double-click reset and the arrows.
     assert.equal((handles.match(/settingsStore\.setChatColumnWidth\(/g) || []).length, 3)
-    assert.match(handles, /if \(commit && chars !== startChars\) \{[\s\S]*?settingsStore\.setChatColumnWidth\(chars\)[\s\S]*?\} else \{[\s\S]*?setLiveWidth\(settingsStore\.getChatColumnWidth\)/)
+    assert.match(handles, /if \(commit && chars !== startChars\) \{[\s\S]*?settingsStore\.setChatColumnWidth\(chars\)[\s\S]*?\}[\s\S]*?setLiveWidth\(null\)/)
     assert.match(handles, /if \(event\.key !== 'Escape'\) return[\s\S]*?endDrag\(false\)/)
     assert.match(handles, /settingsStore\.setChatColumnWidth\(CHAT_COLUMN_WIDTH_DEFAULT\)/)
     assert.match(handles, /setPointerCapture\(event\.pointerId\)/)
