@@ -400,6 +400,8 @@ process stats and Interrupt / Stop / Archive).
 - Widening the window brings everything back in the reverse order. No layout jump at the
   breakpoints beyond the collapse itself; no hard-coded widths for translated text: the
   decision uses the measured width of the content, so every locale works.
+- On desktop, resizing the browser keeps the sidebar at its set pixel width so the header
+  and chat do not jump sideways. The divider still adjusts the saved width.
 - Nothing is removed from the header at normal widths; wide windows look exactly as now.
 
 *Built on `feat/header-collapse`: measured collapse levels (`useCollapseLevels`) for the stats row (time, then cost), the process row (button names, then duration, then memory) and the identity row (ellipsis, then wrap); actions row keeps its existing label step.*

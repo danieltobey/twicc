@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 
 import { createRailScopeNavigation, isRailScopeRootNavigation, openSidebarCheckbox } from '../utils/railScopeNavigation.js'
-import { computed, ref, watch, onMounted, onUnmounted, onBeforeUnmount, provide, nextTick, shallowRef } from 'vue'
+import { computed, reactive, ref, watch, onMounted, onUnmounted, onBeforeUnmount, provide, nextTick, shallowRef } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useDataStore, ALL_PROJECTS_ID } from '../stores/data'
@@ -949,8 +949,8 @@ function saveSidebarState(state) {
     }
 }
 
-// Current sidebar state (non-reactive, applied once at mount)
-const sidebarState = loadSidebarState()
+// The initial open state is applied at mount. Width also drives the desktop grid track.
+const sidebarState = reactive(loadSidebarState())
 
 // Check if we're on mobile (for initial sidebar state)
 const isMobile = () => window.matchMedia(`(width < ${MOBILE_BREAKPOINT}px)`).matches
@@ -1467,6 +1467,7 @@ function openPeerInbox() {
             class="project-view"
             :class="{ 'sidebar-resizing': sidebarResizing }"
             :position-in-pixels="sidebarState.width"
+            :style="{ '--sidebar-split-position': `${sidebarState.width}px` }"
             primary="start"
             snap="125px 200px 300px 400px"
             snap-threshold="30"
@@ -2725,6 +2726,14 @@ div.sidebar-header.sidebar-header--list-has-items.sidebar-header--list-has-items
    the page restyle the whole view. */
 /* Desktop: checked means the sidebar is closed. */
 @media (width >= 640px) {
+    /* Web Awesome converts its pixel position to a percentage in a resize observer.
+       Keep the desktop sidebar track in pixels so the chat cannot move while
+       the old percentage is still applied. The splitter still handles drag and keys. */
+    .project-view:dir(ltr) {
+        --sidebar-track: clamp(0px, clamp(var(--min), calc(var(--sidebar-split-position) - var(--divider-width) / 2), var(--max)), calc(100% - var(--divider-width)));
+        grid-template-columns: var(--sidebar-track) var(--divider-width) auto !important;
+    }
+
     /* Keep the closed panel clipped. When open, the list keeps its own clip;
        the opaque divider/main layers mask other ordinary sidebar overflow. */
     .project-view-wrapper:not(.sidebar-toggle-checked.sidebar-toggle-checked) .project-view::part(start) {
