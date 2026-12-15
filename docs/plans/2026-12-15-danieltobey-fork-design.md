@@ -2,7 +2,7 @@
 
 Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
 `b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18, F19 and F20
-approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F25 approved, in progress.** F5 merged into F2; F7 dropped (the existing
+approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F26 approved, in progress.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -415,6 +415,19 @@ turn yellow. "On pace" is for 0.5 to 1.2. "High pace" is for above 1.2."
   "High pace" (red). The "to spare" part shows only for the Quota Window pace, and never for High
   pace. "Empty in …" and "Quota empty" stay as they are (red).
 - New texts in 6 locales: low pace, low pace with spare, high pace.
+
+### F26. Layout menu hidden when it has nothing to offer *(fork)* — approved 2026-12-15
+
+Daniel, 2026-12-15 (screenshot of the ⋮ menu above the chat showing only "Select layout / Single pane"):
+"there seems to be a vestigial panel that you can open from the left side of the row directly above the
+chat window".
+
+- The ⋮ layout menu in the tab row above the chat is **not shown** when it could only offer "Single pane":
+  the session is in single pane, no layout has been saved, and no scope default layout exists.
+- It appears as soon as any of those is true (docks open → "Save layout"; a saved layout or scope
+  default exists → the list and "Manage layouts…"). Nothing else changes; upstream's split-pane
+  feature itself is untouched.
+- Suggestion (not built): a setting to always hide it — say if wanted.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 

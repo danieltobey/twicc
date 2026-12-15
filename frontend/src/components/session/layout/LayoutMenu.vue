@@ -38,7 +38,10 @@ function onSelect(event) {
 </script>
 
 <template>
+    <!-- Fork (F26): with nothing to choose from (single pane, no saved layout, no scope default) the
+         menu would only offer "Single pane", so it is not shown at all. -->
     <wa-dropdown
+        v-if="hasDocks || hasCatalog || scopeDefaults.length"
         class="layout-menu"
         placement="bottom-end"
         @click.stop
