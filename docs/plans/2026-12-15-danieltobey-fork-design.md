@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **DRAFT, revision 2**. F1 approved 2026-12-15; F2/F5 reshaped, F3 placement
+Status: **DRAFT, revision 3** (F6 added). F1 approved 2026-12-15; F2/F5 reshaped, F3 placement
 changed, F4 pending Daniel's choice. Nothing below is built yet.
 Date: 2026-12-15. Base: upstream `v1.99.1` (= `upstream/main` today).
 
@@ -85,6 +85,21 @@ open an issue first).
   same spot. Drafts show no button (they use Delete).
 - Same size and colour as the other row icons; touch target at least 32 px.
 
+### F6. Narrow, centred chat column *(PR)*
+
+- New settings **Settings › Appearance: "Centred chat column"** (switch, default off)
+  and **"Chat column width"** (slider, 40–120 characters, default 80, steps of 5;
+  shown only when the switch is on). Synced across devices.
+- On: the conversation (messages, tool cards, separators) and the message box share
+  one column of that maximum width, centred in the chat panel. The session header and
+  the Chat/Files/Terminal/... tabs stay full width. The scrollbar stays at the panel's
+  right edge (only the content narrows).
+- Width in characters (`ch` of the chat font), so it follows the font-size setting.
+- When the panel is narrower than the chosen width (phone, split panes), the column
+  simply fills the panel: no change from today.
+- Other tabs (Files, Terminal, Artifacts, Browser) are unaffected.
+- Ours: on, width 80 (adjust after trying it).
+
 ### F4. No title prompt after the first message *(PR)* — pending choice
 
 - Today, with AI titles off, a "rename this session" dialog opens after the first
@@ -113,7 +128,7 @@ and `~/.twicc/.env`). Untouched.
 - Frontend unit tests for F1 (key handling, picker guard, hint text) and F3
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off
-  (F2, F3).
+  (F2, F3, F6).
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
