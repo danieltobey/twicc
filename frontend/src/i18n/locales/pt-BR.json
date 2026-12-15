@@ -3470,6 +3470,8 @@
     "settings.sessions.sendWithEnter.label": "Enviar com Enter",
     "settings.sessions.sendWithEnter.touch": "Enviar com Enter (teclado de toque)",
     "settings.sessions.timestamps.label": "Horários das mensagens",
+    "settings.sessions.scrollOnSend.hint": "Quando desativado, enviar uma mensagem mantém o chat onde está. Um chat que está bem no fim continua no fim. Somente este dispositivo.",
+    "settings.sessions.scrollOnSend.label": "Rolar o chat ao enviar",
     "settings.sessions.timestamps.showTime": "Mostrar horário abaixo de cada bloco de mensagem",
     "settings.sharing.agentPermissions.artifactShares": "Compartilhamentos de artefatos",
     "settings.sharing.agentPermissions.artifactSharesHint": "Permite que agentes criem compartilhamentos de artefatos cujo destino pertença à sua própria subárvore de agentes e gerenciem compartilhamentos de artefatos criados por agentes dessa subárvore. Quando ativado, agentes também podem revogar qualquer compartilhamento de artefato existente, incluindo links criados por você, e ler a URL de qualquer compartilhamento de artefato existente, incluindo links criados por você ou por outro agente.",

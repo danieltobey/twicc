@@ -119,7 +119,7 @@ import { createStreamPublicationIdentity } from '../utils/streamPublicationRegis
 import { initBuffer, feedDelta, flushBuffer, destroySessionBuffers, destroyAllBuffers, isBufferActive } from '../utils/streamingBuffer'
 import { visualItemsViews } from '../utils/visualItemsViews.js'
 import { failedSendHealsWith, matchMidTurnBubbles, MID_TURN_NOT_TAKEN_CODE, MID_TURN_ORPHAN_GRACE_MS, midTurnLineNum, showsMidTurnBubble } from '../utils/midTurnBubbles.js'
-import { createSendAnchor, followSendAnchor, moveSessionKeyed } from '../utils/sendAnchor.js'
+import { createSendAnchor, followSendAnchor, moveSessionKeyed, shouldAnchorSend } from '../utils/sendAnchor.js'
 
 /**
  * The local preview URLs the optimistic bubbles show (`attachmentItems[].src`,
@@ -965,6 +965,9 @@ export const useDataStore = defineStore('data', {
             // follows the bubble to its confirmed or failed row and ends when
             // the row disappears without replacement or the session unloads.
             sendAnchors: {},
+            // Per session, the seq of the last send that showed a bubble while "Scroll the chat
+            // when I send" is off (no anchor then): the chat view keeps a view at the very bottom there.
+            sendPins: {},
             // Failed sends, rendered in the conversation flow as red
             // user-message bubbles with Retry/Edit/Delete actions (messaging
             // pattern). Set when a send_message error frame matches an
@@ -2501,6 +2504,7 @@ export const useDataStore = defineStore('data', {
             // The send anchor and the mid-turn bubbles follow too: the anchor
             // survives the draft → real id switch (spec §B2).
             moveSessionKeyed(this.localState.sendAnchors, draftId, sessionId)
+            moveSessionKeyed(this.localState.sendPins, draftId, sessionId)
             moveSessionKeyed(this.localState.midTurnMessages, draftId, sessionId)
             const optimistic = this.localState.optimisticMessages[draftId]
             if (optimistic) {
@@ -4007,6 +4011,7 @@ export const useDataStore = defineStore('data', {
             delete this.localState.optimisticMessages[sessionId]
             delete this.localState.midTurnMessages?.[sessionId]
             delete this.localState.sendAnchors?.[sessionId]
+            delete this.localState.sendPins?.[sessionId]
             clearTimeout(midTurnOrphanTimers.get(sessionId))
             midTurnOrphanTimers.delete(sessionId)
             this.clearAgentLinks(sessionId)
@@ -4968,8 +4973,12 @@ export const useDataStore = defineStore('data', {
                 }
             }
             // A send of this tab that shows a bubble anchors it (spec §B2).
-            if (midTurnShown || optimisticShown) {
+            // With "Scroll the chat when I send" off (F23) there is no anchor: the view stays put.
+            const scrollOnSend = useSettingsStore().isScrollOnSend
+            if (shouldAnchorSend({ scrollOnSend, midTurnShown, optimisticShown })) {
                 this._setSendAnchor(sessionId, midTurnShown ? bubbleLineNum : SYNTHETIC_ITEM.OPTIMISTIC_USER_MESSAGE.lineNum, requestId)
+            } else if (!scrollOnSend && (midTurnShown || optimisticShown)) {
+                this.localState.sendPins[sessionId] = ++sendAnchorSeq
             }
         },
 

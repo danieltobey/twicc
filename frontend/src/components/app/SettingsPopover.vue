@@ -552,6 +552,7 @@ const showSessionsAsTree = computed(() => store.isShowSessionsAsTree)
 const showProviderIcons = computed(() => store.isShowProviderIcons)
 const showRowArchiveButton = computed(() => store.isShowRowArchiveButton)
 const showLatestMessagePreview = computed(() => store.isShowLatestMessagePreview)
+const scrollOnSend = computed(() => store.isScrollOnSend)
 const showActiveAcrossFilters = computed(() => store.isShowActiveAcrossFilters)
 const sidebarRailVisibleWhenClosed = computed(() => store.isSidebarRailVisibleWhenClosed)
 const sidebarRailShowRecents = computed(() => store.isSidebarRailShowRecents)
@@ -1252,6 +1253,10 @@ function onCompactSessionListChange(event) {
 
 function onShowSessionsAsTreeChange(event) {
     store.setShowSessionsAsTree(event.target.checked)
+}
+
+function onScrollOnSendChange(event) {
+    store.setScrollOnSend(event.target.checked)
 }
 
 function onShowProviderIconsChange(event) {
@@ -2056,7 +2061,7 @@ function onChangelogClose() {
                             >{{ $t('settings.sessions.sendWithEnter.touch') }}</wa-switch>
                             <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.sendWithEnter.hint') }}</span>
                         </div>
-                        <div class="setting-group settings-before-divider">
+                        <div class="setting-group">
                             <label class="setting-group-label">{{ $t('settings.sessions.endKeyJump.label') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
                             <wa-switch
                                 :checked="endKeyJumpsToLatestReply"
@@ -2065,6 +2070,16 @@ function onChangelogClose() {
                                 class="setting-after-label"
                             >{{ $t('settings.sessions.endKeyJump.switch') }}</wa-switch>
                             <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.endKeyJump.hint') }}</span>
+                        </div>
+                        <div class="setting-group settings-before-divider">
+                            <label class="setting-group-label">{{ $t('settings.sessions.scrollOnSend.label') }}</label>
+                            <wa-switch
+                                :checked="scrollOnSend"
+                                @change="onScrollOnSendChange"
+                                size="small"
+                                class="setting-after-label"
+                            >{{ $t('common.status.enabled') }}</wa-switch>
+                            <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.scrollOnSend.hint') }}</span>
                         </div>
                         <wa-divider></wa-divider>
                         <h4 class="settings-group-title">{{ $t('settings.sessions.groups.list') }}</h4>

@@ -25,6 +25,33 @@ export function createSendAnchor(seq, rowLineNum, requestId) {
 }
 
 /**
+ * Whether a send creates a send anchor (the chat view then places the sent message in its
+ * upper half). A send that shows no bubble never anchors; with "scroll on send" off the view
+ * is left alone (it still follows the bottom when it was already there).
+ * @param {Object} send
+ * @param {boolean} send.scrollOnSend - The per-device "Scroll the chat when I send" setting
+ * @param {boolean} send.midTurnShown - The send shows a mid-turn bubble
+ * @param {boolean} send.optimisticShown - The send shows the optimistic message
+ * @returns {boolean}
+ */
+export function shouldAnchorSend({ scrollOnSend, midTurnShown, optimisticShown }) {
+    return scrollOnSend !== false && !!(midTurnShown || optimisticShown)
+}
+
+/**
+ * With "scroll on send" off: a view that was at the very bottom when a message was sent stays
+ * at the bottom (the sent message does not leave it behind); a view higher up never moves.
+ * @param {Object} change
+ * @param {boolean} change.scrollOnSend - The per-device "Scroll the chat when I send" setting
+ * @param {boolean} change.sendPinChanged - A send of this tab is part of the rows change
+ * @param {boolean} change.atBottom - The view was at the very bottom before the rows change
+ * @returns {boolean}
+ */
+export function shouldPinBottomOnSend({ scrollOnSend, sendPinChanged, atBottom }) {
+    return scrollOnSend === false && !!sendPinChanged && !!atBottom
+}
+
+/**
  * Move the entry of `fromId` to `toId` in a session-keyed map, when present.
  * @param {Object|undefined} map
  * @param {string} fromId

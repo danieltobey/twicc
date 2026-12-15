@@ -364,11 +364,13 @@ message. this should be a setting. it should display in the hint text of the edi
 Daniel, 2026-12-15: "When I send a message, it shouldn't automatically scroll the chat down."
 
 - A setting "Scroll the chat when I send" (per device, like the other composer/layout
-  settings), **on by default** (upstream behaviour: the sent message is placed in the upper half of
-  the view, or the view goes to the bottom); **off in Daniel's install** (the installer sets it).
+  settings), **on in the feature branch** (upstream behaviour: the sent message is placed in the upper half of
+  the view); **off by default in the `daniel` branch**, because a per-device setting cannot be set by
+  the installer (changed 2026-12-15). Built on `feat/no-scroll-on-send`.
 - Off: sending a message leaves the chat's scroll position where it is. If the view was
-  already at the very bottom it stays at the bottom while the new content arrives (the
-  existing follow-the-bottom behaviour); if he was reading further up, nothing moves.
+  at the very bottom when he sent, it is kept at the bottom once the sent message renders (the
+  main chat has no follow-the-bottom of its own, so this is a small pin for the send; answers
+  streaming afterwards do not scroll the view, as upstream); if he was reading further up, nothing moves.
 - Open question 3.
 
 ### F24. Session header: collapse before wrapping *(fork)* — approved 2026-12-15

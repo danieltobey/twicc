@@ -13215,6 +13215,8 @@ var Oh, kh, Ah, jh, Mh, Nh, Ph = o((() => {
 		"settings.sessions.sendWithEnter.label": "Enter로 전송",
 		"settings.sessions.sendWithEnter.touch": "Enter로 전송 (터치 키보드)",
 		"settings.sessions.timestamps.label": "메시지 타임스탬프",
+		"settings.sessions.scrollOnSend.hint": "끄면 메시지를 보내도 채팅이 제자리에 유지됩니다. 맨 아래에 있는 채팅은 맨 아래에 그대로 남습니다. 이 기기에만 적용됩니다.",
+		"settings.sessions.scrollOnSend.label": "보낼 때 채팅 스크롤",
 		"settings.sessions.timestamps.showTime": "각 메시지 블록 아래에 시간 표시",
 		"settings.sharing.agentPermissions.artifactShares": "아티팩트 공유",
 		"settings.sharing.agentPermissions.artifactSharesHint": "에이전트가 자신의 생성 하위 트리에 속한 대상을 아티팩트 공유로 만들고, 같은 하위 트리에 있는 에이전트가 만든 아티팩트 공유를 관리할 수 있습니다. 켜면 에이전트가 사용자가 만든 링크를 포함한 모든 기존 아티팩트 공유를 해지할 수 있고, 사용자나 다른 에이전트가 만든 링크를 포함한 모든 기존 아티팩트 공유의 URL을 읽을 수 있습니다.",

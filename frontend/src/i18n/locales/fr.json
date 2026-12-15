@@ -3470,6 +3470,8 @@
     "settings.sessions.sendWithEnter.label": "Envoyer avec Entrée",
     "settings.sessions.sendWithEnter.touch": "Envoyer avec Entrée (clavier tactile)",
     "settings.sessions.timestamps.label": "Horodatage des messages",
+    "settings.sessions.scrollOnSend.hint": "Désactivé, l'envoi d'un message laisse la conversation où elle est. Une conversation tout en bas reste en bas. Cet appareil uniquement.",
+    "settings.sessions.scrollOnSend.label": "Faire défiler la conversation à l'envoi",
     "settings.sessions.timestamps.showTime": "Afficher l'heure sous chaque bloc de messages",
     "settings.sharing.agentPermissions.artifactShares": "Partages d'artefacts",
     "settings.sharing.agentPermissions.artifactSharesHint": "Permet aux agents de créer des partages d'artefacts dont la cible appartient à leur propre sous-arbre de lancement, et de gérer les partages d'artefacts créés par des agents de leur propre sous-arbre de lancement. Une fois activé, les agents peuvent aussi révoquer tout partage d'artefact existant, y compris les liens que vous avez créés, et lire l'URL de tous les partages d'artefacts existants, y compris les liens créés par vous ou par un autre agent.",

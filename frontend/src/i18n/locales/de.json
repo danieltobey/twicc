@@ -3470,6 +3470,8 @@
     "settings.sessions.sendWithEnter.label": "Mit Enter senden",
     "settings.sessions.sendWithEnter.touch": "Mit Enter senden (Bildschirmtastatur)",
     "settings.sessions.timestamps.label": "Zeitstempel der Nachrichten",
+    "settings.sessions.scrollOnSend.hint": "Wenn deaktiviert, bleibt der Chat beim Senden einer Nachricht an seiner Position. Ein Chat ganz unten bleibt unten. Nur dieses Gerät.",
+    "settings.sessions.scrollOnSend.label": "Chat beim Senden scrollen",
     "settings.sessions.timestamps.showTime": "Uhrzeit unter jedem Nachrichtenblock anzeigen",
     "settings.sharing.agentPermissions.artifactShares": "Artefakt-Freigaben",
     "settings.sharing.agentPermissions.artifactSharesHint": "Erlaubt Agenten, Artefakt-Freigaben zu erstellen, deren Ziel zu dem von ihr gestarteten Teilbaum gehört, und Artefakt-Freigaben zu verwalten, die von Agenten in dem von ihr gestarteten Teilbaum erstellt wurden. Wenn aktiviert, können Agenten außerdem jede bestehende Artefakt-Freigabe widerrufen, auch von dir erstellte Links, und die URL jeder bestehenden Artefakt-Freigabe lesen, auch die von dir oder einem anderen Agenten erstellten Links.",
