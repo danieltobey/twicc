@@ -470,6 +470,8 @@ box. The entire claude state window can be removed. Remove the redundant Archive
   it that no longer have anything to collapse (stats chips, process stats) are removed with them.
 - Project header: unchanged.
 
+*Built (WIP) on `feat/header-cleanup-impl`: see commit; shared-width applies to path + branch on the identity row (title keeps its own row); same-machine-only enforced server-side (403) and in the icon; real-browser checks partly done.*
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
