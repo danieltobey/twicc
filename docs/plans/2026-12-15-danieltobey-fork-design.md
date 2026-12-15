@@ -2,7 +2,7 @@
 
 Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
 `b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18, F19 and F20
-approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`).** F5 merged into F2; F7 dropped (the existing
+approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F23 approved, in progress.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -258,10 +258,16 @@ Daniel, 2026-12-15: "In the mini popover, the element that predicts when I'll em
 should show a pace bar like in the mini view. The quota and time text can also be merged into
 their bars for consistency."
 
-- **Status strip:** F18's pace gauge at its right end (centre line = on pace, ½×–2× log scale),
-  for the whole quota window's pace, drawn in white on the strip's fill. Pegged at either end:
-  the track turns solid white. No gauge while the pace isn't measurable (e.g. "Not started").
-  Hover shows the exact multiplier.
+- **Status strip = the pace gauge, full width:** the whole strip is the gauge (no separate
+  small bar), with the text on top of it. A thin centre line marks on pace (1×); a marker, darker than the strip's
+  fill, sits at the pace's position (½×–2×, log scale) under the text. Pegged at either end:
+  the marker becomes a wide block at that end. No gauge while the pace isn't measurable
+  (e.g. "Not started"). **No hover text** on the gauge, here or in the mini panel (amends F18).
+- **Pace boxes select the pace shown:** the three boxes ("Quota Window", "Last 1 h", "Last
+  30 min", or the 7-day ones) are buttons. The selected box has a heavier border and its
+  rate drives the strip's gauge. Default "Quota Window". The choice is shared by every
+  popover and kept while the page is open (not saved across reloads). It changes the popover only,
+  not the mini panel's gauges (open question 1).
 - **Bars:** the labels move inside the bars, which are taller (1.5 rem), with the same
   wording ("Quota 97% used" / "3% left", "Time 4h 33m gone" / "27m left"). The text is ink
   white over the fill and normal text colour over the empty part (the fill's edge cuts
@@ -321,6 +327,48 @@ Daniel, 2026-12-15: "The gaps in this selector are big. shrink them" (the "Sonne
 
 - The gap between the chip's parts (model, dot, effort, icons, chevron) stops growing with the
   composer at 6 px (upstream: up to 12 px). The 4 px minimum on narrow composers is unchanged.
+
+### F21. Chat cards use the full column width *(fork, changes F6 and F15)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "Yes, messages use the full width."
+
+- In the centred chat column, message cards are no longer capped at 85% of the column (95%
+  on narrow lists): they use all of it, keeping their usual spacing on both sides. This holds
+  at every column width, not only at full width. Without the centred column (setting off)
+  nothing changes.
+
+### F22. End key jumps to the agent's latest message *(fork)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "Pressing the "end" key in an empty chat message window or when the cursor
+is at the end of a chat message should scroll the main chat to the top of the agent's latest
+message. this should be a setting. it should display in the hint text of the edit box."
+
+- A synced setting "End key jumps to the agent's latest message" (Settings › Display or
+  the composer settings next to Send with Enter; wherever "Send with Enter" is), **off by
+  default**; on in Daniel's install (the installer sets it with `setdefault`).
+- With it on, a bare End (no Shift/Ctrl/Alt/Meta) in the message box scrolls the main chat so
+  the **top of the agent's latest message** is at the top of the view, when the box is empty or
+  the caret is at the very end of the text with nothing selected. In any other case End
+  behaves as usual (moves the caret to the end of the line). Not while an IME composition or
+  a `/ $ ! @` picker is open.
+- "The agent's latest message": the last assistant text block of the main chat (not tool
+  calls, not the user's own message). If there is none, End behaves as usual.
+- The placeholder (hint text) of the message box gains the hint (e.g. "End: latest reply"),
+  shown only when the setting is on, in the same style as the existing hints, in all 6
+  locales. Not on touch devices (no End key).
+- Open question 2 (default chosen: the key press is consumed only when it jumps).
+
+### F23. Don't scroll down when I send *(fork)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "When I send a message, it shouldn't automatically scroll the chat down."
+
+- A setting "Scroll the chat when I send" (per device, like the other composer/layout
+  settings), **on by default** (upstream behaviour: the sent message is placed in the upper half of
+  the view, or the view goes to the bottom); **off in Daniel's install** (the installer sets it).
+- Off: sending a message leaves the chat's scroll position where it is. If the view was
+  already at the very bottom it stays at the bottom while the new content arrives (the
+  existing follow-the-bottom behaviour); if he was reading further up, nothing moves.
+- Open question 3.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -420,4 +468,10 @@ and `~/.twicc/.env`). Untouched.
 
 ## Open questions
 
-None.
+Each has the default I built with; say if you want it otherwise.
+
+1. **Pace selection and the mini panel:** should choosing a pace box in the popover also change the gauges in the mini panel? Default: no, popover only.
+2. **End key (F22):** should the key press be consumed only when it jumps (default), or always? And should Shift+End (select to end) stay untouched? Default: yes, untouched.
+3. **Scroll on send (F23):** with the setting off, should a view at the very bottom keep following the new answer as it streams? Default: yes (only the jump on send is removed).
+4. **Pegged marker in the strip:** the strip's own colour is the status colour, so "whole bar changes colour when pegged" is shown as a wide marker block, not a recolour. OK?
+5. **Browser tab title:** the "TwiCC" fix is a pushed branch `fix/page-title-casing`; open the upstream PR?
