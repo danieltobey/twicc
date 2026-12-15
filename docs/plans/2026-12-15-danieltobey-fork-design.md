@@ -1,8 +1,8 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **APPROVED 2026-12-15 (revision 6).** Features F1, F2, F3, F4, F6 (F5 merged into
-F2; F7 dropped: the existing "Keep the icon bar visible when the sidebar is closed"
-setting covers it). Implementation in progress.
+Status: **REVISION 7 DRAFT — F8/F9 awaiting approval.** F1, F2, F3, F4, F6 approved
+2026-12-15 (rev 6), built and installed. F5 merged into F2; F7 dropped (the existing
+"Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
 
@@ -121,6 +121,43 @@ open an issue first).
 - Other tabs (Files, Terminal, Artifacts, Browser) are unaffected.
 - Ours: on, width 80 (adjust after trying it).
 
+### F8. Latest-message preview line in the chat list *(PR)*
+
+- New setting **Settings › Sessions › Session list: "Show latest message"**, default off.
+  Per device, like the neighbouring list settings (compact view, provider icons,
+  F3's archive button). Ours: on, on every device.
+- On: each row (normal view) shows **one grey line under the title** with the latest
+  message, cut off with "…". Rows grow by one line. Compact view: no preview line
+  (compact rows stay one line).
+- "Latest message" = the most recent **user message or assistant text** in the session,
+  whoever wrote it (Claude and Codex alike). Tool calls, tool results, thinking, system
+  and TwiCC-injected context do not count. Prefixed with the author: "You:" or the
+  provider name ("Claude:" / "Codex:").
+- Text is plain: markdown, code fences and line breaks collapsed to single spaces.
+  Empty / draft sessions show no line.
+- Updates live as new messages arrive (same channel as the other row data).
+
+**Backend (shared by F8 and F9):**
+- Two new `Session` columns: `latest_message_preview` (plain text, at most 300
+  characters) and `latest_message_role` (`user` / `assistant`). Migration adds them;
+  existing sessions are filled by the existing background compute (bump its version)
+  rather than in the migration, so startup isn't blocked.
+- Updated **incrementally** by the sessions watcher when it saves new items: only the
+  newly appended items are looked at (cost follows what changed, per upstream rules),
+  never a re-scan of the session.
+- Exposed in the session payload and its live updates; nothing else reads them.
+- The install runs the migration automatically when TwiCC starts.
+
+### F9. Hover shows the latest message *(fork default; PR only as a setting)*
+
+- Hovering a chat row shows a tooltip with the **latest message** (same definition and
+  "You:" / "Claude:" prefix as F8), up to 300 characters, instead of the title.
+  Always on, independent of F8's switch.
+- Sessions with no message yet (drafts, empty): the tooltip shows the title as today.
+- Applies wherever the row tooltip appears today (sidebar list and its other
+  placements that show it).
+- Upstream PR: would need a setting (default: title, as today); not part of our build.
+
 ### F4. No title prompt after the first message *(PR)* — Daniel chose option b
 
 - Today, with AI titles off, a "rename this session" dialog opens after the first
@@ -151,7 +188,7 @@ and `~/.twicc/.env`). Untouched.
 - Frontend unit tests for F1 (key handling, picker guard, hint text) and F3
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off
-  (F2, F3, F6).
+  (F2, F3, F6, F8, F9).
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
