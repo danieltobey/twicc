@@ -8,7 +8,9 @@ export function getComposerPlaceholder(t, locale, {
 }) {
     if (state === 'starting') return t('composer.status.startingProvider', { provider })
     if (state === 'assistant_turn') {
-        return t(workingMessageKey ?? 'composer.shortcuts.sendWhileWorking', { provider })
+        const working = t(workingMessageKey ?? 'composer.shortcuts.sendWhileWorking', { provider })
+        // The End key works while the agent is working too, so its hint stays.
+        return endKeyJump && !isTouchDevice ? t('composer.shortcuts.endLatestReplyAppend', { shortcuts: working }) : working
     }
 
     const alternatives = new Intl.ListFormat(locale, { type: 'disjunction' })

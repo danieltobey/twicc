@@ -148,3 +148,13 @@ test('the End key hint is appended in every locale, only when on and not on touc
     )
     assert.match(placeholder('en', { endKeyJump: true }), /to send; End = latest reply$/)
 })
+
+test('the End key hint also shows while the agent is working', () => {
+    for (const locale of ['en', 'fr', 'de', 'es', 'pt-BR', 'ko']) {
+        const plain = placeholder(locale, { state: 'assistant_turn' })
+        const hinted = placeholder(locale, { state: 'assistant_turn', endKeyJump: true })
+        assert.notEqual(hinted, plain)
+        assert.ok(hinted.startsWith(plain.slice(0, 12)))
+        assert.equal(placeholder(locale, { state: 'assistant_turn', endKeyJump: true, isTouchDevice: true }), placeholder(locale, { state: 'assistant_turn', isTouchDevice: true }))
+    }
+})
