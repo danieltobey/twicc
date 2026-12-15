@@ -3442,6 +3442,8 @@
     "settings.sessions.displayMode.label": "Modo de visualización",
     "settings.sessions.displayMode.simplified": "Simplificado",
     "settings.sessions.timestamps.label": "Marcas de tiempo de los mensajes",
+    "settings.sessions.scrollOnSend.hint": "Si está desactivado, enviar un mensaje deja el chat donde está. Un chat que está justo al final se queda al final. Solo este dispositivo.",
+    "settings.sessions.scrollOnSend.label": "Desplazar el chat al enviar",
     "settings.sessions.timestamps.showTime": "Mostrar la hora bajo cada bloque de mensajes",
     "settings.sharing.agentPermissions.artifactShares": "Enlaces de artefactos",
     "settings.sharing.agentPermissions.artifactSharesHint": "Permite a los agentes crear enlaces compartidos de artefactos cuyo destino pertenezca a su propio subárbol de creación, y administrar los enlaces de artefactos creados por agentes en su propio subárbol de creación. Si se activa, los agentes también pueden revocar cualquier enlace de artefacto existente, incluidos los creados por ti, y leer la URL de todos los enlaces de artefactos existentes, incluidos los creados por ti o por otro agente.",

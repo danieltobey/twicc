@@ -3,7 +3,7 @@
 // (docs/plans/2026-12-04-anchor-sent-message-design.md §B2, §B3).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createSendAnchor, followSendAnchor, moveSessionKeyed } from './sendAnchor.js'
+import { createSendAnchor, followSendAnchor, moveSessionKeyed, shouldAnchorSend, shouldPinBottomOnSend } from './sendAnchor.js'
 
 test('createSendAnchor starts clamped and not expanded', () => {
     assert.deepEqual(createSendAnchor(1, -2000, 'r1'),
@@ -55,4 +55,29 @@ test('following a failed send keeps the normal reading-position restore', () => 
 
 test('followSendAnchor to null ends the anchor', () => {
     assert.equal(followSendAnchor(createSendAnchor(1, -2000, 'r1'), -2000, null), null)
+})
+
+test('shouldAnchorSend anchors a bubble-showing send when the setting is on', () => {
+    assert.equal(shouldAnchorSend({ scrollOnSend: true, midTurnShown: false, optimisticShown: true }), true)
+    assert.equal(shouldAnchorSend({ scrollOnSend: true, midTurnShown: true, optimisticShown: false }), true)
+})
+
+test('shouldAnchorSend never anchors when "scroll on send" is off', () => {
+    assert.equal(shouldAnchorSend({ scrollOnSend: false, midTurnShown: true, optimisticShown: true }), false)
+})
+
+test('shouldAnchorSend never anchors a send that shows no bubble', () => {
+    assert.equal(shouldAnchorSend({ scrollOnSend: true, midTurnShown: false, optimisticShown: false }), false)
+})
+
+test('shouldAnchorSend treats an undefined setting as on (upstream behaviour)', () => {
+    assert.equal(shouldAnchorSend({ midTurnShown: false, optimisticShown: true }), true)
+})
+
+test('shouldPinBottomOnSend keeps only a view at the bottom, only with the setting off', () => {
+    const base = { scrollOnSend: false, sendPinChanged: true, atBottom: true }
+    assert.equal(shouldPinBottomOnSend(base), true)
+    assert.equal(shouldPinBottomOnSend({ ...base, atBottom: false }), false)
+    assert.equal(shouldPinBottomOnSend({ ...base, sendPinChanged: false }), false)
+    assert.equal(shouldPinBottomOnSend({ ...base, scrollOnSend: true }), false)
 })
