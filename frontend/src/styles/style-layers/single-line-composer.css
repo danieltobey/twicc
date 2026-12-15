@@ -1,0 +1,25 @@
+/* Style layer "single-line-composer" (utils/styleLayers.js): the message composer
+   (MessageInput.vue) puts the snippets bar and the toolbar on one row instead of two. The
+   snippets bar scrolls sideways when it does not fit; every other row keeps a full line.
+   Without a snippets bar, the toolbar is alone on its row and fills it, as in the stock
+   column layout (no :has() needed, see styles/hasGuard.test.js). */
+
+:root.style-layer-single-line-composer .message-input:not(.collapsed) {
+    flex-flow: row wrap;
+    align-items: center;
+}
+:root.style-layer-single-line-composer .message-input:not(.collapsed) > :not(.message-snippets-bar, .message-input-toolbar) {
+    flex-basis: 100%;
+    min-inline-size: 0;
+}
+:root.style-layer-single-line-composer .message-input:not(.collapsed) > .message-snippets-bar {
+    flex-wrap: nowrap;
+    max-inline-size: min(100%, max(17rem, 55cqi));
+    margin-block-end: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+:root.style-layer-single-line-composer .message-input:not(.collapsed) > .message-input-toolbar {
+    flex: 1 0 auto;
+    max-inline-size: 100%;
+}

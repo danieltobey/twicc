@@ -28,6 +28,7 @@ import { usablePublicOrigin } from '../utils/publicOrigin'
 import { ORIGIN_SETTING_KEYS } from '../utils/originSettingsForm'
 import { updateCompactHeight, watchCompactHeight } from '../utils/compactHeight'
 import { applyReduceEffects } from '../utils/reducedMotion'
+import { applyStyleLayers, isStyleLayerList, normalizeStyleLayers, withStyleLayer } from '../utils/styleLayers'
 import { DEFAULT_LOCALE, isSupportedLocale, setLocale } from '../i18n'
 import { interfaceLocaleState } from '../i18n/androidLocale.js'
 
@@ -132,6 +133,8 @@ export const SETTINGS_SCHEMA = {
     hideFiveHourUsage: null,
     // Synced: sort the project lists by name instead of by activity (backend default: false).
     sortProjectsAlphabetically: null,
+    // Synced: ids of the enabled style layers (utils/styleLayers.js; backend default: none).
+    styleLayers: [],
     // Agent-created shares (design 2026-08-10): opt-in gates, default off.
     allowAgentSessionShares: null,
     allowAgentArtifactShares: null,
@@ -211,6 +214,8 @@ const SETTINGS_VALIDATORS = {
     showArchivedSessions: (v) => typeof v === 'boolean',
     showArchivedProjects: (v) => typeof v === 'boolean',
     sortProjectsAlphabetically: (v) => typeof v === 'boolean',
+    // Any list of ids passes: ids this build does not know are ignored (getStyleLayers) and dropped on the next change.
+    styleLayers: isStyleLayerList,
     showArchivedWorkspaces: (v) => typeof v === 'boolean',
     showActiveAcrossFilters: (v) => typeof v === 'boolean',
     showSessionsAsTree: (v) => typeof v === 'boolean',
@@ -436,6 +441,8 @@ export const useSettingsStore = defineStore('settings', {
         isShowArchivedProjects: (state) => state.showArchivedProjects,
         // Null (backend defaults not received yet) resolves as false.
         isSortProjectsAlphabetically: (state) => state.sortProjectsAlphabetically === true,
+        /** Enabled style layer ids known to this build, in registry order. */
+        getStyleLayers: (state) => normalizeStyleLayers(state.styleLayers),
         isShowArchivedWorkspaces: (state) => state.showArchivedWorkspaces,
         isShowActiveAcrossFilters: (state) => state.showActiveAcrossFilters,
         isShowSessionsAsTree: (state) => state.showSessionsAsTree,
@@ -1011,6 +1018,19 @@ export const useSettingsStore = defineStore('settings', {
         },
 
         /**
+         * Turn one style layer on or off (synced). Unknown ids change nothing.
+         * @param {string} id
+         * @param {boolean} enabled
+         */
+        setStyleLayerEnabled(id, enabled) {
+            if (typeof enabled !== 'boolean') return
+            const next = withStyleLayer(this.styleLayers, id, enabled)
+            const current = Array.isArray(this.styleLayers) ? this.styleLayers : []
+            if (next.length === current.length && next.every((value, index) => value === current[index])) return
+            this.styleLayers = next
+        },
+
+        /**
          * Set show archived workspaces mode.
          * This setting is not exposed in the settings panel — it is only
          * toggled from the workspace list UI.
@@ -1368,6 +1388,8 @@ export function initSettings() {
     watchCompactHeight()
     // The classes on <html> follow the setting (and the system preference, in reducedMotion.js).
     watch(() => store.reduceEffects, applyReduceEffects, { immediate: true })
+    // Style layers: the root classes follow the synced setting (main.js applied the cached value before the first paint).
+    watch(() => store.getStyleLayers.join(' '), () => applyStyleLayers(store.styleLayers), { immediate: true })
     // One-way: the speech store reads the device-local full download option from here.
     watch(() => store.speechFullDownload, value => useTextToSpeechStore().setFullDownload(value), { immediate: true })
 
@@ -1421,6 +1443,7 @@ export function initSettings() {
             showArchivedSessions: store.showArchivedSessions,
             showArchivedProjects: store.showArchivedProjects,
             sortProjectsAlphabetically: store.sortProjectsAlphabetically,
+            styleLayers: store.styleLayers,
             showArchivedWorkspaces: store.showArchivedWorkspaces,
             showActiveAcrossFilters: store.showActiveAcrossFilters,
             showSessionsAsTree: store.showSessionsAsTree,
