@@ -112,8 +112,9 @@ export const SHORTCUT_ROWS = Object.freeze(
 /**
  * Static shortcut groups for the Settings section.
  * Command activation rows are dynamic and added by the caller.
+ * `sendWithEnter`: a bare Enter sends on this device ("Send with Enter").
  */
-export function buildShortcutGroups({ t, mod, backquoteKeyLabel }) {
+export function buildShortcutGroups({ t, mod, backquoteKeyLabel, sendWithEnter = false }) {
     const row = (id, keys, description) => ({
         id,
         toggleable: id !== SHORTCUT.TERMINAL_EOF,
@@ -167,7 +168,9 @@ export function buildShortcutGroups({ t, mod, backquoteKeyLabel }) {
             id: 'composer',
             label: t('composer.input.label'),
             shortcuts: [
-                row(SHORTCUT.SEND, [mod, '↵'], t('settings.shortcuts.send')),
+                sendWithEnter
+                    ? row(SHORTCUT.SEND, ['↵'], t('settings.shortcuts.sendWithEnter'))
+                    : row(SHORTCUT.SEND, [mod, '↵'], t('settings.shortcuts.send')),
                 row(SHORTCUT.AGENT_SETTINGS, ['Alt', 'Shift', 'O'], t('settings.shortcuts.agentSettings')),
                 row(SHORTCUT.INSERT_FILE, ['@'], t('settings.shortcuts.insertFile')),
                 row(SHORTCUT.HISTORY_START, ['!'], t('settings.shortcuts.historyStart')),

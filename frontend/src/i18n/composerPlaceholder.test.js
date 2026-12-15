@@ -100,3 +100,35 @@ test('defaults keep the existing output', () => {
         placeholder('en'),
     )
 })
+
+test('send with Enter shows the Enter and Shift+Enter keys on keyboard devices', () => {
+    assert.equal(
+        placeholder('en', { sendWithEnter: true }),
+        'Shortcuts: At start: / = commands, ! and Up/PageUp = message history; Anywhere: @ = file paths; ↵ to send, Shift↵ for a new line',
+    )
+    assert.equal(placeholder('en', { sendWithEnter: true, isMac: true }), placeholder('en', { sendWithEnter: true }))
+    const cases = [
+        // [atEnabled, hasStart, expected key]
+        [true, false, 'composer.shortcuts.keyboardEnter'],
+        [true, true, 'composer.shortcuts.keyboardEnterWithStart'],
+        [false, false, 'composer.shortcuts.keyboardEnterSendOnly'],
+        [false, true, 'composer.shortcuts.keyboardEnterStartOnlyWithSend'],
+    ]
+    for (const [atEnabled, hasStart, expected] of cases) {
+        const { result } = recordingPlaceholder({
+            atEnabled, sendWithEnter: true, commandChars: hasStart ? ['/'] : [], isDraft: true,
+        })
+        assert.equal(result, expected)
+    }
+})
+
+test('send with Enter leaves touch hints and a disabled send shortcut unchanged', () => {
+    assert.equal(
+        placeholder('en', { sendWithEnter: true, isTouchDevice: true }),
+        placeholder('en', { isTouchDevice: true }),
+    )
+    assert.equal(
+        placeholder('en', { sendWithEnter: true, sendEnabled: false }),
+        placeholder('en', { sendEnabled: false }),
+    )
+})

@@ -164,6 +164,12 @@ _GENERIC_SYNCED_SETTINGS_DEFAULTS: dict = {
     # instead of by most recent activity. The sidebar rail's recent projects
     # always stay ordered by activity.
     "sortProjectsAlphabetically": False,
+    # Composer: a bare Enter sends the message (Shift+Enter inserts a new
+    # line), for hardware keyboards and for on-screen (touch) keyboards. The
+    # frontend's touch detection picks which one applies. Off = Ctrl/Meta+Enter
+    # sends and Enter inserts a new line.
+    "sendWithEnterKeyboard": False,
+    "sendWithEnterTouch": False,
     # Anonymous usage telemetry (no content, ever) — see
     # docs/archives/plans/2026-07-18-telemetry-design.md. `telemetryEnabled` is the
     # user-facing opt-out; `telemetryNoticeSeen` tracks whether the one-time
