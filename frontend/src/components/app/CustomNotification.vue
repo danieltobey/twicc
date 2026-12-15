@@ -111,6 +111,10 @@ const mergedStyle = computed(() => ({
                     <template v-else>{{ item.message }}</template>
                 </slot>
             </div>
+            <wa-button v-if="!hideClose && !item.props?.persistent && CloseIcon && item.type !== 'promise'"
+                size="small" appearance="outlined" class="notification-dismiss" @click="item.clear">
+                {{ $t('session.questions.dismiss') }}
+            </wa-button>
         </div>
 
         <!-- Close button -->
@@ -148,5 +152,9 @@ const mergedStyle = computed(() => ({
 .Notivue__content-message {
     overflow: hidden;
     white-space: normal;
+}
+.notification-dismiss {
+    align-self: flex-start;
+    margin-top: var(--wa-space-s);
 }
 </style>

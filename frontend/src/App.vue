@@ -6,7 +6,7 @@ const { t } = useI18n()
 
 import { ref, onMounted, onBeforeUnmount, watch, computed, defineAsyncComponent, provide } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Notivue, Notification, lightTheme, slateTheme } from 'notivue'
+import { Notivue, lightTheme, slateTheme } from 'notivue'
 import { useWebSocket, sendWsMessage, versionMismatchDetected } from './composables/useWebSocket'
 import { useSessionMove } from './composables/useSessionMove.js'
 import { useDataStore } from './stores/data'
@@ -897,7 +897,7 @@ const toastTheme = computed(() => {
         // Type accents (success, error, …) readable on the scheme's own glass.
         ...(isDark ? slateTheme : lightTheme),
         '--nv-width': '100%',
-        '--nv-min-width': '30rem',
+        '--nv-min-width': 'var(--twicc-notification-width, 30rem)',
         // The glass is painted by the layer below, not by the toast itself.
         '--nv-global-bg': 'transparent',
         '--nv-global-fg': 'var(--wa-color-text-normal)',
@@ -1019,12 +1019,17 @@ const toastTheme = computed(() => {
          empty list, not the page). The clip only cuts what overflows below the
          viewport bottom, off-screen anyway, so it is removed. -->
     <Notivue v-slot="item" :styles="{ list: { clipPath: 'none' } }">
-        <CustomNotification v-if="item.props?.custom" :item="item" :title="notificationTitle(item)" :theme="toastTheme" />
-        <Notification v-else :item="notificationItem(item)" :theme="toastTheme" :close-aria-label="$t('common.actions.close')" />
+        <CustomNotification :item="notificationItem(item)" :title="notificationTitle(item)" :theme="toastTheme" />
     </Notivue>
 </template>
 
 <style>
+.chat-notifications {
+    --twicc-notification-width: 100%;
+}
+.chat-notifications [data-notivue-container] {
+    width: 100%;
+}
 .connecting-backdrop {
     position: fixed;
     inset: 0;

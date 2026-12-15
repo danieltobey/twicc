@@ -133,8 +133,8 @@ open an issue first).
   (compact rows stay one line).
 - "Latest message" = the most recent **user message or assistant text** in the session,
   whoever wrote it (Claude and Codex alike). Tool calls, tool results, thinking, system
-  and TwiCC-injected context do not count. Prefixed with the author: "You:" or the
-  provider name ("Claude:" / "Codex:").
+  and TwiCC-injected context do not count. Prefix user messages with "You:".
+  Assistant messages have no author prefix.
 - Text is plain: markdown, code fences and line breaks collapsed to single spaces.
   Empty / draft sessions show no line.
 - Updates live as new messages arrive (same channel as the other row data).
@@ -153,7 +153,7 @@ open an issue first).
 ### F9. Hover shows the latest message *(fork default; PR only as a setting)*
 
 - Hovering a chat row shows a tooltip with the **latest message** (same definition and
-  "You:" / "Claude:" prefix as F8), up to 300 characters, instead of the title.
+  author prefix as F8), up to 300 characters, instead of the title.
   Always on, independent of F8's switch.
 - Sessions with no message yet (drafts, empty): the tooltip shows the title as today.
 - Applies wherever the row tooltip appears today (sidebar list and its other
@@ -578,6 +578,12 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Offer ten positions across the full difficulty range in both model pickers.
 - Start at the position just above the midpoint, with the displayed position and
   scoring value in agreement.
+
+### F35. Notification layout — requested 2026-12-15
+
+- Align notifications with the top and full width of the active chat panel.
+  Outside a chat, keep the existing application-wide placement.
+- Add a Dismiss button alongside the existing close control on dismissible notifications.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 

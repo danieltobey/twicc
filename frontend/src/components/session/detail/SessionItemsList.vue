@@ -2419,6 +2419,39 @@ async function handleForwardedDrop({ files, text, sessionLink = false, input = n
 // =============================================================================
 
 const rootRef = ref(null)
+let toastResizeObserver = null
+const toastPositionOwner = Symbol('chat toast position')
+
+function positionChatNotifications() {
+    const root = rootRef.value
+    const host = document.getElementById('twicc-toasts')
+    if (!root || !host) return
+    const rect = root.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    host._chatPositionOwner = toastPositionOwner
+    host.classList.add('chat-notifications')
+    host.style.setProperty('--nv-root-top', `${rect.top}px`)
+    host.style.setProperty('--nv-root-left', `${rect.left}px`)
+    host.style.setProperty('--nv-root-right', `${Math.max(0, window.innerWidth - rect.right)}px`)
+}
+
+onMounted(() => {
+    toastResizeObserver = new ResizeObserver(positionChatNotifications)
+    for (let el = rootRef.value; el && el !== document.body; el = el.parentElement) {
+        toastResizeObserver.observe(el)
+    }
+    window.addEventListener('resize', positionChatNotifications)
+    positionChatNotifications()
+})
+onBeforeUnmount(() => {
+    toastResizeObserver?.disconnect()
+    window.removeEventListener('resize', positionChatNotifications)
+    const host = document.getElementById('twicc-toasts')
+    if (host?._chatPositionOwner !== toastPositionOwner) return
+    host.classList.remove('chat-notifications')
+    for (const name of ['--nv-root-top', '--nv-root-left', '--nv-root-right']) host.style.removeProperty(name)
+    delete host._chatPositionOwner
+})
 
 /**
  * Insert a Markdown session link into the composer, padded with spaces where it

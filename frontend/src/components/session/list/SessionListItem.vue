@@ -213,7 +213,7 @@ const processState = computed(() => store.getProcessState(props.session.id))
 const providerLabel = computed(() => getProviderLabel(props.session.provider))
 // The latest user message or assistant text, for the preview line and the row tooltip.
 const latestMessagePreview = computed(() => getLatestMessagePreview(props.session))
-const latestMessageAuthor = computed(() => getLatestMessageAuthor(props.session, providerLabel.value))
+const latestMessageAuthor = computed(() => getLatestMessageAuthor(props.session))
 
 /** Web Awesome icon name for the session's provider. */
 const providerIcon = computed(() => getProviderIcon(props.session.provider))
@@ -1016,7 +1016,7 @@ function handleMenuSelect(event) {
             </div>
             <!-- Latest message line (normal view only, when enabled) -->
             <div v-if="showLatestMessage && !compactView && latestMessagePreview" class="session-latest-message">
-                <span class="session-latest-message-author">{{ latestMessageAuthor }}</span> {{ latestMessagePreview }}
+                <span v-if="latestMessageAuthor" class="session-latest-message-author">{{ latestMessageAuthor + ' ' }}</span>{{ latestMessagePreview }}
             </div>
             <!-- Project badge line (hidden in compact mode, dot is shown inline instead) -->
             <!-- When unread + no process: show unread indicator on the project line (right-aligned) -->
@@ -1106,7 +1106,7 @@ function handleMenuSelect(event) {
         </wa-button>
         <!-- Row tooltip: the latest message with its author, else the title (no message yet) -->
         <AppTooltip deferred :hoist="!!idPrefix" v-if="showTitleTooltip" :for="rowId('session-button')" placement="right" :class="{ 'session-latest-message-tooltip': latestMessagePreview }">
-            <span v-if="latestMessagePreview" class="session-latest-message-tooltip-text"><strong>{{ latestMessageAuthor }}</strong> {{ latestMessagePreview }}</span>
+            <span v-if="latestMessagePreview" class="session-latest-message-tooltip-text"><strong v-if="latestMessageAuthor">{{ latestMessageAuthor + ' ' }}</strong>{{ latestMessagePreview }}</span>
             <template v-else>{{ getSessionDisplayName(session) }}</template>
         </AppTooltip>
         <!-- Archive / unarchive button at the end of the bottom line (outside the row link: no nested
