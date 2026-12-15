@@ -62,6 +62,8 @@ export const SETTINGS_SCHEMA = {
     compactSessionList: false,
     // Local: show the provider icon on the sidebar session rows.
     showProviderIcons: false,
+    // Local: show the latest message under the title of the sidebar session rows (normal view).
+    showLatestMessagePreview: false,
     sidebarRailVisibleWhenClosed: true,
     // Local: list the recently used projects and workspaces in the icon bar.
     sidebarRailShowRecents: false,
@@ -203,6 +205,7 @@ const SETTINGS_VALIDATORS = {
     editorWordWrap: (v) => typeof v === 'boolean',
     compactSessionList: (v) => typeof v === 'boolean',
     showProviderIcons: (v) => typeof v === 'boolean',
+    showLatestMessagePreview: (v) => typeof v === 'boolean',
     sidebarRailVisibleWhenClosed: (v) => typeof v === 'boolean',
     sidebarRailShowRecents: (v) => typeof v === 'boolean',
     reduceEffects: (v) => typeof v === 'boolean',
@@ -427,6 +430,7 @@ export const useSettingsStore = defineStore('settings', {
         isEditorWordWrap: (state) => state.editorWordWrap,
         isCompactSessionList: (state) => state.compactSessionList,
         isShowProviderIcons: (state) => state.showProviderIcons,
+        isShowLatestMessagePreview: (state) => state.showLatestMessagePreview,
         isSidebarRailVisibleWhenClosed: (state) => state.sidebarRailVisibleWhenClosed,
         isSidebarRailShowRecents: (state) => state.sidebarRailShowRecents,
         isReduceEffects: (state) => state.reduceEffects,
@@ -903,6 +907,15 @@ export const useSettingsStore = defineStore('settings', {
         setShowProviderIcons(enabled) {
             if (SETTINGS_VALIDATORS.showProviderIcons(enabled)) {
                 this.showProviderIcons = enabled
+            }
+        },
+        /**
+         * Show the latest message under the title of the session rows (normal view only).
+         * @param {boolean} enabled
+         */
+        setShowLatestMessagePreview(enabled) {
+            if (SETTINGS_VALIDATORS.showLatestMessagePreview(enabled)) {
+                this.showLatestMessagePreview = enabled
             }
         },
 
@@ -1413,6 +1426,7 @@ export function initSettings() {
             editorWordWrap: store.editorWordWrap,
             compactSessionList: store.compactSessionList,
             showProviderIcons: store.showProviderIcons,
+            showLatestMessagePreview: store.showLatestMessagePreview,
             sidebarRailVisibleWhenClosed: store.sidebarRailVisibleWhenClosed,
             sidebarRailShowRecents: store.sidebarRailShowRecents,
             reduceEffects: store.reduceEffects,

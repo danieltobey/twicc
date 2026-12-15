@@ -14507,7 +14507,11 @@ var Dh, Oh, kh, Ah, jh, Mh, Nh = o((() => {
 		"android.shareDialog.errors.attachFailed": "공유를 첨부할 수 없습니다. 추가된 항목이 없습니다. 다시 시도하십시오.",
 		"android.shareDialog.errors.noProvider": "활성 공급자가 없습니다. 계속하려면 공급자를 활성화하십시오.",
 		"android.shareDialog.errors.previousShareFailed": "이전 공유를 추가할 수 없습니다. 다시 공유하십시오.",
-		"android.speech.errors.cookieSupport": "네이티브 음성에는 GET_COOKIE_INFO를 지원하는 WebView가 필요합니다. Android System WebView를 업데이트하십시오."
+		"android.speech.errors.cookieSupport": "네이티브 음성에는 GET_COOKIE_INFO를 지원하는 WebView가 필요합니다. Android System WebView를 업데이트하십시오.",
+		"session.list.latestMessage.you": "나:",
+		"session.list.latestMessage.provider": "{provider}:",
+		"session.list.latestMessage.setting": "최근 메시지 표시",
+		"session.list.latestMessage.settingHint": "각 세션 제목 아래에 최근 메시지를 회색 줄로 표시합니다(간략히 보기 제외)."
 	};
 })), vg = /* @__PURE__ */ c({ default: () => gg }), yg = o((() => {
 	_g();

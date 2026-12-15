@@ -5069,5 +5069,9 @@
     "android.shareDialog.errors.attachFailed": "The share could not be attached. Nothing was added. Try again.",
     "android.shareDialog.errors.noProvider": "No active provider is available. Activate a provider to continue.",
     "android.shareDialog.errors.previousShareFailed": "The previous share could not be added. Share it again.",
-    "android.speech.errors.cookieSupport": "Native speech requires a WebView with GET_COOKIE_INFO support. Update Android System WebView."
+    "android.speech.errors.cookieSupport": "Native speech requires a WebView with GET_COOKIE_INFO support. Update Android System WebView.",
+    "session.list.latestMessage.you": "You:",
+    "session.list.latestMessage.provider": "{provider}:",
+    "session.list.latestMessage.setting": "Show latest message",
+    "session.list.latestMessage.settingHint": "A grey line under each session's title with its latest message (not in compact view)."
 }

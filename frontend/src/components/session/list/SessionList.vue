@@ -361,8 +361,12 @@ const loadMoreError = ref(false)
 const paginationNoProgress = ref(false)
 
 // Virtual scroller configuration
-// Session items have relatively uniform height (~80-100px normal, ~35-40px compact)
-const minSessionHeight = computed(() => props.compactView ? 35 : 70)
+// Session items have relatively uniform height (~80-100px normal, ~35-40px compact). The
+// latest-message line adds one line to normal rows: a closer estimate for the unmeasured ones.
+const minSessionHeight = computed(() => {
+    if (props.compactView) return 35
+    return settingsStore.isShowLatestMessagePreview ? 88 : 70
+})
 const SCROLLER_BUFFER = 300
 
 // Reference to the VirtualScroller component
@@ -1120,6 +1124,7 @@ defineExpose({
                     :highlighted="index === highlightedIndex"
                     :compact-view="compactView"
                     :show-provider-icon="showProviderIcons"
+                    :show-latest-message="settingsStore.isShowLatestMessagePreview"
                     :show-project-name="showProjectName"
                     :scope-project-ids="scopeProjectIds"
                     :filter-project-id="filterProjectId"
