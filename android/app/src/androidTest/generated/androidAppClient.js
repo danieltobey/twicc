@@ -13594,7 +13594,7 @@ var Dh, Oh, kh, Ah, jh, Mh, Nh = o((() => {
 		"usage.quota.status.notStarted": "시작 전",
 		"usage.quota.status.onPace": "정상 속도",
 		"usage.quota.status.onPaceSpare": "정상 속도 · 약 {percent} 여유",
-		"usage.quota.status.runsOut": "{moment} 소진 · {duration} 동안 할당량 없음",
+		"usage.quota.status.runsOut": "{until} 후 소진 · {duration} 동안 할당량 없음",
 		"usage.quota.switchPeriod": "클릭하여 5시간과 7일 사이를 전환",
 		"usage.quota.timeGone": "시간 {duration} 경과",
 		"usage.quota.timeLeft": "{duration} 남음",

@@ -4156,7 +4156,7 @@
     "usage.quota.status.notStarted": "Não iniciado",
     "usage.quota.status.onPace": "Ritmo OK",
     "usage.quota.status.onPaceSpare": "Ritmo OK · ~{percent} de folga",
-    "usage.quota.status.runsOut": "Esgota: {moment} · {duration} sem cota",
+    "usage.quota.status.runsOut": "Esgota em {until} · {duration} sem cota",
     "usage.quota.switchPeriod": "Clique para mudar entre 5 horas e 7 dias",
     "usage.quota.timeGone": "Tempo decorrido: {duration}",
     "usage.quota.timeLeft": "Restante: {duration}",

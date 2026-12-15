@@ -231,7 +231,7 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
 
   | State | Text | Fill |
   |---|---|---|
-  | Will run out before the reset | "⚠ Empty 2:42 PM · 18m without quota" | red |
+  | Will run out before the reset | "⚠ Empty in 1h 25m · 18m without quota" (time left until empty, counting down; was a clock time, changed 2026-12-15) | red |
   | Lasts until the reset | "✓ On pace · ~18% to spare" | green |
   | Used up | "⚠ Quota empty" | red |
   | Period not started | "Not started" | neutral grey |

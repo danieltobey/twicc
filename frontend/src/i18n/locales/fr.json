@@ -4156,7 +4156,7 @@
     "usage.quota.status.notStarted": "Pas encore commencé",
     "usage.quota.status.onPace": "Rythme OK",
     "usage.quota.status.onPaceSpare": "Rythme OK · ~{percent} de marge",
-    "usage.quota.status.runsOut": "Épuisé : {moment} · {duration} sans quota",
+    "usage.quota.status.runsOut": "Épuisé dans {until} · {duration} sans quota",
     "usage.quota.switchPeriod": "Cliquez pour basculer entre 5 heures et 7 jours",
     "usage.quota.timeGone": "Temps écoulé : {duration}",
     "usage.quota.timeLeft": "Reste {duration}",

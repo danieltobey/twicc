@@ -64,7 +64,7 @@ const status = computed(() => {
                 tone: 'danger',
                 icon: 'triangle-exclamation',
                 text: t('usage.quota.status.runsOut', {
-                    moment: formatQuotaMoment(result.cutoffAt, props.now),
+                    until: formatQuotaDuration(Math.max(0, new Date(result.cutoffAt) - props.now)),
                     duration: formatQuotaDuration(result.gapMs),
                 }),
             }
