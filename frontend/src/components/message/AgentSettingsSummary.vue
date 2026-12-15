@@ -217,8 +217,9 @@ const iconId = (key) => `${uid}-icon-${key}`
     align-items: center;
     /* The gap breathes with the composer: it follows the composer's width
        (``cqi`` of the ``message-input`` container) on a line from 2xs at a
-       20rem composer to s at 36rem, and stays within these bounds. */
-    --summary-gap: clamp(var(--wa-space-2xs), 3.125cqi - 0.375rem, var(--wa-space-s));
+       20rem composer, and stays within these bounds. Fork (F19): the upper bound is 6px
+       (upstream: space-s, 12px), the gaps were too wide. */
+    --summary-gap: clamp(var(--wa-space-2xs), 3.125cqi - 0.375rem, 0.375rem);
     column-gap: var(--summary-gap);
     min-width: 0;
     line-height: 1.2;

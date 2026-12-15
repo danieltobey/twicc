@@ -1,8 +1,8 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 11. F1–F4, F6 and F8–F11 approved, built and installed (build
-`2ee0ec4b7`, 2026-12-15). F12–F17 approved 2026-12-15,
-in progress; not installed yet.** F5 merged into F2; F7 dropped (the existing
+Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
+`b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18 and F19
+approved 2026-12-15, in progress.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -277,6 +277,35 @@ Replaces the one-provider card at the bottom left of the sidebar.
   the sidebar used, is gone.
 - Codex extra usage is only a credit balance: the credits text takes the bar's place.
 
+### F18. Pace gauge in the sidebar usage panel *(fork)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "let's do the marker, 1/2x to 2x. when a marker is pegged, the whole bar
+should change color." Extends F14.
+
+- A sixth column on F14's grid, after "time left": a small **pace gauge** on every 5h and 7d
+  row (not on extra usage, which has no pace).
+- The gauge is a short track with a **centre line = on pace (1×)** and a **marker**. Left of
+  the centre = using quota slower than time passes; right = faster.
+- Scale ½× to 2×, logarithmic, so ½× and 2× sit equally far from the centre:
+  marker position = 0.5 + log2(rate) / 2, clamped to 0–1. Rate is the quota's burn rate
+  (used share ÷ elapsed share of the window), as in F13.
+- Marker colour = the row's F13 severity colour.
+- **Pegged:** when the rate is ≤ ½× or ≥ 2×, the whole track takes the severity colour
+  (green at the left end, red at the right end), the marker stays at the end.
+- No gauge while there is no measurable pace (the window has just started, or no reset yet). A rate of 0 (nothing used) is measurable: the marker is pegged left.
+- Default (not yet seen by Daniel): hovering the gauge shows the exact multiplier ("2.1×").
+  The popover already shows it too.
+- Narrow sidebar: the gauge goes first, below 17rem (272 px); then "time left" (13.5rem) and
+  the rest as in F14.
+- No new text, so no new translations (the hover text is the number).
+
+### F19. Tighter gaps in the composer's settings chip *(fork)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "The gaps in this selector are big. shrink them" (the "Sonnet · Medium ⚠ ^" chip).
+
+- The gap between the chip's parts (model, dot, effort, icons, chevron) stops growing with the
+  composer at 6 px (upstream: up to 12 px). The 4 px minimum on narrow composers is unchanged.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -370,6 +399,7 @@ and `~/.twicc/.env`). Untouched.
   providers, extra usage, narrow sidebar. F15: drag to full width, release, shrink and
   regrow the window, drag back.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
+- F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions

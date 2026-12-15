@@ -78,3 +78,15 @@ test('pace multipliers and used share', () => {
     assert.deepEqual([null, 41.4, 99.7, 100, 103].map(utilization => getUsedPct({ utilization })), [0, 41, 99, 100, 103])
     assert.equal(getUsedPct(null), 0)
 })
+
+test('paceGaugeState: 1× at the centre, ½× and 2× at the ends, clamped beyond', async () => {
+    const { paceGaugeState } = await import('./usage.js')
+    assert.deepEqual(paceGaugeState(1), { position: 0.5, pegged: false })
+    assert.deepEqual(paceGaugeState(0.5), { position: 0, pegged: true })
+    assert.deepEqual(paceGaugeState(2), { position: 1, pegged: true })
+    assert.equal(paceGaugeState(10).position, 1)
+    assert.deepEqual(paceGaugeState(0), { position: 0, pegged: true })
+    assert.ok(Math.abs(paceGaugeState(Math.SQRT2).position - 0.75) < 1e-9)
+    assert.ok(Math.abs(paceGaugeState(Math.SQRT1_2).position - 0.25) < 1e-9)
+    assert.equal(paceGaugeState(null), null)
+})
