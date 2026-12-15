@@ -568,6 +568,15 @@ and `~/.twicc/.env`). Untouched.
 
 ## Open questions
 
-1. **Interrupt / Stop (F27):** I read "the entire claude state window" as the duration + memory chip and kept Interrupt and Stop (you need them while the agent runs). Suggestion: keep them. Say if you meant to remove those too.
-2. **Open folder (F27):** it opens on the PC running TwiCC, also when you click from the phone or another device. Suggestion: allow from any device (it only ever opens the session's own folder).
-3. **Arriving messages:** should arriving agent messages follow when the end of the chat is visible (new behaviour beyond upstream)? Suggestion: no, not built.
+Numbers are permanent: a question keeps its number for good, answered ones are only marked, never
+renumbered or reused (Daniel's rule, 2026-12-15).
+
+- ~~Q1~~ pace selection also drives the mini panel: yes (F20).
+- ~~Q2~~ End key: only a bare End with nothing after the caret; normal editing otherwise (F22).
+- ~~Q3~~ scroll on send: superseded by "scroll only when the end is visible" (F23).
+- ~~Q4~~ pegged strip as a marker block: yes (F20).
+- ~~Q5~~ title PR: yes, opened as twidi/twicc#28.
+- ~~Q6~~ header collapse order: yes (F24).
+- **Q7** Arriving agent messages: should they follow when the end of the chat is visible (new behaviour beyond upstream)? Suggestion: no, not built.
+- **Q8** Interrupt / Stop (F27): I read "the entire claude state window" as the duration + memory chip and kept Interrupt and Stop. Suggestion: keep them.
+- **Q9** Open folder (F27): opens on the PC running TwiCC, also when clicked from another device. Suggestion: allow from any device.
