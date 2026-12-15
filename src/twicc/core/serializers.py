@@ -137,7 +137,8 @@ def serialize_network_denial(denial):
 #: redundant timestamps ``last_new_content_at`` already answers for (``mtime``,
 #: ``last_started_at``, ``last_updated_at``, ``last_stopped_at``,
 #: ``last_viewed_at``), the cost breakdown (``self_cost``, ``subagents_cost``),
-#: ``slug``, ``browser_url`` and ``compute_version_up_to_date``.
+#: ``slug``, ``browser_url``, ``compute_version_up_to_date`` and the session list's
+#: latest-message preview (``latest_message_preview``, ``latest_message_role``).
 #:
 #: Distinct from ``TOPOLOGY_SESSION_FIELDS`` (``twicc/cli/topology.py``) and
 #: deliberately so: a tree carries no visibility state, a flat listing needs
@@ -248,6 +249,10 @@ def serialize_session(session, *, artifacts_root=None):
         # subagent tab labels and the SessionHeader name.
         "slug": session.slug,
         "user_message_count": session.user_message_count,  # Number of user messages (message turns)
+        # The latest user message or assistant text, plain and short, and who wrote it ("user" /
+        # "assistant"); both None when there is none. The session list's preview line and row tooltip.
+        "latest_message_preview": session.latest_message_preview,
+        "latest_message_role": session.latest_message_role,
         # Boolean indicating if session metadata is up-to-date for the owning provider
         "compute_version_up_to_date": session_compute_ready(session),
         # Why the history cannot be shown (Codex rollout gone or refused by
