@@ -55,7 +55,7 @@ test('automatic timeline tags use stable author kind in both locales', () => {
 test('quota day names use selected locale and speech refusal exposes a stable reason', () => {
     setLocale('pt-BR')
     const when = new Date(Date.now() + 48 * 3_600_000)
-    assert.equal(formatQuotaMoment(when).day, new Intl.DateTimeFormat('pt-BR', { weekday: 'long' }).format(when))
+    assert.ok(formatQuotaMoment(when).startsWith(new Intl.DateTimeFormat('pt-BR', { weekday: 'short' }).format(when)))
     const result = speechEndResult({ kind: 'error', reason: 'refused' }, { state: 'complete' })
     assert.equal(result.reason, 'refused')
     assert.equal(result.error, i18n.global.t('session.speech.errors.refused'))

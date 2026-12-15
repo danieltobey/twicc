@@ -34,18 +34,115 @@ const BURN_RATE_GREEN_MAX = 0.9
 const BURN_RATE_ORANGE_MAX = 1.15
 
 /**
+ * The severity of a pace: 1 uses the quota exactly as fast as time passes.
+ *
+ * @param {number|null} rate - A burn rate
+ * @returns {'success'|'warning'|'danger'}
+ */
+export function getPaceSeverity(rate) {
+    if (rate == null || rate < BURN_RATE_GREEN_MAX) return 'success'
+    return rate < BURN_RATE_ORANGE_MAX ? 'warning' : 'danger'
+}
+
+/**
+ * The severity of a quota: its pace, or danger once it is used up.
+ *
+ * @param {object} quota - A computed quota object from computeUsageData()
+ * @returns {'neutral'|'success'|'warning'|'danger'}
+ */
+export function getQuotaSeverity(quota) {
+    if (!quota || quota.utilization == null) return 'neutral'
+    return quota.utilization >= 100 ? 'danger' : getPaceSeverity(quota.burnRate)
+}
+
+/**
  * Get the CSS color for a usage ring based on burn rate and utilization.
  *
  * @param {object} quota - A computed quota object from computeUsageData()
  * @returns {string} CSS variable reference for the ring color
  */
 export function getUsageRingColor(quota) {
-    if (!quota || quota.utilization == null) return 'var(--wa-color-neutral)'
-    if (quota.utilization >= 100) return 'var(--wa-color-danger)'
-    if (quota.burnRate == null) return 'var(--wa-color-success)'
-    if (quota.burnRate < BURN_RATE_GREEN_MAX) return 'var(--wa-color-success)'
-    if (quota.burnRate < BURN_RATE_ORANGE_MAX) return 'var(--wa-color-warning)'
-    return 'var(--wa-color-danger)'
+    return `var(--wa-color-${getQuotaSeverity(quota)})`
+}
+
+/**
+ * A pace as a multiplier with one decimal below 10: "1.1×", "12×".
+ *
+ * @param {number} rate - A burn rate
+ * @returns {string}
+ */
+export function formatPace(rate) {
+    const digits = rate < 10 ? 1 : 0
+    return new Intl.NumberFormat(i18n.global.locale.value, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(rate) + '×'
+}
+
+/**
+ * Where a quota is heading, for the status strip of its popover.
+ *
+ * - `empty`: used up
+ * - `not-started`: the period has no reset yet
+ * - `runs-out`: used up before the reset, at `cutoffAt`, for the `gapMs` left until the reset
+ * - `on-pace`: lasts until the reset. `sparePct` is the share of quota left at the reset if the
+ *   pace of the whole window continues (null when that pace is not measurable yet)
+ *
+ * @param {object} quota - A computed quota object from computeUsageData()
+ * @param {string|null} cutoffAt - ISO datetime of the projected cutoff, when there is one
+ * @returns {{state: string, cutoffAt?: string, gapMs?: number, sparePct?: number|null}}
+ */
+export function getQuotaStatus(quota, cutoffAt = null) {
+    const used = quota.utilization ?? 0
+    if (used >= 100) return { state: 'empty' }
+    if (!quota.resetsAt) return { state: 'not-started' }
+    if (cutoffAt) return { state: 'runs-out', cutoffAt, gapMs: Math.max(MINUTE_MS, new Date(quota.resetsAt) - new Date(cutoffAt)) }
+    const pace = quota.burnRate ?? (used > 0 ? null : 0)
+    return { state: 'on-pace', sparePct: pace == null ? null : Math.max(0, Math.round(100 * (1 - pace))) }
+}
+
+/**
+ * The share of a quota used, as a whole percentage. It reads 100 only once the quota is used up.
+ *
+ * @param {object|null} quota - Any object with a `utilization` (a computed quota, the extra usage)
+ * @returns {number}
+ */
+export function getUsedPct(quota) {
+    const used = quota?.utilization ?? 0
+    return used < 100 ? Math.min(99, Math.round(used)) : Math.round(used)
+}
+
+/**
+ * The time gone and left in a quota window at `now`, in whole minutes that add up to the
+ * window, both clamped to it (the reset can be past until the next refresh).
+ *
+ * @param {object} quota - A computed quota object from computeUsageData()
+ * @param {number} now - Timestamp in ms
+ * @returns {{goneMs: number, leftMs: number, gonePct: number}|null} Null when the period has not started
+ */
+export function getQuotaTime(quota, now) {
+    if (!quota?.resetsAt) return null
+    const { windowMs } = quota
+    const left = Math.round((new Date(quota.resetsAt) - now) / MINUTE_MS) * MINUTE_MS
+    const leftMs = Math.max(0, Math.min(windowMs, left))
+    const goneMs = windowMs - leftMs
+    return { goneMs, leftMs, gonePct: (goneMs / windowMs) * 100 }
+}
+
+/**
+ * A compact duration: "27m", "2h 10m", and from 48 hours up "5d 3h", or "5d" with `wholeDays`.
+ *
+ * @param {number} ms
+ * @param {{wholeDays?: boolean}} [options]
+ * @returns {string}
+ */
+export function formatQuotaDuration(ms, { wholeDays = false } = {}) {
+    const { t } = i18n.global
+    const total = Math.max(0, Math.round(ms / MINUTE_MS))
+    const hours = Math.floor(total / 60)
+    const minutes = total % 60
+    if (hours < 1) return t('usage.quota.duration.minutes', { minutes })
+    if (hours < 48) return minutes ? t('usage.quota.duration.hoursMinutes', { hours, minutes }) : t('usage.quota.duration.hours', { hours })
+    const days = Math.floor(hours / 24)
+    const rest = hours % 24
+    return rest && !wholeDays ? t('usage.quota.duration.daysHours', { days, hours: rest }) : t('usage.quota.duration.days', { days })
 }
 
 /**
@@ -114,6 +211,7 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
 /**
  * Lookback durations in milliseconds for recent burn rate computation.
  */
+const MINUTE_MS = 60 * 1000
 const ONE_HOUR_MS = 60 * 60 * 1000
 const ONE_DAY_MS = 24 * 60 * 60 * 1000
 const THIRTY_MIN_MS = 30 * 60 * 1000
@@ -215,6 +313,7 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, refLong, refSh
     if (utilization == null) {
         return {
             utilization: null,
+            windowMs,
             resetsAt: null,
             timePct: null,
             burnRate: null,
@@ -228,6 +327,7 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, refLong, refSh
     if (resetsAt == null) {
         return {
             utilization,
+            windowMs,
             resetsAt: null,
             timePct: null,
             burnRate: null,
@@ -278,6 +378,7 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, refLong, refSh
 
     return {
         utilization,
+        windowMs,
         resetsAt,
         timePct,
         burnRate: rate,
@@ -322,20 +423,16 @@ function computePeriodCost(raw, resetsAt = null, windowMs = null) {
  * @param {number} ms - Duration in milliseconds (must be > 0)
  * @param {boolean} roundToHour - If true, round to nearest hour (for 7d window).
  *                                 If false, round to nearest 10 minutes (for 5h window).
- * @returns {string} Formatted duration, e.g. "20h", "50min", "1h"
+ * @returns {string} Formatted duration, e.g. "20 h", "50 min", "1 h"
  */
 function formatDuration(ms, roundToHour) {
-    const formatUnit = (value, unit) => new Intl.NumberFormat(i18n.global.locale.value, {
-        style: 'unit', unit, unitDisplay: 'short',
-    }).format(value)
-    if (roundToHour) return formatUnit(Math.round(ms / 3_600_000), 'hour')
+    const { t } = i18n.global
+    if (roundToHour) return t('usage.quota.span.hours', { hours: Math.round(ms / 3_600_000) })
     const totalMinutes = Math.round(ms / 600_000) * 10
-    if (totalMinutes < 60) return formatUnit(totalMinutes, 'minute')
     const hours = Math.floor(totalMinutes / 60)
-    const mins = totalMinutes % 60
-    return mins > 0
-        ? new Intl.ListFormat(i18n.global.locale.value, { style: 'short', type: 'unit' }).format([formatUnit(hours, 'hour'), formatUnit(mins, 'minute')])
-        : formatUnit(hours, 'hour')
+    const minutes = totalMinutes % 60
+    if (hours < 1) return t('usage.quota.span.minutes', { minutes })
+    return minutes ? t('usage.quota.span.hoursMinutes', { hours, minutes }) : t('usage.quota.span.hours', { hours })
 }
 
 /**
@@ -344,7 +441,7 @@ function formatDuration(ms, roundToHour) {
  * @param {number|null} deltaMs - Time span in milliseconds
  * @param {boolean} roundToHour - If true, round to nearest hour (for 7d window).
  *                                 If false, round to nearest 10 minutes (for 5h window).
- * @returns {string|null} Formatted duration, e.g. "2h", "50min", "1h", or null
+ * @returns {string|null} Formatted duration, e.g. "2 h", "50 min", "1 h", or null
  */
 export function formatRecentDelta(deltaMs, roundToHour) {
     if (deltaMs == null || deltaMs <= 0) return null
@@ -377,22 +474,24 @@ export function formatResetTime(resetsAt) {
 }
 
 /**
- * A reset/cutoff moment split for localized sentences. All date parts use the
- * selected application locale. Same windows as formatResetTime: under 24h only
- * a time, under 7 days a weekday + time, beyond a weekday + date (no time).
+ * A reset/cutoff moment, as short as it stays unambiguous: the time alone today, the
+ * weekday + time within a week, else the date too (the same weekday next week).
  *
  * @param {string|number|Date|null} when
- * @returns {{time: string|null, day: string|null}}
+ * @param {number} [now] - Timestamp in ms
+ * @returns {string}
  */
-export function formatQuotaMoment(when) {
-    if (!when) return { time: null, day: null }
-    const date = when instanceof Date ? when : new Date(when)
-    const diffHours = (date - new Date()) / (1000 * 60 * 60)
-    const time = date.toLocaleTimeString(i18n.global.locale.value, { hour: '2-digit', minute: '2-digit' })
-    const weekday = date.toLocaleDateString(i18n.global.locale.value, { weekday: 'long' })
-    if (diffHours < 24) return { time, day: null }
-    if (diffHours < 7 * 24) return { time, day: weekday }
-    return { time: null, day: date.toLocaleDateString(i18n.global.locale.value, { weekday: 'long', day: 'numeric', month: 'long' }) }
+export function formatQuotaMoment(when, now = Date.now()) {
+    if (!when) return ''
+    const date = new Date(when)
+    const today = new Date(now)
+    const options = { hour: 'numeric', minute: '2-digit' }
+    if (date.toDateString() !== today.toDateString()) {
+        options.weekday = 'short'
+        const sameDayNextWeek = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7)
+        if (date >= sameDayNextWeek) Object.assign(options, { day: 'numeric', month: 'short' })
+    }
+    return date.toLocaleString(i18n.global.locale.value, options)
 }
 
 /**

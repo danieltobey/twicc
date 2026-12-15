@@ -22,8 +22,8 @@ const STALE_CHECK_INTERVAL_MS = 60 * 1000
 // refresh timeout is 30s; 40s leaves margin).
 const USAGE_REFRESH_SAFETY_MS = 40000
 
-// One clock for every reader: a minute tick that re-evaluates the staleness,
-// running only while at least one reader is alive.
+// One clock for every reader: a minute tick that re-evaluates the staleness and
+// the time left, running only while at least one reader is alive.
 const staleNow = ref(Date.now())
 let staleReaders = 0
 let staleTimer = null
@@ -199,6 +199,7 @@ export function useProviderQuota(provider) {
             periodLabel: isSevenDay ? t('usage.period.sevenDays') : t('usage.period.fiveHours'),
             periodShort: isSevenDay ? t('usage.period.sevenDaysShort') : t('usage.period.fiveHoursShort'),
             roundToHour: isSevenDay,
+            now: now.value,
         }
     }
 

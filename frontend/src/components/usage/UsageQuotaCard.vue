@@ -525,7 +525,7 @@ html.wa-dark .usage-burn-chip-danger {
 /* The rich 5h / 7d body sizes the tooltip (wa-tooltip caps it at 30ch by default); it stays
    inside the viewport. */
 .quota-tooltip-wide {
-    --max-width: min(24rem, calc(100vw - 2rem));
+    --max-width: min(26rem, calc(100vw - 2rem));
 }
 /* One even inset all around (the theme's body padding is tighter and uneven). */
 .quota-tooltip-wide::part(body) {

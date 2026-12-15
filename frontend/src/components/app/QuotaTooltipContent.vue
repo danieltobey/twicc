@@ -5,16 +5,22 @@ const { t, locale } = useI18n()
 
 /**
  * QuotaTooltipContent - body of the 5h / 7d quota tooltips (the glass surface itself comes
- * from AppTooltip). Verdict first (on track / quota ends at HH:MM), then the usage and time
- * lanes, the pace figures, the cost estimates and the action buttons.
+ * from AppTooltip). The status strip first (will the quota last until the reset?), then the
+ * quota and time bars, the pace boxes, the cost estimates and the action buttons.
+ *
+ * The time figures follow `now`; the status, the quota and the pace are those of the last
+ * fetched snapshot.
  */
 import { computed } from 'vue'
-import { formatRecentDelta, formatQuotaMoment, formatResetTimePrecise } from '../../utils/usage'
+import {
+    formatPace, formatQuotaDuration, formatQuotaMoment, formatRecentDelta, formatResetTimePrecise,
+    getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsedPct,
+} from '../../utils/usage'
 import CostDisplay from '../ui/CostDisplay.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 
 const props = defineProps({
-    /** Computed quota (computeUsageData): utilization, timePct, burnRate, resetsAt, recentLong/Short */
+    /** Computed quota (computeUsageData): utilization, windowMs, burnRate, resetsAt, recentLong/Short */
     quota: { type: Object, required: true },
     /** Computed cost block of the same period, or null */
     cost: { type: Object, default: null },
@@ -30,6 +36,8 @@ const props = defineProps({
     periodShort: { type: String, required: true },
     /** Round the "last X" windows to the hour (7d) instead of 10 minutes (5h) */
     roundToHour: { type: Boolean, default: false },
+    /** The current time (ms), from the readers' shared clock: the time bar moves between data refreshes */
+    now: { type: Number, required: true },
     showCosts: { type: Boolean, default: false },
     externalLink: { type: Object, default: null },
     /** The provider in the header. Off where a block shows several periods of one provider under its name. */
@@ -38,75 +46,56 @@ const props = defineProps({
 
 const emit = defineEmits(['open-graph', 'cycle-provider', 'cycle-period'])
 
-const exhausted = computed(() => (props.quota.utilization ?? 0) >= 100)
-const cutoffAt = computed(() => props.cost?.cutoffAt ?? null)
-const hasReset = computed(() => !!props.quota.resetsAt)
-const burnRate = computed(() => props.quota.burnRate)
-function formatPercent(ratio) {
-    return new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 0 }).format(ratio)
-}
-// "at 13:55 on Saturday" / "at 13:55" / "on Saturday 12 October" — for sentences.
-function sentenceMoment(when) {
-    const { time, day } = formatQuotaMoment(when)
-    if (time && day) return t('usage.quota.moment.timeDay', { time, day })
-    if (time) return t('usage.quota.moment.time', { time })
-    if (day) return t('usage.quota.moment.day', { day })
-    return ''
-}
-// "Saturday 13:55" / "13:55" / "Saturday 12 October" — compact, for the header.
-function compactMoment(when) {
-    const { time, day } = formatQuotaMoment(when)
-    return day && time ? t('usage.quota.moment.compact', { day, time }) : day || time || ''
+function formatPercent(value) {
+    return new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 0 }).format(value / 100)
 }
 
-// Same wording as the sidebar: "1 h 13 min", "45 min", "2 d 3 h".
-function formatSpan(ms) {
-    const minutes = Math.max(1, Math.round(ms / 60000))
-    if (minutes < 60) return t('usage.quota.span.minutes', { minutes })
-    const hours = Math.floor(minutes / 60)
-    if (hours < 48) {
-        const rest = minutes % 60
-        return rest ? t('usage.quota.span.hoursMinutes', { hours, minutes: String(rest).padStart(2, '0') }) : t('usage.quota.span.hours', { hours })
+// Status strip: where the quota is heading, in one line.
+const status = computed(() => {
+    const result = getQuotaStatus(props.quota, props.cost?.cutoffAt)
+    switch (result.state) {
+        case 'empty':
+            return { tone: 'danger', icon: 'triangle-exclamation', text: t('usage.quota.status.empty') }
+        case 'not-started':
+            return { tone: 'neutral', icon: null, text: t('usage.quota.status.notStarted') }
+        case 'runs-out':
+            return {
+                tone: 'danger',
+                icon: 'triangle-exclamation',
+                text: t('usage.quota.status.runsOut', {
+                    moment: formatQuotaMoment(result.cutoffAt, props.now),
+                    duration: formatQuotaDuration(result.gapMs),
+                }),
+            }
+        default:
+            return {
+                tone: 'success',
+                icon: 'check',
+                text: result.sparePct == null
+                    ? t('usage.quota.status.onPace')
+                    : t('usage.quota.status.onPaceSpare', { percent: formatPercent(result.sparePct) }),
+            }
     }
-    const days = Math.floor(hours / 24)
-    const restHours = hours % 24
-    return restHours ? t('usage.quota.span.daysHours', { days, hours: restHours }) : t('usage.quota.span.days', { days })
-}
-
-const verdict = computed(() => {
-    if (!hasReset.value) {
-        return { icon: 'circle-info', title: t('usage.quota.notStarted'), sub: t('usage.quota.noUsage') }
-    }
-    if (exhausted.value) {
-        return { icon: 'triangle-exclamation', title: t('usage.quota.exhausted'), sub: t('usage.quota.back', { moment: sentenceMoment(props.quota.resetsAt) }) }
-    }
-    if (cutoffAt.value) {
-        const gapMs = new Date(props.quota.resetsAt) - new Date(cutoffAt.value)
-        return {
-            icon: 'triangle-exclamation',
-            title: t('usage.quota.runsOut', { moment: sentenceMoment(cutoffAt.value) }),
-            sub: gapMs > 0 ? t('usage.quota.gap', { duration: formatSpan(gapMs) }) : t('usage.quota.currentPace'),
-        }
-    }
-    const left = t('usage.quota.left', { percent: formatPercent(Math.max(0, 100 - (props.quota.utilization ?? 0)) / 100), duration: formatSpan(new Date(props.quota.resetsAt) - Date.now()) })
-    if (burnRate.value != null && burnRate.value >= 1) {
-        return { icon: 'circle-check', title: t('usage.quota.onLimit'), sub: left }
-    }
-    return { icon: 'circle-check', title: t('usage.quota.onTrack'), sub: left }
 })
 
-// Pace figures: burn rate + the recent windows that carry a real measure (not a fallback).
+const used = computed(() => getUsedPct(props.quota))
+const time = computed(() => getQuotaTime(props.quota, props.now))
+
+// Pace boxes: the whole window, then the recent windows that carry a real measure (not a fallback).
 const paceItems = computed(() => {
     const items = []
-    if (burnRate.value != null) {
-        items.push({ key: 'burn', label: t('usage.quota.burnRate'), value: formatPercent(burnRate.value), hot: burnRate.value >= 1 })
+    const { burnRate, recentLong, recentShort } = props.quota
+    if (burnRate != null) {
+        items.push({ key: 'window', label: t('usage.quota.pace.window'), value: formatPace(burnRate), severity: getQuotaSeverity(props.quota) })
     }
-    const long = props.quota.recentLong
-    const short = props.quota.recentShort
-    const longLabel = long?.rate != null && !long.isFallback ? formatRecentDelta(long.deltaMs, props.roundToHour) : null
-    if (longLabel) items.push({ key: 'long', label: t('usage.quota.last', { duration: longLabel }), value: formatPercent(long.rate) })
-    const shortLabel = short?.rate != null && !short.isFallback ? formatRecentDelta(short.deltaMs, props.roundToHour) : null
-    if (shortLabel && shortLabel !== longLabel) items.push({ key: 'short', label: t('usage.quota.last', { duration: shortLabel }), value: formatPercent(short.rate) })
+    const labels = new Set()
+    for (const [key, recent] of [['long', recentLong], ['short', recentShort]]) {
+        if (recent?.rate == null || recent.isFallback) continue
+        const duration = formatRecentDelta(recent.deltaMs, props.roundToHour)
+        if (!duration || labels.has(duration)) continue
+        labels.add(duration)
+        items.push({ key, label: t('usage.quota.last', { duration }), value: formatPace(recent.rate), severity: getPaceSeverity(recent.rate) })
+    }
     return items
 })
 
@@ -118,17 +107,10 @@ const costItems = computed(() => {
     if (cost.estimatedMonthly != null) items.push({ key: 'month', label: t('usage.quota.monthlyEstimate'), value: cost.estimatedMonthly })
     return items
 })
-
-// White reads on the red and green fills; only the light warning yellow needs dark text.
-const isWarning = computed(() => props.color === 'var(--wa-color-warning)')
-const usageFigure = computed(() => formatPercent((props.quota.utilization ?? 0) / 100))
-const timeFigure = computed(() => formatPercent((props.quota.timePct ?? 0) / 100))
-const usageWidth = computed(() => `${Math.min(props.quota.utilization ?? 0, 100)}%`)
-const timeWidth = computed(() => `${Math.max(0, Math.min(props.quota.timePct ?? 0, 100))}%`)
 </script>
 
 <template>
-    <div class="quota-tip" :style="{ '--quota-color': color }">
+    <div class="quota-tip">
         <div class="quota-tip-head">
             <div class="quota-tip-title">
                 <button
@@ -140,13 +122,13 @@ const timeWidth = computed(() => `${Math.max(0, Math.min(props.quota.timePct ?? 
                     @click="emit('cycle-provider')"
                 >
                     <ProviderIcon class="quota-tip-provider-icon" :provider="provider" />
-                    <span class="quota-tip-provider-name">{{ providerLabel }}</span>
+                    <span>{{ providerLabel }}</span>
                     <wa-icon v-if="canCycleProvider" class="quota-tip-switch" name="arrow-right-arrow-left"></wa-icon>
                 </button>
-                <span v-if="showProvider" class="quota-tip-period">·</span>
+                <span v-if="showProvider">·</span>
                 <button
                     type="button"
-                    class="quota-tip-control quota-tip-period"
+                    class="quota-tip-control"
                     :disabled="!canCyclePeriod"
                     :title="canCyclePeriod ? $t('usage.quota.switchPeriod') : undefined"
                     @click="emit('cycle-period')"
@@ -155,38 +137,45 @@ const timeWidth = computed(() => `${Math.max(0, Math.min(props.quota.timePct ?? 
                     <wa-icon v-if="canCyclePeriod" class="quota-tip-switch" name="arrow-right-arrow-left"></wa-icon>
                 </button>
             </div>
-            <span v-if="hasReset" class="quota-tip-reset" :title="formatResetTimePrecise(quota.resetsAt)">{{ $t('usage.quota.resets', { time: compactMoment(quota.resetsAt) }) }}</span>
+            <span v-if="quota.resetsAt" class="quota-tip-reset" :title="formatResetTimePrecise(quota.resetsAt)">{{ $t('usage.quota.resets', { time: formatQuotaMoment(quota.resetsAt, now) }) }}</span>
         </div>
 
-        <div class="quota-tip-verdict">
-            <span class="quota-tip-verdict-icon"><wa-icon :name="verdict.icon"></wa-icon></span>
-            <div class="quota-tip-verdict-text">
-                <strong>{{ verdict.title }}</strong>
-                <span>{{ verdict.sub }}</span>
-            </div>
+        <div class="quota-tip-status" :class="`quota-tip-status-${status.tone}`">
+            <wa-icon v-if="status.icon" :name="status.icon"></wa-icon>
+            <span>{{ status.text }}</span>
         </div>
 
-        <div class="quota-tip-bars">
-            <span class="quota-tip-bar-label">{{ $t('usage.quota.usage') }}</span>
-            <div class="quota-tip-lane">
-                <div class="quota-tip-fill" :style="{ width: usageWidth }"><span class="quota-tip-figure" :class="{ 'quota-tip-figure-dark': isWarning }">{{ usageFigure }}</span></div>
+        <div>
+            <div class="quota-tip-bar-labels">
+                <i18n-t keypath="usage.quota.quotaUsed" tag="span" scope="global">
+                    <template #percent><strong>{{ formatPercent(used) }}</strong></template>
+                </i18n-t>
+                <i18n-t keypath="usage.quota.quotaLeft" tag="span" scope="global">
+                    <template #percent><strong>{{ formatPercent(Math.max(0, 100 - used)) }}</strong></template>
+                </i18n-t>
             </div>
-            <template v-if="quota.timePct != null">
-                <span class="quota-tip-bar-label">{{ $t('usage.quota.time') }}</span>
-                <div class="quota-tip-lane">
-                    <div class="quota-tip-time" :style="{ width: timeWidth }"><span class="quota-tip-figure quota-tip-figure-time">{{ timeFigure }}</span></div>
-                    <template v-if="cost && cost.cutoffPct != null">
-                        <div class="quota-tip-hatch" :style="{ left: cost.cutoffPct + '%' }"></div>
-                        <div class="quota-tip-tick" :style="{ left: cost.cutoffPct + '%' }"></div>
-                    </template>
+            <div class="quota-tip-bar"><div class="quota-tip-bar-fill" :style="{ width: `${Math.min(used, 100)}%`, background: color }"></div></div>
+        </div>
+
+        <div v-if="time">
+            <div class="quota-tip-bar-labels">
+                <i18n-t keypath="usage.quota.timeGone" tag="span" scope="global">
+                    <template #duration><strong>{{ formatQuotaDuration(time.goneMs) }}</strong></template>
+                </i18n-t>
+                <i18n-t keypath="usage.quota.timeLeft" tag="span" scope="global">
+                    <template #duration><strong>{{ formatQuotaDuration(time.leftMs) }}</strong></template>
+                </i18n-t>
+            </div>
+            <div class="quota-tip-bar"><div class="quota-tip-bar-fill quota-tip-bar-time" :style="{ width: `${time.gonePct}%` }"></div></div>
+        </div>
+
+        <div v-if="paceItems.length">
+            <div class="quota-tip-caption">{{ $t('usage.quota.pace.label') }}</div>
+            <div class="quota-tip-pace">
+                <div v-for="item in paceItems" :key="item.key" class="quota-tip-pace-box">
+                    <small>{{ item.label }}</small>
+                    <strong :class="`quota-tip-pace-${item.severity}`">{{ item.value }}</strong>
                 </div>
-            </template>
-        </div>
-
-        <div v-if="paceItems.length" class="quota-tip-stats">
-            <div v-for="item in paceItems" :key="item.key" class="quota-tip-stat">
-                <small>{{ item.label }}</small>
-                <strong :class="{ 'quota-tip-hot': item.hot }">{{ item.value }}</strong>
             </div>
         </div>
 
@@ -229,8 +218,9 @@ const timeWidth = computed(() => `${Math.max(0, Math.min(props.quota.timePct ?? 
 .quota-tip-title {
     display: flex;
     align-items: center;
-    gap: var(--wa-space-2xs);
-    font-weight: var(--wa-font-weight-bold);
+    gap: var(--wa-space-3xs);
+    font-size: var(--wa-font-size-s);
+    font-weight: var(--wa-font-weight-semibold);
 }
 .quota-tip-control {
     display: inline-flex;
@@ -269,11 +259,6 @@ const timeWidth = computed(() => `${Math.max(0, Math.min(props.quota.timePct ?? 
     color: var(--wa-color-text-normal);
     flex: 0 0 auto;
 }
-.quota-tip-provider-name {
-    font-size: var(--wa-font-size-xs);
-    font-weight: var(--wa-font-weight-semibold);
-    color: var(--wa-color-text-normal);
-}
 .quota-tip-switch {
     font-size: var(--wa-font-size-s);
     color: var(--wa-color-text-quiet);
@@ -281,114 +266,96 @@ const timeWidth = computed(() => `${Math.max(0, Math.min(props.quota.timePct ?? 
 .quota-tip-control:hover .quota-tip-switch {
     color: var(--wa-color-text-normal);
 }
-.quota-tip-period {
-    font-weight: var(--wa-font-weight-normal);
-    color: var(--wa-color-text-quiet);
-}
 .quota-tip-reset {
     font-size: var(--wa-font-size-xs);
     color: var(--wa-color-text-quiet);
 }
 
-.quota-tip-verdict {
+/* White on a solid fill, in both schemes, at 4.5:1 or more (the tinted neutral needs its step 40). */
+.quota-tip-status {
     display: flex;
     align-items: center;
-    gap: var(--wa-space-s);
+    gap: var(--wa-space-xs);
+    padding: var(--wa-space-xs) var(--wa-space-s);
+    border-radius: var(--wa-border-radius-m);
+    font-size: var(--wa-font-size-s);
+    font-weight: var(--wa-font-weight-bold);
+    line-height: 1.3;
+    color: white;
 }
-.quota-tip-verdict-icon {
+.quota-tip-status > wa-icon {
     flex: 0 0 auto;
-    display: grid;
-    place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: var(--wa-border-radius-l);
-    font-size: var(--wa-font-size-l);
-    color: #fff;
-    background: var(--quota-color);
 }
-.quota-tip-verdict-text {
+.quota-tip-status-danger {
+    background: var(--wa-color-danger-50);
+}
+.quota-tip-status-success {
+    background: var(--wa-color-success-50);
+}
+.quota-tip-status-neutral {
+    background: var(--wa-color-neutral-40);
+}
+
+.quota-tip-bar-labels {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--wa-space-s);
+    margin-bottom: var(--wa-space-3xs);
+    font-size: var(--wa-font-size-xs);
+}
+.quota-tip-bar {
+    height: 0.55rem;
+    border-radius: var(--wa-border-radius-pill);
+    background: var(--progress-track);
+    overflow: hidden;
+}
+.quota-tip-bar-fill {
+    height: 100%;
+}
+.quota-tip-bar-time {
+    background: var(--wa-color-neutral-on-quiet);
+}
+
+.quota-tip-caption {
+    margin-bottom: var(--wa-space-3xs);
+    font-size: var(--wa-font-size-2xs);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--wa-color-text-quiet);
+}
+.quota-tip-pace {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--wa-space-xs);
+}
+.quota-tip-pace-box {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    padding: var(--wa-space-2xs) var(--wa-space-xs);
+    border: 1px solid var(--divider-color);
+    border-radius: var(--wa-border-radius-m);
 }
-.quota-tip-verdict-text strong {
-    font-size: var(--wa-font-size-m);
-    line-height: 1.2;
-}
-.quota-tip-verdict-text span {
-    font-size: var(--wa-font-size-xs);
+.quota-tip-pace-box small {
+    font-size: var(--wa-font-size-2xs);
     color: var(--wa-color-text-quiet);
 }
-
-/* Lanes: same visual language as the sidebar footer bars. */
-.quota-tip-bars {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: var(--wa-space-2xs) var(--wa-space-s);
+.quota-tip-pace-box strong {
+    margin-top: auto;
+    font-size: var(--wa-font-size-l);
+    line-height: 1.3;
 }
-.quota-tip-bar-label {
-    font-size: var(--wa-font-size-xs);
-    color: var(--wa-color-text-quiet);
+.quota-tip-pace-success {
+    color: var(--wa-color-success-on-quiet);
 }
-.quota-tip-lane {
-    position: relative;
-    height: 18px;
-    border-radius: var(--wa-border-radius-pill);
-    background: var(--progress-track);
+.quota-tip-pace-warning {
+    color: var(--wa-color-warning-on-quiet);
 }
-.quota-tip-figure {
-    padding-inline: var(--wa-space-xs);
-    font-size: var(--wa-font-size-xs);
-    font-weight: var(--wa-font-weight-bold);
-    color: #fff;
-    text-shadow: 0 0 3px rgb(0 0 0 / 0.55), 0 1px 1px rgb(0 0 0 / 0.35);
-}
-.quota-tip-figure-dark {
-    color: oklch(from var(--quota-color) 0.22 calc(c * 0.6) h);
-    text-shadow: none;
-}
-.quota-tip-fill,
-.quota-tip-time {
-    position: absolute;
-    inset: 0 auto 0 0;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    /* Wide enough for "8%" at very low values. */
-    min-width: 2.6rem;
-    max-width: 100%;
-    border-radius: var(--wa-border-radius-pill);
-}
-.quota-tip-fill {
-    background: linear-gradient(90deg, oklch(from var(--quota-color) calc(l + 0.08) c h), var(--quota-color));
-    box-shadow: 0 0 0.25rem color-mix(in oklab, var(--quota-color) 30%, transparent);
-}
-.quota-tip-time {
-    background: var(--wa-color-neutral-border-loud);
-}
-.quota-tip-hatch {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    border-radius: 0 var(--wa-border-radius-pill) var(--wa-border-radius-pill) 0;
-    background: repeating-linear-gradient(135deg, var(--wa-color-danger) 0 3px, transparent 3px 7px);
-    pointer-events: none;
-}
-.quota-tip-tick {
-    position: absolute;
-    top: -1px;
-    bottom: -1px;
-    width: 2px;
-    border-radius: 1px;
-    background: var(--wa-color-danger);
-    transform: translateX(-50%);
-    pointer-events: none;
+.quota-tip-pace-danger {
+    color: var(--wa-color-danger-on-quiet);
 }
 
-
-/* Three-column figures; the pace row and the cost block share the grid so columns line up. */
+/* Cost figures, in columns. */
 .quota-tip-stats {
     display: grid;
     grid-auto-flow: column;
@@ -411,9 +378,6 @@ const timeWidth = computed(() => `${Math.max(0, Math.min(props.quota.timePct ?? 
 .quota-tip-stat strong {
     font-size: var(--wa-font-size-m);
     white-space: nowrap;
-}
-.quota-tip-hot {
-    color: var(--wa-color-danger);
 }
 
 .quota-tip-costs {
@@ -454,18 +418,5 @@ const timeWidth = computed(() => `${Math.max(0, Math.min(props.quota.timePct ?? 
 }
 .quota-tip-buttons wa-button {
     flex: 1 1 auto;
-}
-</style>
-
-<!-- Unscoped on purpose: Vue's scoped compiler drops the descendant part of a
-     `:global(html.wa-dark) .x` selector, leaving a bare `html.wa-dark` rule. -->
-<style>
-html.wa-dark .quota-tip-time {
-    background: var(--wa-color-neutral-fill-loud);
-}
-/* The dark-mode time fill is a light grey: its figure turns dark. */
-html.wa-dark .quota-tip-figure-time {
-    color: var(--wa-color-neutral-on-loud, #10171d);
-    text-shadow: none;
 }
 </style>
