@@ -2,7 +2,7 @@
 
 Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
 `b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18, F19 and F20
-approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F23 approved, in progress.** F5 merged into F2; F7 dropped (the existing
+approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F24 approved, in progress.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -370,6 +370,28 @@ Daniel, 2026-12-15: "When I send a message, it shouldn't automatically scroll th
   existing follow-the-bottom behaviour); if he was reading further up, nothing moves.
 - Open question 3.
 
+### F24. Session header: collapse before wrapping *(fork)* — approved 2026-12-15
+
+Daniel, 2026-12-15 (screenshot of the header on a narrow window, buttons wrapped onto new lines):
+"Instead of spilling over into new lines, elements should try to collapse when the window
+shrinks. If they can't, then we can expand to multiple rows."
+
+Applies to the session header (title row, the action row Search / View in timeline / Pin / Mute /
+Archive / Rename / Share, the stats row: message count, time, model, context ring, and the process row:
+process stats and Interrupt / Stop / Archive).
+
+- **Order of collapsing as the width shrinks** (defaults, open question 6), each step only when
+  the previous one is not enough, and each row independent:
+  1. the text of the action buttons goes (icon only, the name stays as tooltip and accessible name);
+  2. long texts shorten with an ellipsis (the directory path from its left, the title at its end) down to a minimum;
+  3. in the stats and process rows, secondary figures drop their icon-less text labels or hide
+     (time first, then size), keeping the message count, model and context ring;
+  4. only when all this is not enough do the elements wrap onto further rows, as today.
+- Widening the window brings everything back in the reverse order. No layout jump at the
+  breakpoints beyond the collapse itself; no hard-coded widths for translated text: the
+  decision uses the measured width of the content, so every locale works.
+- Nothing is removed from the header at normal widths; wide windows look exactly as now.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -475,3 +497,4 @@ Each has the default I built with; say if you want it otherwise.
 3. **Scroll on send (F23):** with the setting off, should a view at the very bottom keep following the new answer as it streams? Default: yes (only the jump on send is removed).
 4. **Pegged marker in the strip:** the strip's own colour is the status colour, so "whole bar changes colour when pegged" is shown as a wide marker block, not a recolour. OK?
 5. **Browser tab title:** the "TwiCC" fix is a pushed branch `fix/page-title-casing`; open the upstream PR?
+6. **Header collapse order (F24):** is "action text first, then path/title ellipsis, then secondary stats, then wrap" the order you want? Default: yes.
