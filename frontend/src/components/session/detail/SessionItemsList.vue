@@ -41,6 +41,7 @@ import { useCodeCommentsStore } from '../../../stores/codeComments'
 import MessageInput from '../../message/MessageInput.vue'
 import ComposerDropOverlay from '../../message/ComposerDropOverlay.vue'
 import PendingRequestForm from '../../message/PendingRequestForm.vue'
+import { dismissPendingRequest, isPendingRequestDismissed, undismissPendingRequest } from '../../../utils/dismissedPendingRequests.js'
 import GoalBlock from '../../message/GoalBlock.vue'
 import ProcessIndicator from '../../ui/ProcessIndicator.vue'
 import TextSelectionComment from './TextSelectionComment.vue'
@@ -360,6 +361,18 @@ const pendingRequest = computed(() => pendingRequests.value[0] || null)
 // its form.
 const hasPendingRequest = computed(() => pendingRequests.value.length > 0)
 
+// The shown request's popup was dismissed on this device (its Dismiss button):
+// the form is not rendered and a compact "Waiting for your answer · Show" marker
+// takes its place above the composer. The request itself stays pending —
+// nothing was sent to the agent — so the composer lock and every other waiting
+// marker are unchanged. A new request (another id) is not dismissed.
+const pendingDismissed = computed(() => !!pendingRequest.value
+    && isPendingRequestDismissed(props.sessionId, pendingRequest.value.request_id))
+
+// The request whose popup is on screen (null when none, or when dismissed). The
+// footer accordion follows this one: a dismissed popup is absent for the layout.
+const visiblePendingRequestId = computed(() => pendingDismissed.value ? null : (pendingRequest.value?.request_id ?? null))
+
 const composerSendingLock = computed(() => resolveSessionComposerLock({
     hasPendingRequest: hasPendingRequest.value,
     isComputePending: isComputePending.value,
@@ -441,7 +454,10 @@ function collapsePendingRequest() {
 // out of the composer textarea). Focus only on the active session — a
 // background split-view/KeepAlive instance opens the block but never grabs
 // focus.
-watch(() => pendingRequest.value?.request_id, (id, oldId) => {
+// Following the *visible* request makes Dismiss and Show ride the same paths: a
+// dismissed popup leaves like a resolved request (back to the composer), and a
+// shown-again one arrives like a new request (opened and focused).
+watch(visiblePendingRequestId, (id, oldId) => {
     if (id && id !== oldId) setOpenBlock('pending', { focus: sessionActive.value })
     else if (!id && oldId && openBlock.value === 'pending') goToComposer(!settingsStore.isTouchDevice)
 }, { flush: 'post' })
@@ -454,9 +470,20 @@ watch(() => pendingRequest.value?.request_id, (id, oldId) => {
 // is never established, applyOpenBlock never runs, and the pending form's
 // minimize button (which relies on the openBlock transition) silently no-ops.
 watch(() => props.sessionId, () => {
-    openBlock.value = pendingRequest.value ? 'pending' : 'message-input'
+    openBlock.value = visiblePendingRequestId.value ? 'pending' : 'message-input'
     nextTick(applyOpenBlock)
 }, { immediate: true })
+
+// The popup's Dismiss button: hide it on this device. Nothing is sent to the agent.
+function dismissPendingPopup() {
+    if (pendingRequest.value) dismissPendingRequest(props.sessionId, pendingRequest.value.request_id)
+}
+
+// The marker's Show link, and any "go to the pending request" path: bring the
+// dismissed popup back (the visible-request watch above opens and focuses it).
+function showPendingPopup() {
+    if (pendingRequest.value) undismissPendingRequest(props.sessionId, pendingRequest.value.request_id)
+}
 
 // ── Footer motion (visual refresh step 7d) ───────────────────────────────────
 // One controller for the footer blocks (composables/useFooterMotion.js): heights on open /
@@ -491,7 +518,9 @@ function gotoMessageInput() {
 // Opens the pending request when one is shown; with none, does nothing.
 function gotoPendingRequest() {
     if (!sessionActive.value || props.parentSessionId) return
-    if (hasPendingRequest.value) {
+    if (pendingDismissed.value) {
+        showPendingPopup()
+    } else if (hasPendingRequest.value) {
         setOpenBlock('pending', { focus: !focusIsInside('.pending-request-form') })
     }
 }
@@ -2699,14 +2728,30 @@ defineExpose({
             <template v-if="unavailableReason">
                 <Transition :css="false" @enter="footerEnter" @leave="footerLeave">
                     <PendingRequestForm
-                        v-if="hasPendingRequest"
+                        v-if="hasPendingRequest && !pendingDismissed"
                         ref="pendingFormRef"
                         :session-id="sessionId"
                         :pending-request="pendingRequest"
                         :pending-count="pendingRequests.length"
                         @request-open="setOpenBlock('pending', { focus: true })"
                         @request-collapse="collapsePendingRequest"
+                        @request-dismiss="dismissPendingPopup"
                     />
+                </Transition>
+                <!-- Dismissed popup: a compact marker in its place; Show brings it back. -->
+                <Transition :css="false" @enter="footerEnter" @leave="footerLeave">
+                    <div v-if="pendingDismissed" class="pending-dismissed-marker" role="status">
+                        <wa-icon name="hand" class="pending-dismissed-icon"></wa-icon>
+                        <span>{{ $t('session.pending.dismissedWaiting') }}</span>
+                        <span aria-hidden="true">&middot;</span>
+                        <wa-button
+                            variant="brand"
+                            appearance="plain"
+                            size="small"
+                            class="pending-dismissed-show"
+                            @click="showPendingPopup"
+                        >{{ $t('session.pending.dismissedShow') }}</wa-button>
+                    </div>
                 </Transition>
                 <div v-footer-enter class="stale-banner unavailable-banner">
                     <wa-callout variant="warning">
@@ -2799,14 +2844,30 @@ defineExpose({
                      alone (no composer). -->
                 <Transition :css="false" @enter="footerEnter" @leave="footerLeave">
                     <PendingRequestForm
-                        v-if="hasPendingRequest"
+                        v-if="hasPendingRequest && !pendingDismissed"
                         ref="pendingFormRef"
                         :session-id="sessionId"
                         :pending-request="pendingRequest"
                         :pending-count="pendingRequests.length"
                         @request-open="setOpenBlock('pending', { focus: true })"
                         @request-collapse="collapsePendingRequest"
+                        @request-dismiss="dismissPendingPopup"
                     />
+                </Transition>
+                <!-- Dismissed popup: a compact marker in its place; Show brings it back. -->
+                <Transition :css="false" @enter="footerEnter" @leave="footerLeave">
+                    <div v-if="pendingDismissed" class="pending-dismissed-marker" role="status">
+                        <wa-icon name="hand" class="pending-dismissed-icon"></wa-icon>
+                        <span>{{ $t('session.pending.dismissedWaiting') }}</span>
+                        <span aria-hidden="true">&middot;</span>
+                        <wa-button
+                            variant="brand"
+                            appearance="plain"
+                            size="small"
+                            class="pending-dismissed-show"
+                            @click="showPendingPopup"
+                        >{{ $t('session.pending.dismissedShow') }}</wa-button>
+                    </div>
                 </Transition>
                 <!-- Message input (main sessions only). Always rendered so prepared text is
                      preserved. Sending is locked while session computation is pending or an
@@ -2898,9 +2959,10 @@ defineExpose({
     margin-inline: auto;
 }
 
-/* The footer stack: goal, pending request (also when maximized: it then spans the
-   column, centered), message box and read-only banners. */
-.chat-column-centered .session-footer > :deep(*) {
+/* The footer stack: goal, message box, the dismissed-request marker and read-only
+   banners. The pending request form is left out: it spans the whole panel in all its
+   states (normal, minimized, maximized). */
+.chat-column-centered .session-footer > :deep(*:not(.pending-request-block)) {
     max-width: var(--chat-column-max-width);
     margin-inline: auto;
 }
@@ -3076,6 +3138,25 @@ defineExpose({
 
 .stale-banner {
     padding: var(--wa-space-s);
+}
+
+/* Dismissed pending request: one compact line just above the message box. */
+.pending-dismissed-marker {
+    display: flex;
+    align-items: center;
+    gap: var(--wa-space-xs);
+    padding: var(--wa-space-2xs) var(--wa-space-s);
+    color: var(--wa-color-warning-60);
+    font-size: var(--wa-font-size-s);
+    font-weight: 600;
+}
+.pending-dismissed-show {
+    font-size: inherit;
+    &::part(base) {
+        height: auto;
+        padding-block: 0;
+        padding-inline: var(--wa-space-2xs);
+    }
 }
 
 .stale-banner-content {
