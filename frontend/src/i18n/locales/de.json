@@ -3681,6 +3681,8 @@
     "settings.titles.automaticTitlesHint": "Übernimmt einen Titel ab der ersten Nachricht, ohne den Dialog zum Umbenennen zu öffnen.",
     "settings.titles.automaticUpdates": "Automatische Titel aktuell halten",
     "settings.titles.automaticUpdatesHint": "Passt Titel an den Verlauf der Unterhaltung an. Manuell gespeicherte Titel bleiben unverändert.",
+    "settings.titles.askAfterFirstMessage": "Nach der ersten Nachricht nach einem Titel fragen",
+    "settings.titles.askAfterFirstMessageHint": "Öffnet den Dialog zum Umbenennen, wenn du die erste Nachricht einer neuen Sitzung sendest. Aus: Die Sitzung behält einen Titel aus ihrer ersten Nachricht, und du kannst sie jederzeit umbenennen. Ohne Wirkung, solange neue Sitzungen automatisch benannt werden.",
     "settings.titles.model.disabledProviderHint": "Deine Auswahl bleibt erhalten und gilt wieder, sobald du den Anbieter erneut aktivierst.",
     "settings.titles.model.fallbackHint": "Wenn das gewählte Modell nicht verwendet werden kann (deaktiviert, Kontingent überschritten oder fehlerhaft), erzeugt TwiCC den Titel mit einem anderen Modell, sofern eines verfügbar ist.",
     "settings.titles.model.followProvider": "Anbieter der Sitzung übernehmen",
