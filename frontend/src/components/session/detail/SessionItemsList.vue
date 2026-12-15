@@ -12,7 +12,7 @@ import { useResizeObserver } from '@vueuse/core'
 import { collectMissingScrollerLines, sameScrollerLoadCandidates } from '../../../utils/scrollerLoadWindow.js'
 import { EDGE_TOLERANCE } from '../../../utils/scrollEdges.js'
 import { useDataStore } from '../../../stores/data'
-import { DISPLAY_MODE, PROCESS_STATE } from '../../../constants'
+import { DISPLAY_MODE, PROCESS_STATE, SYNTHETIC_ITEM } from '../../../constants'
 import { DOCKED_LIVE_KINDS } from '../../../utils/chatBlocks.js'
 import { latestReplyStartLineNum } from '../../../utils/endKeyJump.js'
 import { createProjectDirectoryStatus, PROJECT_DIRECTORY_STATUS } from '../../../utils/projectDirectoryStatus.js'
@@ -604,6 +604,35 @@ const exits = useListExit({
     getHeight: lineNum => scrollerRef.value?.getItemHeight(lineNum) ?? 0,
 })
 const { displayItems } = exits
+const followMainChat = computed(() => isMainChat.value && settingsStore.isScrollOnlyAtEnd)
+const latestTranscriptLine = computed(() => {
+    if (!followMainChat.value) return null
+    const rows = displayItems.value
+    for (let index = rows.length - 1; index >= 0; index--) {
+        const row = rows[index]
+        if (row.lineNum > 0) return row.groupHead ?? row.lineNum
+    }
+    return null
+})
+const latestStream = computed(() => {
+    if (!followMainChat.value) return null
+    const rows = visualItems.value
+    for (let index = rows.length - 1; index >= 0; index--) {
+        const row = rows[index]
+        if (row.syntheticKind === SYNTHETIC_ITEM.STREAMING_BLOCK.kind) return getParsedContent(row)
+        if (row.lineNum > 0) break
+    }
+    return null
+})
+
+function canFollowMainChat(scroller) {
+    if (!followMainChat.value || !scroller || !isRevealed() || !props.viewActive
+        || unref(scroller.suspended) || sendAnchor.isApplying() || keyboardScroll.isRestoring()) return false
+    const state = scroller.getScrollState()
+    return state.clientHeight > 0 && (isAutoScrollingToBottom.value
+        || contentEndVisible(state, keyboardScroll.tailHeight.value))
+}
+
 let streamSwapSavedScrollTop = null  // pre-swap scrollTop while a restore is in flight
 const assistantTextFollow = useAssistantTextFollow({
     anchor: sendAnchor.anchor,
@@ -611,7 +640,8 @@ const assistantTextFollow = useAssistantTextFollow({
     enabled: isMainChat,
     active: computed(() => props.viewActive && sessionActive.value),
     viewReady: () => !reveal.hidden.value && showVirtualScroller.value
-        && !scrollerRef.value?.suspended && streamSwapSavedScrollTop === null && !keyboardScroll.isRestoring(),
+        && !scrollerRef.value?.suspended && streamSwapSavedScrollTop === null && !keyboardScroll.isRestoring()
+        && !followMainChat.value,
     rows: visualItems,
     transcriptRows: sessionRows,
     sourceRows: items,
@@ -655,17 +685,33 @@ function sameRowKeys(previous, next) {
     return true
 }
 
-// Main chat: any rows change (events included, the transaction above stands aside) keeps
-// the view still: the sent bubble at the midpoint while the anchor owns the scroll, else the
-// rows on screen (useSendAnchor captureRows / restoreRows, spec §B3).
-watch(displayItems, (next, previous) => {
-    if (!isMainChat.value || sameRowKeys(previous, next)) return
+// Capture before the new content moves the end. A history fill or group toggle
+// takes the normal reading-position path; only a live append or stream can follow.
+watch([displayItems, latestTranscriptLine, latestStream, () => sendAnchor.anchor.value?.seq, () => props.sessionId],
+    ([next, line, stream, seq, sessionId], [previous, oldLine, oldStream, oldSeq, previousSessionId]) => {
+    if (!isMainChat.value || previousSessionId !== sessionId) return
+    const rowsChanged = next !== previous && !sameRowKeys(previous, next)
+    const streamChanged = stream && stream !== oldStream
+    if (!rowsChanged && !streamChanged) return
     const scroller = scrollerRef.value
     if (!scroller || !sessionActive.value || !props.viewActive || unref(scroller.suspended)
         || scroller.getScrollState()?.clientHeight === 0) return
+    const appended = rowsChanged && line > (oldLine ?? 0)
+    if ((appended || streamChanged) && seq === oldSeq && canFollowMainChat(scroller)) {
+        if (isAutoScrollingToBottom.value) return
+        const revision = scroller.getScrollRevision()
+        sendAnchor.releasePlacement()
+        sendAnchor.releaseRestingPosition()
+        nextTick(() => {
+            if (scrollerRef.value === scroller && props.sessionId === sessionId && isRevealed() && props.viewActive
+                && followMainChat.value && sendAnchor.anchor.value?.seq === seq
+                && scroller.getScrollRevision() === revision) scrollToBottomUntilStable({ followNewMessages: true })
+        })
+        return
+    }
+    if (!rowsChanged) return
     const snapshot = sendAnchor.captureRows(previous)
     if (!snapshot) return
-    const sessionId = props.sessionId
     nextTick(() => {
         if (scrollerRef.value !== scroller || props.sessionId !== sessionId) return
         sendAnchor.restoreRows(snapshot, displayItems.value)
@@ -1292,10 +1338,12 @@ store.$onAction(({ name, args, after }) => {
     // text follow resumes after the replacement has restored the reading position.
     if (followsBottom() && scroller.isAtBottom()) return
 
+    const following = canFollowMainChat(scroller)
     const seq = ++streamSwapSeq
     // A restore already in flight keeps its saved value: the current scrollTop
     // may already be clamped by a previous swap of the same turn.
-    if (streamSwapSavedScrollTop === null) streamSwapSavedScrollTop = state.scrollTop
+    if (following) streamSwapSavedScrollTop = null
+    else if (streamSwapSavedScrollTop === null) streamSwapSavedScrollTop = state.scrollTop
     const saved = streamSwapSavedScrollTop
 
     after(async (retiredPairs) => {
@@ -1316,6 +1364,7 @@ store.$onAction(({ name, args, after }) => {
             }
         }
 
+        if (following) return
         const container = scroller.$el
         let userTookOver = false
         const markUserScroll = () => { userTookOver = true }
@@ -1394,6 +1443,7 @@ function onItemResized() {
     // Row height changes also move retained frames below the resized row.
     inlineContext.value?.runtime.geometry.schedule()
     assistantTextFollow.onLayout()
+    edgeScrollOperation?.onResize?.()
     // If we're waiting for stability, reset the debounce timer
     if (onStabilizedCallback) {
         // Clear existing timeout
@@ -1497,7 +1547,7 @@ async function placeAtBottomOrAnchor(options = {}) {
  *   Only ever set for the bottom edge.
  */
 async function scrollToEdgeUntilStable(edge, options = {}) {
-    const { isInitial = false } = options
+    const { isInitial = false, followNewMessages = false } = options
     const scroller = scrollerRef.value
     if (!scroller) return
 
@@ -1528,6 +1578,7 @@ async function scrollToEdgeUntilStable(edge, options = {}) {
     const operation = {
         edge,
         cancelled: false,
+        onResize: null,
         promise: new Promise(resolve => {
             resolveScrollPromise = resolve
         }),
@@ -1549,7 +1600,24 @@ async function scrollToEdgeUntilStable(edge, options = {}) {
         // Scroll to the edge: at the bottom this brings the anchor sentinel into
         // view so native scroll anchoring engages for any subsequent height growth.
         jump({ behavior: 'auto' })
-        const jumpRevision = scroller.getScrollRevision()
+        let jumpRevision = scroller.getScrollRevision()
+        if (followNewMessages) {
+            let resizeQueued = false
+            operation.onResize = () => {
+                if (resizeQueued) return
+                resizeQueued = true
+                nextTick(() => {
+                    resizeQueued = false
+                    if (edgeScrollOperation !== operation || operation.cancelled || !isRevealed()
+                        || !props.viewActive || !followMainChat.value || scrollerRef.value !== scroller
+                        || scroller.getScrollRevision() !== jumpRevision) return
+                    const state = scroller.getScrollState()
+                    if (state.scrollHeight - state.clientHeight - state.scrollTop <= 1) return
+                    jump({ behavior: 'auto' })
+                    jumpRevision = scroller.getScrollRevision()
+                })
+            }
+        }
 
         // Wait for stability: no more resize events for STABILITY_DEBOUNCE_MS,
         // OR an absolute MAX_STABILITY_WAIT_MS ceiling (whichever comes first).
@@ -1586,7 +1654,8 @@ async function scrollToEdgeUntilStable(edge, options = {}) {
 
         // Final scroll to ensure we're at the very edge — not while inactive: the
         // wait was ended by onDeactivated and the scroller is suspended.
-        if (sessionActive.value && !operation.cancelled && scrollerRef.value === scroller &&
+        if (sessionActive.value && !operation.cancelled && scrollerRef.value === scroller
+            && (!followNewMessages || (props.viewActive && followMainChat.value)) &&
             scroller.getScrollRevision() === jumpRevision) jump({ behavior: 'auto' })
 
         isAutoScrollingToBottom.value = false

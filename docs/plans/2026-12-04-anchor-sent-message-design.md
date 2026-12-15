@@ -167,6 +167,10 @@ Part A adds **mid-turn bubbles** next to the existing idle bubble. The idle bubb
 
 ### B1. The setting
 
+The `daniel` fork uses F23 in [the fork spec](2026-12-15-danieltobey-fork-design.md)
+for the main chat. With F23 enabled, a reply follows the end if it was visible before
+the update. A send still uses its normal placement when it starts at the end.
+
 - **Code name:** `anchorSentMessage` (per device: local, never synced; default `false`; owner's decision), next to `showMessageTimestamps` in `frontend/src/stores/settings.js`.
 - **UI:** a switch in Settings → **Sessions** (`SettingsPopover.vue`).
   - Label: "Anchor my message at the top (experimental)".

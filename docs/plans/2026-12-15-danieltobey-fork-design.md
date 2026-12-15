@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 14. F1–F4, F6 and F8–F28 are built and installed. F29 is a draft for approval.**
+Status: **revision 15. F1–F4, F6 and F8–F28 are built and installed. F29 and F30 are drafts for approval.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -300,6 +300,7 @@ Replaces the one-provider card at the bottom left of the sidebar.
 - The home page's quota cards keep their current layout. Their provider switch, which only
   the sidebar used, is gone.
 - Codex extra usage is only a credit balance: the credits text takes the bar's place.
+- The active provider outline is proposed in F30.
 
 ### F18. Pace gauge in the sidebar usage panel *(fork)* — approved 2026-12-15
 
@@ -370,8 +371,9 @@ end of the chat is visible in the chat window."
   the end of the chat is visible in the chat window** at that moment ("visible" = within a few pixels of
   the very bottom, as the existing at-bottom test). If he is reading higher up, nothing moves.
 - When the end is visible, sending places the sent message in the upper half of the view as before.
-  Arriving replies follow an active send anchor. Without one, they leave the view in place, even
-  when the user is at the bottom (Q7).
+  When new messages arrive and the end was visible just before the update, the view follows
+  the end of the conversation, including as a reply grows. Scrolling up stops the follow
+  immediately. Returning to the end allows the next update to follow again (Q7).
 - Applies to the main chat, on a send and on new items arriving. Not to explicit navigation (End key
   F22, scroll buttons, opening a chat, etc.).
 - A setting "Only scroll on new messages when the end of the chat is visible", per device, **on by
@@ -532,6 +534,17 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Settings: no new settings. The existing persistent message timestamps
   setting continues to control the timestamps at the ends of conversation blocks.
 
+### F30. Outline the active provider in the sidebar quota panel *(fork, extends F14)* — draft
+
+- In the quota panel at the bottom left, draw a thin outline around the block for
+  the provider of the chat currently open, including all quota periods it displays.
+  Use the chat's actual provider (Claude or Codex), and update the outline when
+  switching chats.
+- When no chat is open, or the current provider has no quota row, show no outline.
+- Keep the outline visible in light and dark. It must not move the rows, change
+  the pace colors, or interfere with opening the quota details.
+- Settings: no new settings.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -626,6 +639,9 @@ and `~/.twicc/.env`). Untouched.
   regrow the window, drag back.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
+- F23: open an existing conversation at the end and append a reply, then grow
+  a streaming reply. Scroll up and check that an arriving message leaves the
+  reading position in place. Check that navigation during an update wins.
 - F27: checked equal label growth, the narrow composer, compact header, Share dialog, filtered
   Timeline, and the localhost folder action with an explorer stub. Backend tests cover the stored
   directory choice and requests that must never launch the explorer.
@@ -635,6 +651,8 @@ and `~/.twicc/.env`). Untouched.
   and seconds, switch Markdown on and back off, and drag both handles with the
   controls visible. Check keyboard and touch access, a narrow panel, and a column
   that fills the panel.
+- F30: switch between Claude and Codex chats, then leave the chat. Check both
+  themes, a provider with no quota row, and opening the quota details.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
@@ -648,9 +666,8 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q4~~ pegged strip as a marker block: yes (F20).
 - ~~Q5~~ title PR: yes, opened as twidi/twicc#28.
 - ~~Q6~~ header collapse order: yes (F24).
-- **Q7** If you open a chat that's already running and scroll to the bottom, should
-  the view keep scrolling down as new replies arrive? Suggestion: keep the view
-  where it is until you scroll again (current behavior).
+- ~~Q7~~ The main chat follows new messages whenever the bottom was in view, including
+  when returning to an already-running chat. Approved 2026-12-15 (F23).
 - ~~Q8~~ Interrupt / Stop kept (F27): yes, keep them.
 - ~~Q9~~ Open folder (F27): **only when connected from the same machine** (Daniel, 2026-12-15).
 - ~~Q10~~ Keys (F28): Enter uses the chosen mode and Ctrl/Cmd+Enter uses the other mode.

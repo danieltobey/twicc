@@ -2,7 +2,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ref } from 'vue'
+import { nextTick, ref, shallowRef, watch, unref } from 'vue'
+import { contentEndVisible } from '../../../utils/endVisibility.js'
 
 const source = readFileSync(new URL('./SessionItemsList.vue', import.meta.url), 'utf8')
 
@@ -192,11 +193,66 @@ test('placeAtBottomOrAnchor: a superseded apply leaves the newer anchor alone', 
 })
 
 test('the main chat rows watcher skips a recompute that keeps the same row keys', () => {
-    assert.ok(source.includes('if (!isMainChat.value || sameRowKeys(previous, next)) return'))
+    assert.ok(source.includes('next !== previous && !sameRowKeys(previous, next)'))
     const sameRowKeys = new Function(`${functionSource('sameRowKeys')}; return sameRowKeys`)()
     const rows = keys => keys.map(lineNum => ({ lineNum }))
     assert.equal(sameRowKeys(rows([1, 2, -2001]), rows([1, 2, -2001])), true)
     assert.equal(sameRowKeys(rows([1, 2, -2001]), rows([1, 2, 3])), false)
     assert.equal(sameRowKeys(rows([1, 2]), rows([1, 2, 3])), false)
     assert.equal(sameRowKeys(undefined, rows([1])), false)
+})
+
+test('main chat follows live messages and stream growth only while the end is visible', async () => {
+    const displayItems = shallowRef([{ lineNum: 1 }])
+    const latestTranscriptLine = ref(1), latestStream = shallowRef(null), followMainChat = ref(true)
+    const state = { scrollTop: 400, scrollHeight: 800, clientHeight: 400 }
+    let revision = 0
+    const scrollerRef = shallowRef({ getScrollState: () => state, getScrollRevision: () => revision })
+    const calls = []
+    const props = { sessionId: 's', viewActive: true }
+    const sendAnchor = {
+        anchor: ref(null), isApplying: () => false, releasePlacement() {}, releaseRestingPosition() {},
+        captureRows: () => ({}), restoreRows: () => calls.push('restore'),
+    }
+    const init = new Function('deps', `
+        const { watch, nextTick, unref, contentEndVisible, displayItems, latestTranscriptLine, latestStream,
+            followMainChat, scrollerRef, props, sendAnchor, sessionActive, isMainChat, isRevealed,
+            isAutoScrollingToBottom, keyboardScroll, scrollToBottomUntilStable } = deps
+        ${functionSource('sameRowKeys')}
+        ${functionSource('canFollowMainChat')}
+        return ${blockFrom('watch([displayItems, latestTranscriptLine,', "}, { flush: 'pre' })")}
+    `)
+    const stop = init({
+        watch, nextTick, unref, contentEndVisible, displayItems, latestTranscriptLine, latestStream,
+        followMainChat, scrollerRef, props, sendAnchor, sessionActive: ref(true), isMainChat: ref(true),
+        isRevealed: () => true, isAutoScrollingToBottom: ref(false),
+        keyboardScroll: { isRestoring: () => false, tailHeight: ref(0) },
+        scrollToBottomUntilStable: () => calls.push('follow'),
+    })
+    async function append(lineNum) {
+        latestTranscriptLine.value = lineNum
+        displayItems.value = [...displayItems.value, { lineNum }]
+        await nextTick()
+        await nextTick()
+    }
+    try {
+        await append(2)
+        assert.deepEqual(calls.splice(0), ['follow'])
+        latestStream.value = { text: 'New text in the same row' }
+        await nextTick()
+        await nextTick()
+        assert.deepEqual(calls.splice(0), ['follow'])
+
+        state.scrollTop -= 20
+        await append(3)
+        assert.deepEqual(calls.splice(0), ['restore'])
+        state.scrollTop += 20
+        const incoming = append(4)
+        await nextTick()
+        revision++
+        await incoming
+        assert.deepEqual(calls, [], 'navigation between capture and placement wins')
+    } finally {
+        stop()
+    }
 })
