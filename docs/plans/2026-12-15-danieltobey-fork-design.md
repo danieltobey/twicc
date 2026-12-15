@@ -1,7 +1,7 @@
 # danieltobey/twicc fork: customizations and upkeep
 
 Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
-`b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18
+`b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18 and F19
 approved 2026-12-15, in progress.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -298,6 +298,13 @@ should change color." Extends F14.
 - Narrow sidebar: the gauge goes first, below 17rem (272 px); then "time left" (13.5rem) and
   the rest as in F14.
 - No new text, so no new translations (the hover text is the number).
+
+### F19. Tighter gaps in the composer's settings chip *(fork)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "The gaps in this selector are big. shrink them" (the "Sonnet · Medium ⚠ ^" chip).
+
+- The gap between the chip's parts (model, dot, effort, icons, chevron) stops growing with the
+  composer at 6 px (upstream: up to 12 px). The 4 px minimum on narrow composers is unchanged.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
