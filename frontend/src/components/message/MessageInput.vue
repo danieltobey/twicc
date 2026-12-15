@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { getComposerPlaceholder } from '../../i18n/composerPlaceholder.js'
 import { composerEnterKeyHint, isComposerSendKey } from '../../utils/sendWithEnter.js'
+import { effectiveSendMode, interruptAndWait, sendKeyMode } from '../../utils/sendMode.js'
 import { isEndKeyJump } from '../../utils/endKeyJump.js'
 // MessageInput.vue - Text input + send/apply controls for a session.
 // Per-session agent settings (model, effort, …) live in the
@@ -15,7 +16,8 @@ import { useResizeObserver } from '@vueuse/core'
 import { useDataStore } from '../../stores/data'
 import { useSettingsStore } from '../../stores/settings'
 import { getProviderHelpers, getProviderLabel } from '../../providers'
-import { sendWsMessage, notifyUserDraftUpdated } from '../../composables/useWebSocket'
+import { interruptSession, sendWsMessage, notifyUserDraftUpdated } from '../../composables/useWebSocket'
+import { PROCESS_STATE } from '../../constants'
 import { useSessionAgentSettings } from '../../composables/useSessionAgentSettings'
 import { useAttachFile } from '../../composables/useAttachFile'
 import { ensureProjectTrust } from '../../composables/useTrustGate'
@@ -241,12 +243,12 @@ async function dismissAsyncQuestion(itemId) {
 }
 
 function onAsyncQuestionKeydown(event) {
-    if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
+    if (!(event.metaKey || event.ctrlKey) || !isComposerSendKey(event)) return
     if (!isShortcutEnabled(SHORTCUT.SEND)) return
     if (!event.composedPath().some(element => ['WA-TEXTAREA', 'WA-INPUT'].includes(element.tagName))) return
     event.preventDefault()
     event.stopPropagation()
-    handleSend()
+    handleSend(composerSendKeyMode(event))
 }
 
 // Activation chars the current provider exposes for its command picker
@@ -421,17 +423,36 @@ const isSettingsOnlyButton = computed(() => asyncQuestionSendClassification.valu
 const attachmentsBlockSend = computed(() =>
     !isSettingsOnlyButton.value && attachmentCount.value > 0 && !attachmentsReady.value
 )
+const canChooseSendMode = computed(() => {
+    const state = processState.value
+    return !isDraft.value && !state?.synthetic && state?.state === PROCESS_STATE.ASSISTANT_TURN
+        && !!getProviderHelpers(session.value?.provider)?.canInterruptTurn()
+})
+const sendModes = [
+    { value: 'queue', label: 'composer.actions.sendModeQueue', icon: 'list' },
+    { value: 'interrupt', label: 'composer.actions.sendModeInterrupt', icon: 'bolt' },
+]
+function composerSendKeyMode(event) {
+    return sendKeyMode({
+        ctrlOrMeta: event.ctrlKey || event.metaKey,
+        sendWithEnter: settingsStore.isSendWithEnterActive,
+        mode: settingsStore.getSendMode,
+    })
+}
 const buttonLabel = computed(() => {
     const state = processState.value?.state
     if (state === 'starting') return t('session.process.starting')
     if (isSettingsOnlyButton.value) return t('composer.actions.applySettings')
+    if (canChooseSendMode.value) {
+        return t(settingsStore.getSendMode === 'interrupt' ? 'composer.actions.sendInterrupt' : 'composer.actions.sendQueue')
+    }
     return t('composer.actions.send')
 })
 
 // Button icon changes based on mode
 const buttonIcon = computed(() => {
     if (isSettingsOnlyButton.value) return 'arrows-rotate'
-    return 'paper-plane'
+    return canChooseSendMode.value && settingsStore.getSendMode === 'interrupt' ? 'bolt' : 'paper-plane'
 })
 
 // Provider helpers select the complete working message and available commands.
@@ -450,6 +471,7 @@ const placeholderText = computed(() => {
         isTouchDevice: settingsStore.isTouchDevice,
         isMac: settingsStore.isMac,
         sendWithEnter: settingsStore.isSendWithEnterActive,
+        sendMode: canChooseSendMode.value ? settingsStore.getSendMode : null,
         endKeyJump: settingsStore.isEndKeyJumpsToLatestReply && !!props.jumpToLatestReply,
     })
 })
@@ -1263,7 +1285,7 @@ function onKeydown(event) {
         pickerOpen: isAnyPickerOpen(),
     })) {
         event.preventDefault()
-        handleSend()
+        handleSend(composerSendKeyMode(event))
         return
     }
 
@@ -1470,6 +1492,8 @@ function removeAllAttachments() {
 const selectionCommentSendPending = ref(false)
 const selectionScreenshotId = ref(null)
 const sendInProgress = ref(false)
+let composerUnmounted = false
+onBeforeUnmount(() => { composerUnmounted = true })
 const selectionCommentSendAvailable = computed(() => true)
 const selectionCommentSendController = createSelectionCommentSendController({
     insert: text => insertTextAtCursor(text, { focus: false }),
@@ -1506,7 +1530,7 @@ async function attemptSelectionCommentSend() {
         toast.warning(t('composer.errors.sendUnavailable'))
         return
     }
-    await handleSend()
+    await handleSend('queue')
 }
 
 /**
@@ -1522,7 +1546,7 @@ async function attemptSelectionCommentSend() {
  * On an existing session, attachments alone are a message: the payload then
  * carries empty text plus the attachment refs (see canSendAttachmentsOnly).
  */
-async function handleSend() {
+async function handleSend(mode = settingsStore.getSendMode) {
     // Cover trust resolution and question staging for every send entry point.
     if (sendInProgress.value) return
     sendInProgress.value = true
@@ -1543,6 +1567,23 @@ async function handleSend() {
         if (!classification.canSend || isDisabled.value) return
         // A message with attachments waits for every upload (D6): never queued.
         if (!isSettingsOnlyUpdate && !attachmentsReady.value) return
+
+        if (effectiveSendMode({ mode, working: canChooseSendMode.value, settingsOnly: isSettingsOnlyUpdate }) === 'interrupt') {
+            const sessionId = props.sessionId
+            const readState = () => store.getProcessState(sessionId)
+            const result = await interruptAndWait({
+                interrupt: () => interruptSession(sessionId, { buffer: false }),
+                isWorking: () => readState()?.state === PROCESS_STATE.ASSISTANT_TURN,
+                watch: listener => watch(readState, listener),
+            })
+            if (composerUnmounted || props.sessionId !== sessionId) return
+            if (result === 'timeout' || result === 'not-sent' || isDisabled.value
+                || readState()?.state !== PROCESS_STATE.USER_TURN) {
+                toast.error(t('composer.errors.interruptFailed'))
+                return
+            }
+            if (props.sendingLocked || messageText.value !== rawText) return
+        }
 
         // Trust gate for drafts whose project is still unresolved — e.g. a draft
         // hydrated from before the trust system existed, or one created while the
@@ -1967,7 +2008,7 @@ function handleSnippetLongPress(snippet) {
     // `updateTextareaContent` writes `messageText` synchronously, so `handleSend`
     // already sees the inserted text.
     insertTextAtCursor(resolved, { focus: false })
-    handleSend()
+    handleSend('queue')
 }
 
 function handleSnippetDisabledPress(snippet) {
@@ -2318,6 +2359,28 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                         </wa-dropdown-item>
                     </wa-dropdown>
                 </wa-button-group>
+                <wa-button-group
+                    v-if="canChooseSendMode && !sendingLocked"
+                    :label="$t('composer.actions.sendModeGroup')"
+                    class="send-mode-group"
+                >
+                    <wa-button
+                        v-for="option in sendModes"
+                        :key="option.value"
+                        size="small"
+                        :variant="settingsStore.getSendMode === option.value ? 'brand' : 'neutral'"
+                        :appearance="settingsStore.getSendMode === option.value ? 'filled' : 'outlined'"
+                        :aria-pressed="settingsStore.getSendMode === option.value"
+                        :aria-label="$t(option.label)"
+                        :title="$t(option.label)"
+                        :disabled="sendInProgress"
+                        class="send-mode-button"
+                        @click="settingsStore.setSendMode(option.value)"
+                    >
+                        <wa-icon :name="option.icon" variant="classic"></wa-icon>
+                        <span>{{ $t(option.label) }}</span>
+                    </wa-button>
+                </wa-button-group>
                 <!-- Send / Update button: dynamically labeled based on state.
                      A pending request replaces it with the paused indicator. Session
                      preparation keeps it visible but disabled. -->
@@ -2326,7 +2389,9 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                     :id="sendingLocked ? sendingLockedId : undefined"
                     variant="brand"
                     :disabled="sendInProgress || sendingLocked || isDisabled || attachmentsBlockSend || !asyncQuestionSendClassification.canSend"
-                    @click="handleSend"
+                    :aria-label="buttonLabel"
+                    :title="buttonLabel"
+                    @click="handleSend()"
                     size="small"
                     class="send-button"
                 >
@@ -2582,7 +2647,7 @@ body.sidebar-toggle-floating .message-input-toolbar {
     align-items: center;
     justify-content: flex-end;
 
-    .keep-draft-button, .cancel-button, .reset-button, .send-button {
+    .keep-draft-button, .cancel-button, .reset-button, .send-button, .send-mode-button {
         flex-shrink: 0;
         wa-icon {
             display: none;
@@ -2595,7 +2660,7 @@ body.sidebar-toggle-floating .message-input-toolbar {
     /* The group must not shrink below its content: wa-button-group wraps its
        buttons (flex-wrap) and would split the arrow from the main button. The
        arrow button always shows its icon (it has no label). */
-    .clear-group {
+    .clear-group, .send-mode-group {
         flex-shrink: 0;
     }
 }
@@ -2624,7 +2689,7 @@ body.sidebar-toggle-floating .message-input-toolbar {
     .message-input-actions {
         gap: var(--wa-space-2xs);
 
-        .keep-draft-button, .cancel-button, .reset-button, .send-button {
+        .keep-draft-button, .cancel-button, .reset-button, .send-button, .send-mode-button {
             &::part(base) {
                 padding-inline: var(--wa-space-s);
             }

@@ -341,13 +341,14 @@ export function stopSubagent(sessionId, subagentId) {
  * ready for the next message. Only meaningful while in ASSISTANT_TURN; the
  * backend no-ops otherwise. The resulting state arrives via process_state.
  * @param {string} sessionId - The session whose current turn to interrupt
+ * @param {{ buffer?: boolean }} options - Set buffer:false for immediate dispatch only
  * @returns {boolean} - True if message was sent, false if not connected
  */
-export function interruptSession(sessionId) {
+export function interruptSession(sessionId, options) {
     return sendWsMessage({
         type: 'interrupt_session',
         session_id: sessionId,
-    })
+    }, options)
 }
 
 /**
