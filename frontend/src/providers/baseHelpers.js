@@ -1,23 +1,38 @@
 import { i18n } from '../i18n/index.js'
 import { effortIconSrc } from '../utils/effortIcon'
+import { modelAge } from '../utils/modelAge'
 
 /**
- * Render a registry entry's ``retirement_date`` (an ISO day string) as a short
- * localised date, for the "(until DATE)" decoration in the model pickers.
- * Shared because every provider that dates its models needs the same wording.
+ * Render a registry entry's ``retirement_date`` or ``release_date`` (an ISO day
+ * string) as a short localised date, for the "(until DATE)" decoration and the
+ * release date in the model pickers. Shared because every provider that dates
+ * its models needs the same wording.
  */
-export function formatRetirementDate(isoDate) {
+export function formatModelDate(isoDate) {
     return new Date(isoDate + 'T00:00:00').toLocaleDateString(i18n.global.locale.value, {
         month: 'short', day: 'numeric', year: 'numeric',
     })
 }
 
 /**
- * Today in the local timezone as an ISO day string. Registry retirement dates
+ * Render the age of a model released on ``releaseDate`` (an ISO day string) as
+ * of ``today`` (see ``todayIsoDay``), e.g. "12 weeks old". Null without a date.
+ */
+export function formatModelAge(releaseDate, today) {
+    const age = modelAge(releaseDate, today)
+    if (!age) return null
+    const { unit, count } = age
+    if (unit === 'day') return i18n.global.t('agentSettings.model.ageDays', { count }, count)
+    if (unit === 'week') return i18n.global.t('agentSettings.model.ageWeeks', { count }, count)
+    return i18n.global.t('agentSettings.model.ageMonths', { count }, count)
+}
+
+/**
+ * Today in the local timezone as an ISO day string. Registry model dates
  * are ISO days too, so comparing the two is a plain lexicographic compare —
  * no ``Date`` arithmetic, hence no timezone drift around midnight.
  */
-function todayIsoDay() {
+export function todayIsoDay() {
     const now = new Date()
     const month = String(now.getMonth() + 1).padStart(2, '0')
     const day = String(now.getDate()).padStart(2, '0')

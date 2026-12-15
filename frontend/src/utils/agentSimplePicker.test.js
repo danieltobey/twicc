@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
     currentBlock, selectedRow, selectedEffort, sliderRows, enabledEfforts,
-    effortForModel, providerStartSelection,
+    effortForModel, providerStartSelection, sliderLabelsFit,
 } from './agentSimplePicker.js'
 
 const columns = ['low', 'medium', 'high', 'max'].map(effort => ({ effort, label: effort }))
@@ -76,4 +76,12 @@ test('starts a provider switch on its default cell', () => {
 test('starts a provider switch on its strongest model when no default is flagged', () => {
     const block = { rows: [row('opus', true, all), row('haiku', true, all)] }
     assert.deepEqual(providerStartSelection(block), { model: 'opus', effort: 'medium' })
+})
+
+test('slider labels fit while each keeps the margin to its neighbours', () => {
+    // Positions every 100; equal labels of 69 leave 100 - 69 * 4/3 = 8.
+    assert.equal(sliderLabelsFit([69, 69, 69, 69], 300, 8), true)
+    assert.equal(sliderLabelsFit([70, 70, 70, 70], 300, 8), false)
+    assert.equal(sliderLabelsFit([20, 20, 95, 20], 300, 8), true, 'one wide label between narrow ones')
+    assert.equal(sliderLabelsFit([500], 300, 8), true, 'a lone label')
 })

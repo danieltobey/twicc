@@ -1,5 +1,7 @@
 """Shared provider messages retain English and explicit browser provenance."""
 
+from datetime import date
+
 import orjson
 import pytest
 
@@ -42,7 +44,7 @@ def test_model_registry_exposes_metadata_only_for_browser_call():
     helpers = BaseProviderHelpers()
     reason = ui_message_text("Unavailable for testing", "backend.test.model_disabled")
     helpers.MODEL_VERSIONS = [ModelVersion(
-        Provider.CODEX, "gpt", "6", "gpt-6", None, True, None, 1,
+        Provider.CODEX, "gpt", "6", "gpt-6", None, date(2026, 9, 3), True, None, 1,
         enabled=False, disable_reason=reason,
     )]
     cli = helpers.serialize_model_registry()
@@ -51,6 +53,8 @@ def test_model_registry_exposes_metadata_only_for_browser_call():
     assert browser[0].pop("disable_reason_ui_message") == reason.ui_message
     assert browser == cli
     assert orjson.loads(orjson.dumps(cli))[0]["disable_reason"] == "Unavailable for testing"
+    assert cli[0]["release_date"] == "2026-09-03"
+    assert cli[0]["retirement_date"] is None
 
 
 @pytest.mark.parametrize("extra", [None, '{"is_terminated":true,"lines_added":2}'])

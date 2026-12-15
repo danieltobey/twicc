@@ -259,6 +259,9 @@ GPT_56_CONTEXT_WINDOW_TEMPORARILY_REDUCED = True
 # on ``gpt-5.6-terra``. Since the GPT-5.6 Sol and Terra retirement (2026-12-02),
 # both land on ``gpt-6.1-terra``, the nearest remaining weight; ``gpt-5.6-sol``
 # lands on ``gpt-6-sol`` and ``gpt-5.6-terra`` on ``gpt-6.1-terra``.
+#
+# Release dates: https://developers.openai.com/api/docs/changelog
+# and https://learn.chatgpt.com/docs/changelog
 MODEL_VERSIONS: list[ModelVersion] = [
     ModelVersion(
         provider=Provider.CODEX,
@@ -266,6 +269,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="6.3",
         full_name="gpt-6.3-astra",
         retirement_date=None,
+        release_date=date(2026, 12, 11),
         latest=True,
         weight=320,
         provider_extra=CodexModelExtra(
@@ -281,6 +285,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="6.2",
         full_name="gpt-6.2-astra",
         retirement_date=None,
+        release_date=date(2026, 11, 17),
         latest=False,
         weight=310,
         provider_extra=CodexModelExtra(
@@ -296,6 +301,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="6",
         full_name="gpt-6-astra",
         retirement_date=None,
+        release_date=date(2026, 9, 3),
         latest=False,
         weight=300,
         provider_extra=CodexModelExtra(
@@ -311,6 +317,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="6.2",
         full_name="gpt-6.2-sol",
         retirement_date=None,
+        release_date=date(2026, 11, 17),
         latest=True,
         weight=230,
         provider_extra=CodexModelExtra(
@@ -326,6 +333,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="6.1",
         full_name="gpt-6.1-sol",
         retirement_date=None,
+        release_date=date(2026, 9, 29),
         latest=False,
         weight=220,
         provider_extra=CodexModelExtra(
@@ -341,6 +349,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="6",
         full_name="gpt-6-sol",
         retirement_date=None,
+        release_date=date(2026, 9, 22),
         latest=False,
         weight=210,
         provider_extra=CodexModelExtra(
@@ -357,6 +366,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         full_name="gpt-5.6-sol",
         # Retired from Codex since 2026-12-02: usable through the 1st.
         retirement_date=date(2026, 12, 1),
+        release_date=None,
         latest=False,
         weight=200,
         provider_extra=CodexModelExtra(
@@ -372,6 +382,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="6.1",
         full_name="gpt-6.1-terra",
         retirement_date=None,
+        release_date=date(2026, 10, 26),
         latest=True,
         weight=130,
         provider_extra=CodexModelExtra(
@@ -388,6 +399,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         full_name="gpt-5.6-terra",
         # Retired from Codex since 2026-12-02: usable through the 1st.
         retirement_date=date(2026, 12, 1),
+        release_date=None,
         latest=False,
         weight=120,
         provider_extra=CodexModelExtra(
@@ -405,6 +417,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         # Retires on 2026-10-04. Its weight puts the fallback on the nearest
         # remaining Terra.
         retirement_date=date(2026, 10, 4),
+        release_date=None,
         latest=True,
         weight=110,
         provider_extra=CodexModelExtra(
@@ -424,6 +437,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         # replacement was gpt-5.6-terra; see the weight comment above for why the
         # fallback landed on gpt-5.5 instead, until gpt-5.5 retired too.
         retirement_date=date(2026, 8, 31),
+        release_date=None,
         latest=False,
         weight=100,
         provider_extra=CodexModelExtra(
@@ -439,6 +453,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="6",
         full_name="gpt-6-luna",
         retirement_date=None,
+        release_date=date(2026, 9, 22),
         latest=True,
         weight=40,
         provider_extra=CodexModelExtra(
@@ -454,6 +469,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         version="5.6",
         full_name="gpt-5.6-luna",
         retirement_date=None,
+        release_date=date(2026, 7, 9),
         latest=False,
         weight=30,
         provider_extra=CodexModelExtra(
@@ -472,6 +488,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         # The weight puts it right under gpt-5.6-luna, so the fallback lands on
         # it — OpenAI's announced replacement.
         retirement_date=date(2026, 8, 31),
+        release_date=None,
         latest=True,
         weight=20,
         provider_extra=CodexModelExtra(

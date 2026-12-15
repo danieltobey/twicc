@@ -113,7 +113,7 @@ export function buildMatrixBlocks({
             const name = version && short.endsWith(version)
                 ? short.slice(0, -version.length).trim()
                 : short
-            return { model, name, version, isLatest: entry.latest === true, cells }
+            return { model, name, version, releaseDate: entry.release_date ?? null, isLatest: entry.latest === true, cells }
         })
         // Top-score border: mark the block's best-scoring enabled cell(s). A
         // single provider (or the default provider when several are shown) gets

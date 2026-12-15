@@ -83,3 +83,19 @@ export function providerStartSelection(block) {
     const efforts = enabledEfforts(row)
     return { model: row.model, effort: efforts[Math.floor((efforts.length - 1) / 2)] }
 }
+
+/**
+ * Whether the labels under a slider fit side by side. The positions are evenly
+ * spaced and each label is shifted by its own position (the first one starts at
+ * it, the last one ends at it, see ``labelStyle`` in AgentSettingsModelPicker).
+ *
+ * @param {number[]} widths  Label widths, in slider order.
+ * @param {number} track     Distance between the first and the last position.
+ * @param {number} margin    Room kept free between two neighbouring labels.
+ */
+export function sliderLabelsFit(widths, track, margin) {
+    const last = widths.length - 1
+    if (last < 1) return true
+    return widths.slice(1).every((width, i) =>
+        widths[i] * (1 - i / last) + width * ((i + 1) / last) + margin <= track / last)
+}

@@ -250,6 +250,7 @@ AGENT_SETTINGS_ALIASES: dict[str, dict[str, str]] = {
 # their ``full_name``.
 #
 # Deprecations: https://platform.claude.com/docs/en/about-claude/model-deprecations
+# Release dates: https://platform.claude.com/docs/en/release-notes/overview
 # ------------------------------------------------------------------
 
 MODEL_VERSIONS: list[ModelVersion] = [
@@ -257,6 +258,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="fable", version="5.2", full_name="claude-fable-5-2",
         retirement_date=None,
+        release_date=date(2026, 11, 9),
         latest=True,
         weight=220,
         # Unlike Fable 5.1 and 5, the bundled CLI model catalog flags Fable 5.2
@@ -271,6 +273,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="fable", version="5.1", full_name="claude-fable-5-1",
         retirement_date=None,
+        release_date=date(2026, 9, 1),
         latest=False,
         weight=210,
         provider_extra=ClaudeCodeModelExtra(
@@ -283,6 +286,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="fable", version="5", full_name="claude-fable-5",
         retirement_date=None,
+        release_date=date(2026, 6, 9),
         latest=False,
         weight=200,
         provider_extra=ClaudeCodeModelExtra(
@@ -295,6 +299,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="opus", version="5.5", full_name="claude-opus-5-5",
         retirement_date=None,
+        release_date=date(2026, 9, 22),
         latest=True,
         weight=110,
         # ``supports_thinking_disabled=False``: unlike Opus 5 (which merely caps
@@ -311,6 +316,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="opus", version="5", full_name="claude-opus-5",
         retirement_date=None,
+        release_date=date(2026, 7, 24),
         latest=False,
         weight=100,
         provider_extra=ClaudeCodeModelExtra(
@@ -323,6 +329,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="opus", version="4.8", full_name="claude-opus-4-8",
         retirement_date=None,
+        release_date=date(2026, 5, 28),
         latest=False,
         weight=90,
         provider_extra=ClaudeCodeModelExtra(
@@ -335,6 +342,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="opus", version="4.7", full_name="claude-opus-4-7",
         retirement_date=date(2027, 4, 16),
+        release_date=date(2026, 4, 16),
         latest=False,
         weight=80,
         provider_extra=ClaudeCodeModelExtra(
@@ -347,6 +355,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="opus", version="4.6", full_name="claude-opus-4-6",
         retirement_date=date(2027, 2, 5),
+        release_date=date(2026, 2, 5),
         latest=False,
         weight=70,
         provider_extra=ClaudeCodeModelExtra(
@@ -359,6 +368,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="opus", version="4.5", full_name="claude-opus-4-5-20251101",
         retirement_date=date(2026, 11, 24),
+        release_date=None,
         latest=False,
         weight=60,
         provider_extra=ClaudeCodeModelExtra(
@@ -371,6 +381,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="sonnet", version="5.5", full_name="claude-sonnet-5-5",
         retirement_date=None,
+        release_date=date(2026, 9, 28),
         latest=True,
         weight=40,
         # ``supports_thinking_disabled=False``: unlike Sonnet 5, Sonnet 5.5
@@ -387,6 +398,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="sonnet", version="5", full_name="claude-sonnet-5",
         retirement_date=None,
+        release_date=date(2026, 6, 30),
         latest=False,
         weight=30,
         provider_extra=ClaudeCodeModelExtra(
@@ -399,6 +411,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="sonnet", version="4.6", full_name="claude-sonnet-4-6",
         retirement_date=date(2027, 2, 17),
+        release_date=date(2026, 2, 17),
         latest=False,
         weight=20,
         provider_extra=ClaudeCodeModelExtra(
@@ -411,6 +424,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="sonnet", version="4.5", full_name="claude-sonnet-4-5-20250929",
         retirement_date=date(2026, 9, 29),
+        release_date=None,
         latest=False,
         weight=10,
         provider_extra=ClaudeCodeModelExtra(
@@ -423,6 +437,7 @@ MODEL_VERSIONS: list[ModelVersion] = [
         provider=Provider.CLAUDE_CODE,
         model="haiku", version="5.5", full_name="claude-haiku-5-5",
         retirement_date=None,
+        release_date=date(2026, 10, 7),
         latest=True,
         weight=5,
         provider_extra=ClaudeCodeModelExtra(

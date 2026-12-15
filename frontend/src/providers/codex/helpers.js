@@ -1,6 +1,6 @@
 import { i18n } from '../../i18n/index.js'
 import { matchesStreamingBlock } from './streamMatching.js'
-import { BaseProviderHelpers, formatRetirementDate } from '../baseHelpers'
+import { BaseProviderHelpers, formatModelDate } from '../baseHelpers'
 import { PROVIDER, SYNTHETIC_ITEM } from '../../constants'
 import { getTwiccLaunchPrefix } from '../../utils/twiccLaunch'
 import { CONTEXT_MAX, EFFORT, PERMISSION_MODE, UNTRUSTED_PERMISSION_MODES } from './constants'
@@ -422,7 +422,7 @@ export class CodexHelpers extends BaseProviderHelpers {
      * disappear has nothing useful to advertise about being the latest.
      */
     _modelLabelWithMetadata(entry, model) {
-        if (entry?.retirement_date) return i18n.global.t('agentSettings.model.until', { model, date: formatRetirementDate(entry.retirement_date) })
+        if (entry?.retirement_date) return i18n.global.t('agentSettings.model.until', { model, date: formatModelDate(entry.retirement_date) })
         if (entry?.latest) return i18n.global.t('agentSettings.model.latest', { model, version: entry.version })
         return model
     }

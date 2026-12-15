@@ -12,10 +12,13 @@
 // switch itself sits in the heading (MatrixHeadingLinks).
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useBenchmarkTaskStore } from '../../stores/benchmarkTask'
+import { useResizeObserver } from '@vueuse/core'
+import { useI18n } from 'vue-i18n'
+import { formatModelAge, formatModelDate, todayIsoDay } from '../../providers/baseHelpers'
 import { effortIconSrc } from '../../utils/effortIcon'
 import {
     currentBlock, selectedRow, selectedEffort, sliderRows, enabledEfforts,
-    effortForModel, providerStartSelection,
+    effortForModel, providerStartSelection, sliderLabelsFit,
 } from '../../utils/agentSimplePicker'
 import SegmentedControl from '../ui/SegmentedControl.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
@@ -32,6 +35,7 @@ const props = defineProps({
 
 const emit = defineEmits(['select'])
 
+const { t } = useI18n()
 const taskStore = useBenchmarkTaskStore()
 const isMatrix = computed(() => taskStore.pickerMode === 'matrix')
 
@@ -57,11 +61,33 @@ const selectedIsOld = computed(() => !!row.value && !row.value.isLatest)
 // there until a latest model is picked: no slider position stands for it.
 const olderShown = computed(() => taskStore.showOlder || selectedIsOld.value)
 
-const modelRows = computed(() => sliderRows(block.value))
+// The day the model ages are worked out for. The picker stays mounted in its
+// closed popover, so the day is read again each time it shows up (from no size
+// to a size).
+const today = ref(todayIsoDay())
+const rootRef = ref(null)
+useResizeObserver(rootRef, ([entry]) => {
+    if (entry.contentRect.width) today.value = todayIsoDay()
+})
+
+const modelRows = computed(() => sliderRows(block.value).map(r => ({
+    ...r,
+    age: formatModelAge(r.releaseDate, today.value),
+    date: r.releaseDate && formatModelDate(r.releaseDate),
+})))
+const hasModelDates = computed(() => modelRows.value.some(r => r.age))
 const modelIndex = computed(() => Math.max(0, modelRows.value.findIndex(r => r.model === row.value?.model)))
 
 function modelLabel(r) {
     return [r.name, r.version].filter(Boolean).join(' ')
+}
+
+// Text of a model in the select that lists the older ones too.
+function modelOptionLabel(r) {
+    const model = modelLabel(r)
+    const age = formatModelAge(r.releaseDate, today.value)
+    if (!age) return model
+    return t('session.agentSettings.picker.modelWithAge', { model, age, date: formatModelDate(r.releaseDate) })
 }
 
 function pickModel(target) {
@@ -104,6 +130,7 @@ function labelStyle(i, n) {
     return {
         left: `calc(var(--thumb-half) + (100% - 2 * var(--thumb-half)) * ${ratio})`,
         transform: `translateX(-${ratio * 100}%)`,
+        '--ratio': ratio,
     }
 }
 
@@ -117,30 +144,37 @@ function toggleOlder() {
 // two neighbouring slider positions, else ALL the labels of that row stack
 // their parts (second part under the first). The side-by-side width is read
 // from the parts themselves, so it does not depend on the current layout.
+// A model label also has details under its name: the age and the release date.
+// On a phone, or wherever they do not fit under every model, only the selected
+// model shows them: no neighbour has anything on those lines then.
 const PART_GAP = 4 // px, the gap between the two parts of a side-by-side label
 const LABEL_MARGIN = 8 // px kept free between two neighbouring labels
+const PHONE_WIDTH = 440 // px, widest window treated as a phone
 
-function labelsFit(container) {
+function labelsLayout(container) {
     const labels = [...container.querySelectorAll('.slider-label')]
-    if (labels.length < 2) return true
     const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-    const room = (container.clientWidth - rootPx) / (labels.length - 1) // thumb is 1rem wide
-    const widest = Math.max(...labels.map(label => {
-        const parts = [...label.querySelectorAll('.label-part')]
-        return parts.reduce((sum, part) => sum + part.offsetWidth, 0) + PART_GAP * (parts.length - 1)
-    }))
-    return widest + LABEL_MARGIN <= room
+    const track = container.clientWidth - rootPx // thumb is 1rem wide
+    const fit = widths => sliderLabelsFit(widths, track, LABEL_MARGIN)
+    const parts = labels.map(label => [...label.querySelectorAll('.label-part')].map(part => part.offsetWidth))
+    const sideBySide = parts.map(widths => widths.reduce((sum, w) => sum + w, 0) + PART_GAP * (widths.length - 1))
+    const stacked = !fit(sideBySide)
+    const names = stacked ? parts.map(widths => Math.max(...widths)) : sideBySide
+    const details = labels.map(label => label.querySelector('.label-details')?.offsetWidth ?? 0)
+    const selectedDetails = window.innerWidth <= PHONE_WIDTH || !fit(names.map((w, i) => Math.max(w, details[i])))
+    return { stacked, selectedDetails }
 }
 
 // Tracks one labels row: re-measures when its box resizes or ``source`` changes.
-function useStackedLabels(containerRef, source) {
-    const stacked = ref(false)
+function useLabelsLayout(containerRef, source) {
+    const layout = ref({ stacked: false, selectedDetails: false })
     let observer = null
     function measure() {
         const el = containerRef.value
         // Hidden (closed popover): no width to judge by, keep the last answer.
         if (!el || !el.clientWidth) return
-        stacked.value = !labelsFit(el)
+        const next = labelsLayout(el)
+        if (next.stacked !== layout.value.stacked || next.selectedDetails !== layout.value.selectedDetails) layout.value = next
     }
     watch(containerRef, (el, old) => {
         if (old) observer?.unobserve(old)
@@ -152,13 +186,13 @@ function useStackedLabels(containerRef, source) {
     }, { flush: 'post' })
     watch(source, () => nextTick(measure), { flush: 'post' })
     onBeforeUnmount(() => observer?.disconnect())
-    return stacked
+    return layout
 }
 
 const modelLabelsRef = ref(null)
 const effortLabelsRef = ref(null)
-const modelStacked = useStackedLabels(modelLabelsRef, modelRows)
-const effortStacked = useStackedLabels(effortLabelsRef, effortItems)
+const modelLayout = useLabelsLayout(modelLabelsRef, modelRows)
+const effortLayout = useLabelsLayout(effortLabelsRef, effortItems)
 
 // Older models only matter to the matrix scores; the simple picker has no
 // scores, so a leftover "Show older models" would only be a surprise there.
@@ -171,16 +205,17 @@ watch(() => taskStore.pickerMode, (mode) => {
     <!-- Own column with the host's gap, so the task controls keep their tightened
          spacing under the matrix; the top margin sets it off from the links row
          above. -->
-    <div v-if="isMatrix" class="matrix-mode">
+    <div v-if="isMatrix" ref="rootRef" class="matrix-mode">
         <AgentSettingsMatrix
             :blocks="blocks"
+            :today="today"
             :effort-columns="effortColumns"
             @select="emit('select', $event)"
         />
         <AgentSettingsBenchmarkTask :provider-count="blocks.length" :show-auto-select="showAutoSelect" />
     </div>
 
-    <div v-else-if="block" class="simple-picker">
+    <div v-else-if="block" ref="rootRef" class="simple-picker">
         <template v-if="blocks.length > 1">
             <span class="simple-label">{{ $t('session.agentSettings.picker.provider') }}</span>
             <SegmentedControl
@@ -206,7 +241,7 @@ watch(() => taskStore.pickerMode, (mode) => {
             @change="onModelSelect"
         >
             <wa-option v-for="r in block.rows" :key="r.model" :value="r.model" :disabled="!r.cells.some(c => c.enabled)">
-                {{ modelLabel(r) }}
+                {{ modelOptionLabel(r) }}
             </wa-option>
         </wa-select>
         <wa-slider
@@ -223,18 +258,24 @@ watch(() => taskStore.pickerMode, (mode) => {
             @input="onModelSlider"
         ></wa-slider>
         <div class="simple-below">
-            <div v-if="!olderShown" ref="modelLabelsRef" class="slider-labels" :class="{ stacked: modelStacked }">
+            <div v-if="!olderShown" ref="modelLabelsRef" class="slider-labels" :class="{ stacked: modelLayout.stacked, 'has-details': hasModelDates, 'selected-details': modelLayout.selectedDetails }">
                 <button
                     v-for="(r, i) in modelRows"
                     :key="r.model"
                     type="button"
-                    class="slider-label"
+                    class="slider-label model-label"
                     :class="{ active: r.model === row?.model }"
                     :style="labelStyle(i, modelRows.length)"
                     @click="pickModel(r)"
                 >
-                    <span class="label-part">{{ r.name }}</span>
-                    <span v-if="r.version" class="label-part">{{ r.version }}</span>
+                    <span class="model-label-name">
+                        <span class="label-part">{{ r.name }}</span>
+                        <span v-if="r.version" class="label-part">{{ r.version }}</span>
+                    </span>
+                    <span v-if="r.age" class="label-details">
+                        <span>{{ r.age }}</span>
+                        <span>{{ r.date }}</span>
+                    </span>
                 </button>
             </div>
             <button
@@ -260,7 +301,7 @@ watch(() => taskStore.pickerMode, (mode) => {
             @input="onEffortSlider"
         ></wa-slider>
         <div class="simple-below">
-            <div ref="effortLabelsRef" class="slider-labels" :class="{ stacked: effortStacked }">
+            <div ref="effortLabelsRef" class="slider-labels" :class="{ stacked: effortLayout.stacked }">
                 <button
                     v-for="(c, i) in effortItems"
                     :key="c.effort"
@@ -352,10 +393,15 @@ watch(() => taskStore.pickerMode, (mode) => {
    by labelStyle). --thumb-half is half the thumb width set on the slider. */
 .slider-labels {
     --thumb-half: 0.5rem;
+    --names-height: 1.4rem;
     position: relative;
-    height: 1.4rem;
+    height: var(--names-height);
     &.stacked {
-        height: 2.6rem;
+        --names-height: 2.6rem;
+    }
+    /* Two more lines: the age and the release date. */
+    &.has-details {
+        height: calc(var(--names-height) + 2 * 1.2 * var(--wa-font-size-2xs));
     }
 }
 
@@ -386,8 +432,45 @@ watch(() => taskStore.pickerMode, (mode) => {
     }
 }
 
+/* The name and version line, then the details under it. */
+.slider-label.model-label {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+}
+
+.model-label-name {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px; /* PART_GAP */
+}
+
+.label-details {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: max-content;
+    font-size: var(--wa-font-size-2xs);
+    font-weight: var(--wa-font-weight-normal);
+}
+
+/* Phone, or no room under every model: the selected one only, out of the flow so the
+   names keep their place, and shifted like the labels so the details of the
+   first and the last model stay within the slider. The others are hidden, not
+   removed: labelsLayout still measures them. */
+.selected-details .label-details {
+    position: absolute;
+    top: 100%;
+    left: calc(var(--ratio) * 100%);
+    transform: translateX(calc(var(--ratio) * -100%));
+}
+
+.selected-details .slider-label:not(.active) .label-details {
+    visibility: hidden;
+}
+
 /* Too narrow for side-by-side parts: the second part goes under the first. */
-.stacked .slider-label {
+.stacked :is(.slider-label, .model-label-name) {
     flex-direction: column;
     align-items: center;
     gap: 0;

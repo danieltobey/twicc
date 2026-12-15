@@ -1,6 +1,6 @@
 import { i18n } from '../../i18n/index.js'
 import { matchesStreamingBlock } from './streamMatching.js'
-import { BaseProviderHelpers, formatRetirementDate } from '../baseHelpers'
+import { BaseProviderHelpers, formatModelDate } from '../baseHelpers'
 import { PROVIDER, SYNTHETIC_ITEM } from '../../constants'
 import { CONTEXT_MAX, EFFORT, PERMISSION_MODE, UNTRUSTED_PERMISSION_MODES } from './constants'
 import { useClaudeCodeStore } from './store'
@@ -710,7 +710,7 @@ export class ClaudeCodeHelpers extends BaseProviderHelpers {
                 entries: list.filter(e => !e.latest).map(e => this.buildModelOption(
                     e,
                     e.retirement_date
-                        ? i18n.global.t('agentSettings.model.until', { model: this.getModelLabel(e.selected_model), date: formatRetirementDate(e.retirement_date) })
+                        ? i18n.global.t('agentSettings.model.until', { model: this.getModelLabel(e.selected_model), date: formatModelDate(e.retirement_date) })
                         : this.getModelLabel(e.selected_model),
                 )),
             },
