@@ -347,8 +347,8 @@ const costItems = computed(() => {
 }
 
 /* The status strip is the pace gauge, full width: a thin centre line = on pace, and a marker
-   at the pace's position (½×–2×, log scale), under the text. Pegged: the marker is a wide
-   block at that end. */
+   at the pace's position (½×–2×, log scale), darker than the fill and under the text.
+   Pegged: the marker is a wide block at that end. */
 .quota-tip-status {
     position: relative;
     overflow: hidden;
@@ -369,7 +369,7 @@ const costItems = computed(() => {
     top: 0;
     bottom: 0;
     width: 1px;
-    background: rgb(255 255 255 / 0.55);
+    background: rgb(0 0 0 / 0.35);
 }
 .quota-tip-status.has-gauge::after {
     content: '';
@@ -378,8 +378,7 @@ const costItems = computed(() => {
     bottom: 0;
     left: calc(var(--pace-pos) * (100% - 0.3rem));
     width: 0.3rem;
-    background: rgb(255 255 255 / 0.9);
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
+    background: rgb(0 0 0 / 0.4);
 }
 .quota-tip-status.is-pegged::after {
     width: 0.9rem;
@@ -405,6 +404,8 @@ const costItems = computed(() => {
     font: inherit;
     text-align: start;
     cursor: pointer;
+    align-items: stretch;
+    justify-content: space-between;
     display: flex;
     flex-direction: column;
     min-width: 0;
