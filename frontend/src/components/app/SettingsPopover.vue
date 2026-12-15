@@ -552,7 +552,7 @@ const showSessionsAsTree = computed(() => store.isShowSessionsAsTree)
 const showProviderIcons = computed(() => store.isShowProviderIcons)
 const showRowArchiveButton = computed(() => store.isShowRowArchiveButton)
 const showLatestMessagePreview = computed(() => store.isShowLatestMessagePreview)
-const scrollOnSend = computed(() => store.isScrollOnSend)
+const scrollOnlyAtEnd = computed(() => store.isScrollOnlyAtEnd)
 const showActiveAcrossFilters = computed(() => store.isShowActiveAcrossFilters)
 const sidebarRailVisibleWhenClosed = computed(() => store.isSidebarRailVisibleWhenClosed)
 const sidebarRailShowRecents = computed(() => store.isSidebarRailShowRecents)
@@ -1255,8 +1255,8 @@ function onShowSessionsAsTreeChange(event) {
     store.setShowSessionsAsTree(event.target.checked)
 }
 
-function onScrollOnSendChange(event) {
-    store.setScrollOnSend(event.target.checked)
+function onScrollOnlyAtEndChange(event) {
+    store.setScrollOnlyAtEnd(event.target.checked)
 }
 
 function onShowProviderIconsChange(event) {
@@ -2072,14 +2072,14 @@ function onChangelogClose() {
                             <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.endKeyJump.hint') }}</span>
                         </div>
                         <div class="setting-group settings-before-divider">
-                            <label class="setting-group-label">{{ $t('settings.sessions.scrollOnSend.label') }}</label>
+                            <label class="setting-group-label">{{ $t('settings.sessions.scrollOnlyAtEnd.label') }}</label>
                             <wa-switch
-                                :checked="scrollOnSend"
-                                @change="onScrollOnSendChange"
+                                :checked="scrollOnlyAtEnd"
+                                @change="onScrollOnlyAtEndChange"
                                 size="small"
                                 class="setting-after-label"
                             >{{ $t('common.status.enabled') }}</wa-switch>
-                            <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.scrollOnSend.hint') }}</span>
+                            <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.scrollOnlyAtEnd.hint') }}</span>
                         </div>
                         <wa-divider></wa-divider>
                         <h4 class="settings-group-title">{{ $t('settings.sessions.groups.list') }}</h4>

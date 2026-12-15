@@ -56,7 +56,7 @@ import { useGroupReveal } from '../../../composables/useGroupReveal.js'
 import { useListExit } from '../../../composables/useListExit.js'
 import { useChatReveal } from '../../../composables/useChatReveal.js'
 import { useSendAnchor } from '../../../composables/useSendAnchor.js'
-import { shouldPinBottomOnSend } from '../../../utils/sendAnchor.js'
+import { contentEndVisible, registerEndProbe } from '../../../utils/endVisibility.js'
 import { useChatKeyboardScroll } from '../../../composables/useChatKeyboardScroll.js'
 import { useAssistantTextFollow } from '../../../composables/useAssistantTextFollow.js'
 import { useUserMessageClamp } from '../../../composables/useUserMessageClamp.js'
@@ -233,6 +233,18 @@ const chatColumnRootStyle = computed(() => chatColumnStyle(
 const isMainChat = computed(() => !props.parentSessionId)
 const followsBottom = () => !isMainChat.value
 const sendAnchor = useSendAnchor({ sessionId: toRef(props, 'sessionId'), enabled: isMainChat, scrollerRef, store })
+// F23: the store asks whether the end of the chat is visible BEFORE a send changes the layout.
+// The empty tail kept after the content (send anchor room) is not content.
+watch(() => [isMainChat.value, props.sessionId], ([main, id], _old, onCleanup) => {
+    if (!main) return
+    onCleanup(registerEndProbe(id, () => {
+        const scroller = scrollerRef.value
+        if (!scroller || unref(scroller.suspended)) return null
+        const state = scroller.getScrollState()
+        if (!state || state.clientHeight === 0) return null
+        return contentEndVisible(state, keyboardScroll.tailHeight.value)
+    }))
+}, { immediate: true })
 const keyboardScroll = useChatKeyboardScroll({
     scrollerRef, sendAnchor, followsBottom, sessionId: toRef(props, 'sessionId'),
     active: computed(() => props.viewActive && sessionActive.value),
@@ -646,27 +658,14 @@ function sameRowKeys(previous, next) {
 // Main chat: any rows change (events included, the transaction above stands aside) keeps
 // the view still: the sent bubble at the midpoint while the anchor owns the scroll, else the
 // rows on screen (useSendAnchor captureRows / restoreRows, spec §B3).
-let lastSendPin = store.localState.sendPins?.[props.sessionId]
 watch(displayItems, (next, previous) => {
     if (!isMainChat.value || sameRowKeys(previous, next)) return
     const scroller = scrollerRef.value
     if (!scroller || !sessionActive.value || !props.viewActive || unref(scroller.suspended)
         || scroller.getScrollState()?.clientHeight === 0) return
-    const sessionId = props.sessionId
-    // "Scroll the chat when I send" off: a send keeps a view at the very bottom there (F23).
-    const sendPin = store.localState.sendPins?.[sessionId]
-    const sendPinChanged = sendPin !== undefined && sendPin !== lastSendPin
-    lastSendPin = sendPin
-    const state = scroller.getScrollState()
-    if (shouldPinBottomOnSend({ scrollOnSend: settingsStore.isScrollOnSend, sendPinChanged,
-        atBottom: state.scrollHeight - state.scrollTop - state.clientHeight <= 5 })) {
-        nextTick(() => {
-            if (scrollerRef.value === scroller && props.sessionId === sessionId) scrollToBottomUntilStable()
-        })
-        return
-    }
     const snapshot = sendAnchor.captureRows(previous)
     if (!snapshot) return
+    const sessionId = props.sessionId
     nextTick(() => {
         if (scrollerRef.value !== scroller || props.sessionId !== sessionId) return
         sendAnchor.restoreRows(snapshot, displayItems.value)

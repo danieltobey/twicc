@@ -359,19 +359,25 @@ message. this should be a setting. it should display in the hint text of the edi
   locales. Not on touch devices (no End key).
 - Open question 2 (default chosen: the key press is consumed only when it jumps).
 
-### F23. Don't scroll down when I send *(fork)* — approved 2026-12-15
+### F23. Scroll on new messages only when the end of the chat is visible *(fork)* — approved 2026-12-15
 
-Daniel, 2026-12-15: "When I send a message, it shouldn't automatically scroll the chat down."
+Daniel, 2026-12-15: "When I send a message, it shouldn't automatically scroll the chat down." Then,
+replacing that: "Instead of "no scroll on send", the page should only scroll on new messages if the
+end of the chat is visible in the chat window."
 
-- A setting "Scroll the chat when I send" (per device, like the other composer/layout
-  settings), **on in the feature branch** (upstream behaviour: the sent message is placed in the upper half of
-  the view); **off by default in the `daniel` branch**, because a per-device setting cannot be set by
-  the installer (changed 2026-12-15). Built on `feat/no-scroll-on-send`.
-- Off: sending a message leaves the chat's scroll position where it is. If the view was
-  at the very bottom when he sent, it is kept at the bottom once the sent message renders (the
-  main chat has no follow-the-bottom of its own, so this is a small pin for the send; answers
-  streaming afterwards do not scroll the view, as upstream); if he was reading further up, nothing moves.
-- Open question 3.
+- **The rule:** the chat scrolls for a new message (the one he sends, or one that arrives) **only if
+  the end of the chat is visible in the chat window** at that moment ("visible" = within a few pixels of
+  the very bottom, as the existing at-bottom test). If he is reading higher up, nothing moves.
+- When the end is visible, behaviour is the existing one (sending places the sent message in the upper
+  half of the view as upstream does; arrivals follow as upstream does when at the end).
+- Applies to the main chat, on a send and on new items arriving. Not to explicit navigation (End key
+  F22, scroll buttons, opening a chat, etc.).
+- A setting "Only scroll on new messages when the end of the chat is visible", per device, **on by
+  default in the `daniel` branch** (off = upstream behaviour: a send always scrolls). It replaces the
+  earlier "Scroll the chat when I send" setting (same stored key may be reused, inverted default
+  handled in the code, no migration needed since it was never set by Daniel).
+- Built first as `feat/no-scroll-on-send` (send never scrolls); being reworked on
+  `feat/scroll-only-at-end` to this rule.
 
 ### F24. Session header: collapse before wrapping *(fork)* — approved 2026-12-15
 
