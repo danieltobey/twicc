@@ -241,10 +241,13 @@ const handles = computed(() => [
     z-index: 3;
 }
 
-/* A hover zone just outside each column edge. Without room for it there (the column fills
-   the panel, or nearly), it stays against the panel's edge, over the column. */
+/* A hover zone along each column edge, pulled in by --handle-inset so its grip line sits
+   next to the text (the column's own 16px side padding is empty), not out in the margin.
+   Without room for it (the column fills the panel, or nearly), it stays against the
+   panel's edge, over the column. */
 .chat-column-handle {
     --handle-zone: 10px;
+    --handle-inset: 12px;
     position: absolute;
     top: 0;
     bottom: 0;
@@ -257,11 +260,11 @@ const handles = computed(() => [
 }
 
 .chat-column-handle-left {
-    right: min(50% + var(--chat-column-max-width) / 2, 100% - var(--handle-zone));
+    right: min(50% + var(--chat-column-max-width) / 2 - var(--handle-inset), 100% - var(--handle-zone));
 }
 
 .chat-column-handle-right {
-    left: min(50% + var(--chat-column-max-width) / 2, 100% - var(--handle-zone) - var(--overlay-scrollbar));
+    left: min(50% + var(--chat-column-max-width) / 2 - var(--handle-inset), 100% - var(--handle-zone) - var(--overlay-scrollbar));
 }
 
 /* The grip line, on the column's side of the zone: hidden while just reading. */
