@@ -233,6 +233,19 @@ const archiveLabel = computed(() => canStop.value
     : t('common.actions.archive')
 )
 
+/**
+ * Archive button at the end of the row's bottom line (setting off by default). Main sidebar
+ * rows only, where the row menu offers the same action; drafts have none (they use Delete).
+ */
+const showArchiveButton = computed(() =>
+    settingsStore.isShowRowArchiveButton && props.showMenu && props.linkSource && !props.session.draft
+)
+
+/** The button's tooltip: the menu entry's label. */
+const archiveButtonLabel = computed(() =>
+    props.session.archived ? t('common.actions.unarchive') : archiveLabel.value
+)
+
 /** Project for this session — single lookup. */
 const project = computed(() => store.getProject(props.session.project_id))
 
@@ -733,6 +746,31 @@ const showSessionTrustEntry = computed(() =>
     isProjectless.value && !props.session.draft && !!props.session.projectless_folder)
 
 /**
+ * Archive: delegates to the composable, which handles the crons / background shells
+ * confirmation and the combined kill+archive in one place.
+ */
+function archiveSession() {
+    stopSessionProcess(props.session.id, { archive: true })
+}
+
+function unarchiveSession() {
+    store.setSessionArchived(props.session.project_id, props.session.id, false)
+}
+
+/**
+ * Row archive button: the menu's Archive / Unarchive. The button is a sibling of the row
+ * link (never nested in it), so the click cannot open the session; the mousedown stops
+ * here like the tree toggle's.
+ */
+function handleArchiveButtonClick(event) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (!showArchiveButton.value) return
+    if (props.session.archived) unarchiveSession()
+    else archiveSession()
+}
+
+/**
  * Handle dropdown menu selection for a session.
  * @param {CustomEvent} event - The wa-select event
  */
@@ -788,11 +826,9 @@ function handleMenuSelect(event) {
         }
         store.deleteDraftSession(session.id, { releaseAttachments: true })
     } else if (action === 'archive') {
-        // Delegates to the composable: it handles the crons / background shells confirmation
-        // and the combined kill+archive in one place.
-        stopSessionProcess(session.id, { archive: true })
+        archiveSession()
     } else if (action === 'unarchive') {
-        store.setSessionArchived(session.project_id, session.id, false)
+        unarchiveSession()
     } else if (action === 'pin-none' || action === 'pin-project' || action === 'pin-workspace' || action === 'pin-all') {
         const requested = action === 'pin-none' ? null : action.slice(4)
         // Re-selecting the currently active mode toggles it off.
@@ -829,6 +865,7 @@ function handleMenuSelect(event) {
             'session-item-wrapper--tree': !!treeRow,
             'session-item-wrapper--tree-parent': !!treeRow?.hasChildren,
             'session-item-wrapper--tree-hinted': !!treeRow?.hint,
+            'session-item-wrapper--archive-button': showArchiveButton,
             'sidebar-row-wrapper--active': showActiveStyle,
             'sidebar-row-wrapper--compact': compactView,
             'sidebar-row-wrapper--selected': selected || linkArmed,
@@ -1055,6 +1092,21 @@ function handleMenuSelect(event) {
             </div>
         </wa-button>
         <AppTooltip deferred :hoist="!!idPrefix" v-if="showTitleTooltip" :for="rowId('session-button')" placement="right">{{ getSessionDisplayName(session) }}</AppTooltip>
+        <!-- Archive / unarchive button at the end of the bottom line (outside the row link: no nested
+             interactive content, and its click never reaches the link). Before the menu: the menu
+             stays on top where their touch areas meet. -->
+        <button
+            v-if="showArchiveButton"
+            :id="rowId('archive-button')"
+            type="button"
+            class="session-archive-button"
+            :aria-label="archiveButtonLabel"
+            @click="handleArchiveButtonClick"
+            @mousedown.stop
+        >
+            <wa-icon :name="session.archived ? 'box-open' : 'box-archive'"></wa-icon>
+        </button>
+        <AppTooltip deferred :hoist="!!idPrefix" v-if="showArchiveButton" :for="rowId('archive-button')">{{ archiveButtonLabel }}</AppTooltip>
         <!-- Session dropdown menu (outside button to avoid nesting issues), mounted on first use -->
         <LazyRowMenu
             v-if="showMenu"
@@ -1334,6 +1386,76 @@ function handleMenuSelect(event) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Row archive button. Its slot is kept free at the end of the bottom line: in the meta line
+   (normal rows, the button sits after the time), or before the menu on the single line of a
+   compact row (the title and the compact indicators move left by the slot, as for the menu). */
+.session-item-wrapper--archive-button {
+    --session-archive-slot: 1.25rem;
+}
+
+.session-item-wrapper--archive-button .session-meta {
+    padding-inline-end: var(--session-archive-slot);
+}
+
+.session-item-wrapper--archive-button.session-item-wrapper--compact {
+    --session-menu-reserve: calc(
+        1.5rem - var(--wa-space-xs) + var(--sidebar-row-menu-right) + var(--session-archive-slot)
+    );
+}
+
+/* Native button (Web Awesome's native.css forces a height and display: set them). Placed over
+   the row button's content box: past the wrapper inset, the row's border and its padding. */
+.session-archive-button {
+    position: absolute;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--session-archive-slot);
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--wa-color-text-quiet);
+    font-size: var(--wa-font-size-xs);
+    cursor: pointer;
+    /* Normal rows: on the meta line, the last line of the row button (above its padding, its
+       border and the outlined-shadow margin kept under it). */
+    right: calc(var(--sidebar-row-inset, var(--wa-space-2xs)) + var(--wa-border-width-s) + var(--wa-space-xs));
+    bottom: calc(var(--wa-shadow-offset-y-s) + var(--wa-border-width-s) + var(--wa-space-xs));
+    height: calc(var(--wa-font-size-xs) * var(--wa-line-height-normal));
+}
+
+/* Compact rows: on the single line, just before the menu, centred on the title line. */
+.session-item-wrapper--compact > .session-archive-button {
+    /* Content box end, minus the menu's own reserve (1.5rem - xs + menu right). */
+    right: calc(
+        var(--sidebar-row-inset, var(--wa-space-2xs)) + var(--wa-border-width-s)
+        + 1.5rem + var(--sidebar-row-menu-right)
+    );
+    top: var(--tree-hint-height, 0px);
+    bottom: var(--wa-shadow-offset-y-s);
+    height: auto;
+}
+
+/* Touch target: at least 32px square around the icon, without making the row taller. */
+.session-archive-button::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(32px, 2rem);
+    height: max(32px, 2rem);
+    transform: translate(-50%, -50%);
+}
+
+.session-archive-button:hover,
+.session-archive-button:focus-visible {
+    color: var(--wa-color-text-normal);
 }
 
 /* No menu: no room kept for it, after the title nor under the compact indicators (they move

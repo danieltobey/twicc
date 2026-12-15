@@ -2405,6 +2405,7 @@
     "session.list.showArchived": "Mostrar sessões arquivadas",
     "session.list.showAsTree": "Mostrar sessões em árvore",
     "session.list.showProviderIcons": "Mostrar ícones dos provedores",
+    "session.list.rowArchiveButton": "Botão de arquivar nas linhas de sessão",
     "session.list.sidebarPlacementFailed": "Não foi possível atualizar o grupo de sessões.",
     "session.list.sidebarPlacementSaved": "Sessão agrupada.",
     "session.list.stopping": "Parando…",

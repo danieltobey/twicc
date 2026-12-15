@@ -2405,6 +2405,7 @@
     "session.list.showArchived": "보관된 세션 표시",
     "session.list.showAsTree": "세션을 트리로 표시",
     "session.list.showProviderIcons": "공급자 아이콘 표시",
+    "session.list.rowArchiveButton": "세션 행에 보관 버튼 표시",
     "session.list.sidebarPlacementFailed": "세션 그룹을 업데이트하지 못했습니다.",
     "session.list.sidebarPlacementSaved": "세션을 그룹으로 묶었습니다.",
     "session.list.stopping": "정지하는 중…",
