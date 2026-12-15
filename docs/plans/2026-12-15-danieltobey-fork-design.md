@@ -1,7 +1,7 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 10. F1–F4, F6 and F8–F11 approved, built and installed (build
-`2ee0ec4b7`, 2026-12-15). F12–F15 are a DRAFT awaiting Daniel's approval; not built.** F5 merged into F2; F7 dropped (the existing
+Status: **revision 11. F1–F4, F6 and F8–F11 approved, built and installed (build
+`2ee0ec4b7`, 2026-12-15). F12–F17 are a DRAFT awaiting Daniel's approval; not built.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -289,6 +289,36 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
 - Unchanged: symmetric dragging, one save on release, Esc, double-click = 80, arrow
   keys, no handles on touch devices.
 
+### F16. Model age and release date in the model selector *(PR)* — DRAFT
+
+- Under each model name in the selector: its **age** ("12 weeks old") and, below it, its
+  **release date** ("Sep 22, 2026"). Mockup: session artifact `model-picker`.
+- Same information in the selector's other views: the "older models" list shows
+  "Opus 5 · 20 weeks old · Jul 24, 2026"; the score matrix shows the age beside the
+  version, and the date in the hover panel.
+- Date = the day the model became publicly available (not its training cutoff).
+- Age units, so neighbours compare easily: days under 14 days, weeks under 26 weeks, then
+  months. Worked out when the selector opens.
+- Dates are a new field in TwiCC's built-in model list, next to the retirement date. No
+  network lookup. A model without a known date shows neither line; adding a model to the
+  list includes adding its date.
+- Dates from the Anthropic and OpenAI release notes, looked up 2026-12-15: Fable 5.2
+  2026-11-09, 5.1 2026-09-01, 5 2026-06-09; Opus 5.5 2026-09-22, 5 2026-07-24, 4.8
+  2026-05-28, 4.7 2026-04-16, 4.6 2026-02-05; Sonnet 5.5 2026-09-28, 5 2026-06-30, 4.6
+  2026-02-17; Haiku 5.5 2026-10-07; GPT Astra 6.3 2026-12-11, 6.2 2026-11-17, 6
+  2026-09-03; Sol 6.2 2026-11-17, 6.1 2026-09-29, 6 2026-09-22; Terra 6.1 2026-10-26;
+  Luna 6 2026-09-22, 5.6 2026-07-09. To recheck against the page text during the build:
+  Fable 5 and 5.1, Opus 4.8 and 5, Sonnet 5 (read through a summary only).
+
+### F17. Effort as a word, not signal bars *(fork)* — DRAFT
+
+- The five-bar icon for effort is removed everywhere it appears: model selector, score
+  matrix headers, the button next to Send, the project defaults and the command palette.
+- The selector, matrix, defaults and palette already have the word next to the icon, so
+  they just lose the icon. The button next to Send, which shows only the icon today,
+  shows the word instead: "Opus · Medium".
+- The effort slider itself is unchanged.
+
 ### F4. No title prompt after the first message *(PR)* — Daniel chose option b
 
 - Today, with AI titles off, a "rename this session" dialog opens after the first
@@ -326,8 +356,9 @@ and `~/.twicc/.env`). Untouched.
 - F12–F14: screenshots in light/dark of every strip state, both periods, one and two
   providers, extra usage, narrow sidebar. F15: drag to full width, release, shrink and
   regrow the window, drag back.
+  F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
 
-None. F12–F15 await approval.
+None. F12–F17 await approval.
