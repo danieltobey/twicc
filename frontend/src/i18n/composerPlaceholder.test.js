@@ -144,9 +144,9 @@ test('the End key hint is appended in every locale, only when on and not on touc
     }
     assert.equal(
         placeholder('en', { endKeyJump: true, isDraft: true, commandChars: [], atEnabled: false, sendEnabled: false }),
-        'Shortcuts: End = latest reply',
+        'Shortcuts: At end: End = latest reply',
     )
-    assert.match(placeholder('en', { endKeyJump: true }), /to send; End = latest reply$/)
+    assert.match(placeholder('en', { endKeyJump: true }), /to send; At end: End = latest reply$/)
 })
 
 test('the End key hint also shows while the agent is working', () => {
