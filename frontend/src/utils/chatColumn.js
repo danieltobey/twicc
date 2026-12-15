@@ -32,3 +32,47 @@ export function chatColumnStyle(enabled, width) {
     const chars = isChatColumnWidth(width) ? width : CHAT_COLUMN_WIDTH_DEFAULT
     return { '--chat-column-max-width': `${chars}ch` }
 }
+
+// Drag handles on the column's edges (SessionItemsList › ChatColumnResizeHandles).
+
+/** Width change, in characters, of one Left/Right arrow press on a focused handle. */
+export const CHAT_COLUMN_KEY_STEP = 5
+
+/**
+ * A width rounded to whole characters and clamped to the column's range.
+ * @param {number} chars
+ * @returns {number}
+ */
+export function clampChatColumnWidth(chars) {
+    return Math.min(CHAT_COLUMN_WIDTH_MAX, Math.max(CHAT_COLUMN_WIDTH_MIN, Math.round(chars)))
+}
+
+/**
+ * The width while one edge is dragged. The column stays centered, so moving an edge
+ * outwards by N pixels widens it by 2N: outwards is to the right for the right edge and
+ * to the left for the left edge.
+ * @param {number} startChars - width when the drag started
+ * @param {number} deltaPx - pointer movement since the drag started (positive: to the right)
+ * @param {number} chPx - width of one `ch` in the chat's font, in pixels
+ * @param {'left'|'right'} side
+ * @returns {number} whole characters, within the range
+ */
+export function chatColumnDragWidth(startChars, deltaPx, chPx, side) {
+    if (!(chPx > 0)) return clampChatColumnWidth(startChars)
+    const outwards = side === 'left' ? -deltaPx : deltaPx
+    return clampChatColumnWidth(startChars + (2 * outwards) / chPx)
+}
+
+/**
+ * The width after an arrow key on a focused handle: the key moves that edge, so the arrow
+ * pointing outwards widens the column by one step and the other narrows it.
+ * @param {number} chars - current width
+ * @param {string} key - KeyboardEvent.key
+ * @param {'left'|'right'} side
+ * @returns {number|null} the new width, or null for another key
+ */
+export function chatColumnKeyWidth(chars, key, side) {
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight') return null
+    const outwards = (key === 'ArrowRight') === (side === 'right')
+    return clampChatColumnWidth(chars + (outwards ? CHAT_COLUMN_KEY_STEP : -CHAT_COLUMN_KEY_STEP))
+}

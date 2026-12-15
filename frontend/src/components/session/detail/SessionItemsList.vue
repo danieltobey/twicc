@@ -46,6 +46,7 @@ import ProcessIndicator from '../../ui/ProcessIndicator.vue'
 import TextSelectionComment from './TextSelectionComment.vue'
 import ChatNavToolbar from './ChatNavToolbar.vue'
 import ChatSkeleton from './ChatSkeleton.vue'
+import ChatColumnResizeHandles from './ChatColumnResizeHandles.vue'
 import { useTextSelectionComment } from '../../../composables/useTextSelectionComment'
 import { useChatNavigation } from '../../../composables/useChatNavigation'
 import { useChatEntrance } from '../../../composables/useChatEntrance.js'
@@ -2657,6 +2658,13 @@ defineExpose({
                     :block-comments-count="dockedActivity.detailToggleFor != null ? blockCommentsCount(dockedActivity.detailToggleFor) : 0"
                 />
             </div>
+
+            <!-- Drag handles on the centered column's edges (pointer devices only). -->
+            <ChatColumnResizeHandles
+                v-if="chatColumnRootStyle && showVirtualScroller && !settingsStore.isTouchDevice"
+                :column-root="rootRef"
+                :scroller-el="scrollerRef?.$el ?? null"
+            />
 
             <!-- One skeleton instance per reveal phase, over the load and the positioning.
                  The key sits on the Transition: a restarted clock (new phase) replaces the

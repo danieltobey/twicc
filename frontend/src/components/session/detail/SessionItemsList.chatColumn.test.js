@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const list = readFileSync(new URL('./SessionItemsList.vue', import.meta.url), 'utf8')
+const handles = readFileSync(new URL('./ChatColumnResizeHandles.vue', import.meta.url), 'utf8')
 const popover = readFileSync(new URL('../../app/SettingsPopover.vue', import.meta.url), 'utf8')
 
 test('the list root carries the column class and custom property only when on', () => {
@@ -25,4 +26,23 @@ test('rows, activity, skeleton, footer and jump buttons follow the column', () =
 test('the width slider shows only when the column is on', () => {
     assert.match(popover, /:checked="chatColumnCentered"[\s\S]*?@change="onChatColumnCenteredChange"/)
     assert.match(popover, /<div v-if="chatColumnCentered" class="setting-group">[\s\S]*?:step\.prop="CHAT_COLUMN_WIDTH_STEP"[\s\S]*?@input="onChatColumnWidthChange"/)
+})
+
+test('drag handles show only with the column on, after load, on pointer devices', () => {
+    assert.match(list, /<ChatColumnResizeHandles\s+v-if="chatColumnRootStyle && showVirtualScroller && !settingsStore\.isTouchDevice"\s+:column-root="rootRef"/)
+})
+
+test('a drag updates the root property live and saves the width once, on release', () => {
+    assert.match(handles, /function setLiveWidth\(chars\) \{\s*props\.columnRoot\?\.style\.setProperty\(PROPERTY, `\$\{chars\}ch`\)/)
+    // The store is written only in endDrag (commit), the double-click reset and the arrows.
+    assert.equal((handles.match(/settingsStore\.setChatColumnWidth\(/g) || []).length, 3)
+    assert.match(handles, /if \(commit && chars !== startChars\) \{[\s\S]*?settingsStore\.setChatColumnWidth\(chars\)[\s\S]*?\} else \{[\s\S]*?setLiveWidth\(settingsStore\.getChatColumnWidth\)/)
+    assert.match(handles, /if \(event\.key !== 'Escape'\) return[\s\S]*?endDrag\(false\)/)
+    assert.match(handles, /settingsStore\.setChatColumnWidth\(CHAT_COLUMN_WIDTH_DEFAULT\)/)
+    assert.match(handles, /setPointerCapture\(event\.pointerId\)/)
+})
+
+test('handles are focusable vertical separators valued in characters', () => {
+    assert.match(handles, /role="separator"\s+aria-orientation="vertical"\s+tabindex="0"/)
+    assert.match(handles, /:aria-valuemin="CHAT_COLUMN_WIDTH_MIN"\s+:aria-valuemax="CHAT_COLUMN_WIDTH_MAX"\s+:aria-valuenow="currentChars"/)
 })
