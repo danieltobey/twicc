@@ -393,6 +393,8 @@ process stats and Interrupt / Stop / Archive).
   decision uses the measured width of the content, so every locale works.
 - Nothing is removed from the header at normal widths; wide windows look exactly as now.
 
+*Built on `feat/header-collapse`: measured collapse levels (`useCollapseLevels`) for the stats row (time, then cost), the process row (button names, then duration, then memory) and the identity row (ellipsis, then wrap); actions row keeps its existing label step.*
+
 ### F25. Pace bands: Low / On / High *(fork, changes F13, F14, F18, F20)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "Everywhere applicable, when pace is below 0.5, we should say "Low pace" and
