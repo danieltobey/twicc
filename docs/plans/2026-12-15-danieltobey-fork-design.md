@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 13. F1–F4, F6 and F8–F28 are approved and built on `daniel`.**
+Status: **revision 14. F1–F4, F6 and F8–F28 are built and installed. F29 is a draft for approval.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -170,6 +170,7 @@ open an issue first).
 - **Visibility:** invisible until the mouse comes within a few pixels of a column edge;
   then a thin grip line appears and the cursor becomes ↔ (resize). Nothing shows
   while just reading.
+- The handle's pointer area must leave the message hover controls reachable (F29).
 - **Dragging** either handle resizes the column **symmetrically**, so it stays centred
   (dragging the right edge out by N px widens the column by 2N). The column follows
   the mouse live while dragging.
@@ -511,6 +512,26 @@ them lets you choose what you're doing."
 *Built on `feat/queue-interrupt-send-impl`. The toggle is available on providers that support
 in-place interruption during a real working turn.*
 
+### F29. Message hover time and Markdown toggle *(fork)* — draft
+
+The message hover control is a wrench that opens another row of actions. It sits
+near the column edge, where the width adjuster can intercept the pointer.
+
+- Hovering over a user or agent text message shows its local send time (hours and
+  minutes) and a single **Show Markdown** button. No wrench or submenu. Use the
+  timestamp of that individual message. If there is no real timestamp, omit the time.
+- Hovering or focusing the time shows the full local date and time down to the
+  second. On touch devices the controls are available without hovering and a tap
+  on the time shows the same detail. Keep the controls keyboard-accessible.
+- **Show Markdown** switches the message to its raw Markdown. The same button
+  switches back to the rendered message. The hover control has no copy, speech
+  or summary buttons. This applies to text messages in the session transcript.
+- Keep both controls within the message's bounds and out of the resize handles'
+  pointer areas. The controls stay reachable while moving the pointer from the
+  message to either control. Hovering must not move the surrounding messages.
+- Settings: no new settings. The existing persistent message timestamps
+  setting continues to control the timestamps at the ends of conversation blocks.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -610,6 +631,10 @@ and `~/.twicc/.env`). Untouched.
   directory choice and requests that must never launch the explorer.
 - F28: in Chromium with simulated agent states, checked both key bindings, mode persistence,
   wide and compact controls, sending after the interrupted turn ends, and draft retention on timeout.
+- F29: check user and agent messages with and without a timestamp, reveal the date
+  and seconds, switch Markdown on and back off, and drag both handles with the
+  controls visible. Check keyboard and touch access, a narrow panel, and a column
+  that fills the panel.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
@@ -623,9 +648,11 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q4~~ pegged strip as a marker block: yes (F20).
 - ~~Q5~~ title PR: yes, opened as twidi/twicc#28.
 - ~~Q6~~ header collapse order: yes (F24).
-- **Q7** Arriving agent messages (explained in plain words 2026-12-15, awaiting his answer): when the agent writes new messages and he is already looking at the very bottom of the chat, the view does not follow them today (upstream choice). Should it follow in that case? Suggestion: no, not built.
+- **Q7** If you open a chat that's already running and scroll to the bottom, should
+  the view keep scrolling down as new replies arrive? Suggestion: keep the view
+  where it is until you scroll again (current behavior).
 - ~~Q8~~ Interrupt / Stop kept (F27): yes, keep them.
 - ~~Q9~~ Open folder (F27): **only when connected from the same machine** (Daniel, 2026-12-15).
-- **Q10** Keys (F28): When Enter sends, should it use the chosen mode and Ctrl/Cmd+Enter use
-  the other mode? Suggestion: yes. With Enter disabled, Ctrl/Cmd+Enter uses the chosen mode.
-- **Q11** Memory of the choice (F28): per device, default Queue. Suggestion: yes (not per chat).
+- ~~Q10~~ Keys (F28): Enter uses the chosen mode and Ctrl/Cmd+Enter uses the other mode.
+  With Send with Enter disabled, Ctrl/Cmd+Enter uses the chosen mode. Approved 2026-12-15.
+- ~~Q11~~ Memory of the choice (F28): per device, default Queue. Approved 2026-12-15.
