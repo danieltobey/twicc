@@ -5100,5 +5100,9 @@
     "android.shareDialog.errors.attachFailed": "Le partage n’a pas pu être joint. Rien n’a été ajouté. Réessayez.",
     "android.shareDialog.errors.noProvider": "Aucun fournisseur actif n'est disponible. Activez un fournisseur pour continuer.",
     "android.shareDialog.errors.previousShareFailed": "Le partage précédent n’a pas pu être ajouté. Partagez-le à nouveau.",
-    "android.speech.errors.cookieSupport": "La lecture native nécessite un WebView avec la prise en charge de GET_COOKIE_INFO. Mettez à jour Android System WebView."
+    "android.speech.errors.cookieSupport": "La lecture native nécessite un WebView avec la prise en charge de GET_COOKIE_INFO. Mettez à jour Android System WebView.",
+    "session.list.latestMessage.you": "Vous :",
+    "session.list.latestMessage.provider": "{provider} :",
+    "session.list.latestMessage.setting": "Afficher le dernier message",
+    "session.list.latestMessage.settingHint": "Une ligne grise sous le titre de chaque session avec son dernier message (pas en vue compacte)."
 }

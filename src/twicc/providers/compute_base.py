@@ -77,6 +77,7 @@ from twicc.git import is_git_root_related, read_head_branch, resolve_git_from_pa
 from twicc.inline_artifacts.publications import merge_publications
 from twicc.paths import select_project_directory
 from twicc.providers.enrichment_cache import BorrowedEnrichment, EnrichmentCache
+from twicc.providers.latest_message import LatestMessageTracker, latest_message_of
 from twicc.providers.live_sync import (
     LiveSyncLimits, LiveSyncResult, LiveSyncUpdates, RawLiveSlice, SearchMessage, WorkflowTimelineSignal,
     read_live_slice,
@@ -3617,6 +3618,12 @@ class BaseSessionCompute:
         is_main_session = session.type == SessionType.SESSION
         inline_publications: list[dict] = []
         inline_source_messages: dict[str, int] = {}
+        # The session list's latest-message preview: main sessions only (subagents are not listed).
+        from twicc.providers.helpers import get_provider_helpers
+
+        latest_message_tracker = (
+            LatestMessageTracker(get_provider_helpers(self.provider)) if is_main_session else None
+        )
         # Goal lifecycle history, folded from every goal line across the whole
         # session (authoritative full rebuild — starts empty).
         goals: list[dict] = []
@@ -3820,6 +3827,8 @@ class BaseSessionCompute:
                     provider_titles[target_session_id or session_id] = custom_title
             if item.kind == ItemKind.USER_MESSAGE:
                 user_message_count += 1
+            if latest_message_tracker is not None:
+                latest_message_tracker.add(item.kind, parsed)
             if item.timestamp and (item.kind == ItemKind.USER_MESSAGE or item.cost):
                 affected_days.add(item.timestamp.date().isoformat())
 
@@ -4109,6 +4118,13 @@ class BaseSessionCompute:
         # default hook returns ``{}``; providers emit a key only when they want
         # it written, so a recompute never clobbers a value they choose to omit.
         extra_session_fields = self.extra_session_fields(session)
+        latest_message_fields = {}
+        if latest_message_tracker is not None:
+            latest_message = latest_message_tracker.result()
+            latest_message_fields = {
+                'latest_message_preview': latest_message.preview if latest_message else None,
+                'latest_message_role': latest_message.role if latest_message else None,
+            }
 
         # Main session: rebuild the plan-doc list authoritatively from the
         # full replay, plus filesystem-derived events (Claude Code's native
@@ -4219,6 +4235,8 @@ class BaseSessionCompute:
                 # Provider-specific filesystem-derived fields (Claude Code:
                 # ``has_workflows``). Empty for providers without the hook.
                 **extra_session_fields,
+                # Authoritative for the whole file: None when the session has no message.
+                **latest_message_fields,
             },
             'placeholder_titles': placeholder_titles,
             'provider_titles': provider_titles,
@@ -5621,6 +5639,18 @@ class BaseSessionCompute:
         # ``dismissed`` flag PATCHed by the user while this batch was being
         # processed would be silently dropped — re-port it from a fresh read
         # just before writing.
+        # The latest-message preview: read from this slice's new chat messages only, from the end (a
+        # slice without one leaves the stored preview as it is). Main sessions only, as the compute.
+        if is_main_session:
+            latest_message = latest_message_of(provider_helpers, (
+                (item.kind, parsed) for item, parsed in items_to_create if item.line_num in new_line_nums
+            ))
+            if latest_message is not None and (
+                latest_message.preview != session.latest_message_preview
+                or latest_message.role != session.latest_message_role
+            ):
+                session.latest_message_preview, session.latest_message_role = latest_message
+                session_update_fields.extend(("latest_message_preview", "latest_message_role"))
         if goals_changed:
             db_goals = _session_value(session.id, "goals")
             if db_goals:

@@ -18,6 +18,7 @@ import { useSessionSelectionStore } from '../../../stores/sessionSelection'
 import { useSettingsStore } from '../../../stores/settings'
 import { formatDate } from '../../../utils/date'
 import { getSessionDisplayName } from '../../../utils/sessionTitle'
+import { getLatestMessageAuthor, getLatestMessagePreview } from '../../../utils/latestMessage.js'
 import { sessionRouteLocation } from '../../../utils/sessionRoute'
 import { projectPathTitle } from '../../../utils/projectName'
 import { isProjectlessSession } from '../../../utils/projectless.js'
@@ -100,6 +101,11 @@ const props = defineProps({
     showTitleTooltip: {
         type: Boolean,
         default: true
+    },
+    // One grey line under the title with the latest message (normal view only).
+    showLatestMessage: {
+        type: Boolean,
+        default: false
     },
     // Natural scope project IDs for the current sidebar filter (single-project,
     // workspace, or all-projects). When non-null and the session's project is
@@ -205,6 +211,9 @@ const processState = computed(() => store.getProcessState(props.session.id))
 
 /** Human-readable provider label, used in tooltips/dropdown labels. */
 const providerLabel = computed(() => getProviderLabel(props.session.provider))
+// The latest user message or assistant text, for the preview line and the row tooltip.
+const latestMessagePreview = computed(() => getLatestMessagePreview(props.session))
+const latestMessageAuthor = computed(() => getLatestMessageAuthor(props.session, providerLabel.value))
 
 /** Web Awesome icon name for the session's provider. */
 const providerIcon = computed(() => getProviderIcon(props.session.provider))
@@ -1005,6 +1014,10 @@ function handleMenuSelect(event) {
                     class="compact-process-indicator"
                 />
             </div>
+            <!-- Latest message line (normal view only, when enabled) -->
+            <div v-if="showLatestMessage && !compactView && latestMessagePreview" class="session-latest-message">
+                <span class="session-latest-message-author">{{ latestMessageAuthor }}</span> {{ latestMessagePreview }}
+            </div>
             <!-- Project badge line (hidden in compact mode, dot is shown inline instead) -->
             <!-- When unread + no process: show unread indicator on the project line (right-aligned) -->
             <div v-if="!compactView && (effectiveShowProjectName || hasCodeComments || (hasUnread && !processState && !cumulativeMode))" class="session-project-row">
@@ -1091,7 +1104,11 @@ function handleMenuSelect(event) {
                 <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('session-mtime')">{{ useRelativeTime ? $t('session.list.activityAt', { date: formatDate(session.mtime, { smart: true }) }) : $t('session.stats.activity.tooltip') }}</AppTooltip>
             </div>
         </wa-button>
-        <AppTooltip deferred :hoist="!!idPrefix" v-if="showTitleTooltip" :for="rowId('session-button')" placement="right">{{ getSessionDisplayName(session) }}</AppTooltip>
+        <!-- Row tooltip: the latest message with its author, else the title (no message yet) -->
+        <AppTooltip deferred :hoist="!!idPrefix" v-if="showTitleTooltip" :for="rowId('session-button')" placement="right" :class="{ 'session-latest-message-tooltip': latestMessagePreview }">
+            <span v-if="latestMessagePreview" class="session-latest-message-tooltip-text"><strong>{{ latestMessageAuthor }}</strong> {{ latestMessagePreview }}</span>
+            <template v-else>{{ getSessionDisplayName(session) }}</template>
+        </AppTooltip>
         <!-- Archive / unarchive button at the end of the bottom line (outside the row link: no nested
              interactive content, and its click never reaches the link). Before the menu: the menu
              stays on top where their touch areas meet. -->
@@ -1562,6 +1579,34 @@ function handleMenuSelect(event) {
     flex-shrink: 0;
     /* The standalone eye breathes, as the compact one. */
     animation: motion-status-pulse 2.4s ease-in-out infinite;
+}
+
+/* Latest message line under the title (non-compact mode, when enabled) */
+.session-latest-message {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 0;
+    margin-top: var(--wa-space-3xs);
+    /* Clear of the menu button, like the title */
+    margin-right: var(--session-menu-reserve);
+    font-size: var(--wa-font-size-xs);
+    font-weight: var(--wa-font-weight-body);
+    color: var(--wa-color-text-quiet);
+}
+
+.session-latest-message-author {
+    font-weight: var(--wa-font-weight-semibold);
+}
+
+/* The latest message (up to 300 characters) wraps on a few lines. */
+.session-latest-message-tooltip {
+    --max-width: min(26rem, 90vw);
+}
+
+.session-latest-message-tooltip-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 /* Project + unread row wrapper (non-compact mode) */

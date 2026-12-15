@@ -66,6 +66,8 @@ export const SETTINGS_SCHEMA = {
     showProviderIcons: false,
     // Local: an archive (or unarchive) button at the end of each sidebar session row's bottom line.
     showRowArchiveButton: false,
+    // Local: show the latest message under the title of the sidebar session rows (normal view).
+    showLatestMessagePreview: false,
     sidebarRailVisibleWhenClosed: true,
     // Local: list the recently used projects and workspaces in the icon bar.
     sidebarRailShowRecents: false,
@@ -221,6 +223,7 @@ const SETTINGS_VALIDATORS = {
     compactSessionList: (v) => typeof v === 'boolean',
     showProviderIcons: (v) => typeof v === 'boolean',
     showRowArchiveButton: (v) => typeof v === 'boolean',
+    showLatestMessagePreview: (v) => typeof v === 'boolean',
     sidebarRailVisibleWhenClosed: (v) => typeof v === 'boolean',
     sidebarRailShowRecents: (v) => typeof v === 'boolean',
     reduceEffects: (v) => typeof v === 'boolean',
@@ -453,6 +456,7 @@ export const useSettingsStore = defineStore('settings', {
         isCompactSessionList: (state) => state.compactSessionList,
         isShowProviderIcons: (state) => state.showProviderIcons,
         isShowRowArchiveButton: (state) => state.showRowArchiveButton,
+        isShowLatestMessagePreview: (state) => state.showLatestMessagePreview,
         isSidebarRailVisibleWhenClosed: (state) => state.sidebarRailVisibleWhenClosed,
         isSidebarRailShowRecents: (state) => state.sidebarRailShowRecents,
         isReduceEffects: (state) => state.reduceEffects,
@@ -953,6 +957,15 @@ export const useSettingsStore = defineStore('settings', {
         setShowProviderIcons(enabled) {
             if (SETTINGS_VALIDATORS.showProviderIcons(enabled)) {
                 this.showProviderIcons = enabled
+            }
+        },
+        /**
+         * Show the latest message under the title of the session rows (normal view only).
+         * @param {boolean} enabled
+         */
+        setShowLatestMessagePreview(enabled) {
+            if (SETTINGS_VALIDATORS.showLatestMessagePreview(enabled)) {
+                this.showLatestMessagePreview = enabled
             }
         },
 
@@ -1531,6 +1544,7 @@ export function initSettings() {
             compactSessionList: store.compactSessionList,
             showProviderIcons: store.showProviderIcons,
             showRowArchiveButton: store.showRowArchiveButton,
+            showLatestMessagePreview: store.showLatestMessagePreview,
             sidebarRailVisibleWhenClosed: store.sidebarRailVisibleWhenClosed,
             sidebarRailShowRecents: store.sidebarRailShowRecents,
             reduceEffects: store.reduceEffects,

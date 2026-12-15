@@ -195,8 +195,10 @@ shown above the message box.
     else (sidebar marker, notifications, other devices).
   - A small marker **"Waiting for your answer · Show"** appears just above the message
     box, in place of the popup; clicking it brings the popup back. The existing ways of
-    jumping to a pending request (e.g. "Focus pending request", the sidebar marker)
-    also bring it back.
+    jumping to a pending request ("Focus pending request" in the command palette,
+    Alt+Shift+PageUp) also bring it back. Opening the session from the sidebar does
+    **not** (the sidebar's waiting marker only indicates; otherwise a dismissal would
+    rarely last). Decided 2026-12-15 during build.
   - The message box stays as it is today while a request is pending (it explains that
     the request must be answered first).
   - Remembered per request on this device until the page is reloaded; a **new** request

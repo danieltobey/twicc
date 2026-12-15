@@ -456,6 +456,11 @@ class Session(models.Model):
     title_check_count = models.PositiveIntegerField(null=True, blank=True)
     title_checked_at = models.DateTimeField(null=True, blank=True)  # Last attempt, successful or not
     user_message_count = models.PositiveIntegerField(default=0)  # Number of user messages (message turns)
+    # The most recent user message or assistant text of a main session, as plain text (at most
+    # ``LATEST_MESSAGE_PREVIEW_MAX`` characters), and who wrote it ("user" / "assistant"). Both None
+    # when the session has none. Shown in the session list (``twicc.providers.latest_message``).
+    latest_message_preview = models.TextField(null=True, blank=True)
+    latest_message_role = models.CharField(max_length=10, null=True, blank=True)
 
     # Cost and context usage fields (computed from items)
     context_usage = models.PositiveIntegerField(null=True, blank=True)  # Current context usage (last known value in tokens)

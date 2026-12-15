@@ -550,6 +550,7 @@ const compactSessionList = computed(() => store.isCompactSessionList)
 const showSessionsAsTree = computed(() => store.isShowSessionsAsTree)
 const showProviderIcons = computed(() => store.isShowProviderIcons)
 const showRowArchiveButton = computed(() => store.isShowRowArchiveButton)
+const showLatestMessagePreview = computed(() => store.isShowLatestMessagePreview)
 const showActiveAcrossFilters = computed(() => store.isShowActiveAcrossFilters)
 const sidebarRailVisibleWhenClosed = computed(() => store.isSidebarRailVisibleWhenClosed)
 const sidebarRailShowRecents = computed(() => store.isSidebarRailShowRecents)
@@ -1254,6 +1255,10 @@ function onShowProviderIconsChange(event) {
 
 function onShowRowArchiveButtonChange(event) {
     store.setShowRowArchiveButton(event.target.checked)
+}
+
+function onShowLatestMessagePreviewChange(event) {
+    store.setShowLatestMessagePreview(event.target.checked)
 }
 
 function onShowActiveAcrossFiltersChange(event) {
@@ -2083,6 +2088,16 @@ function onChangelogClose() {
                                 size="small"
                                 class="setting-after-label"
                             >{{ $t('common.status.enabled') }}</wa-switch>
+                        </div>
+                        <div class="setting-group">
+                            <label class="setting-group-label">{{ $t('session.list.latestMessage.setting') }}</label>
+                            <wa-switch
+                                :checked="showLatestMessagePreview"
+                                @change="onShowLatestMessagePreviewChange"
+                                size="small"
+                                class="setting-after-label"
+                            >{{ $t('common.status.enabled') }}</wa-switch>
+                            <span class="setting-group-hint setting-after-label">{{ $t('session.list.latestMessage.settingHint') }}</span>
                         </div>
                         <div class="setting-group settings-before-divider">
                             <label class="setting-group-label">{{ $t('session.list.activeAcrossProjects.label') }}</label>
