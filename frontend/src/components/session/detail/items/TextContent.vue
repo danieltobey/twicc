@@ -109,8 +109,11 @@ const tagSlashCommand = computed(() =>
             <template v-if="useMessageControls" #message-controls="{ showRaw, toggleRaw }">
                 <div ref="overlayRef" class="message-hover-controls" popover="manual" @pointerleave="onPointerLeave">
                     <MessageTimestamp :timestamp="transcriptControls.timestamp.value" inline />
-                    <wa-button appearance="outlined" size="small" @click="toggleRaw">
-                        {{ $t(showRaw ? 'markdown.tools.showRenderedMessage' : 'markdown.tools.showMarkdownMessage') }}
+                    <wa-button appearance="plain" size="small"
+                        :title="$t(showRaw ? 'markdown.tools.showRenderedMessage' : 'markdown.tools.showMarkdownMessage')"
+                        :aria-label="$t(showRaw ? 'markdown.tools.showRenderedMessage' : 'markdown.tools.showMarkdownMessage')"
+                        @click="toggleRaw">
+                        <wa-icon :name="showRaw ? 'eye' : 'code'"></wa-icon>
                     </wa-button>
                 </div>
             </template>
@@ -131,13 +134,12 @@ const tagSlashCommand = computed(() =>
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: var(--wa-space-2xs);
     width: max-content;
     padding: var(--wa-space-3xs) var(--wa-space-2xs);
-    border: 1px solid var(--divider-color);
-    border-radius: var(--wa-border-radius-s);
-    background: var(--wa-color-surface-raised, var(--wa-color-surface-default));
+    border: 0;
+    background: transparent;
     color: var(--wa-color-text-normal);
     font-size: var(--wa-font-size-xs);
 }

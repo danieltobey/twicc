@@ -521,7 +521,7 @@ The message hover control is a wrench that opens another row of actions. It sits
 near the column edge, where the width adjuster can intercept the pointer.
 
 - Hovering over a user or agent text message shows its local send time (hours and
-  minutes) and a single **Show Markdown** button. No wrench or submenu. Use the
+  minutes) and a single **Show Markdown** icon button. No wrench or submenu. Use the
   timestamp of that individual message. If there is no real timestamp, omit the time.
 - Hovering or focusing the time shows the full local date and time down to the
   second. On touch devices the controls are available without hovering and a tap
@@ -532,7 +532,8 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Place the controls to the right of the centered chat column, aligned with the
   message's first line. Reserve space on both sides at maximum width so the chat
   remains centered and the controls remain visible. On narrow panels, keep the
-  controls within the available panel. They use no transcript height.
+  controls within the available panel. Align them to the left of their column,
+  with no background rectangle. They use no transcript height.
 - Hide persistent times beneath messages in the app transcript. The overlay
   is the only place that shows a message's send time. The existing display
   setting still controls day separators and timeline event times. No new setting.
