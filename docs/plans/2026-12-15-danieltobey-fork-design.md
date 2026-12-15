@@ -293,6 +293,8 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
 
 - Under each model name in the selector: its **age** ("12 weeks old") and, below it, its
   **release date** ("Sep 22, 2026"). Mockup: session artifact `model-picker`.
+  Narrow screens (phone): age and date show for the selected model only, so labels don't
+  collide.
 - Same information in the selector's other views: the "older models" list shows
   "Opus 5 · 20 weeks old · Jul 24, 2026"; the score matrix shows the age beside the
   version, and the date in the hover panel.
