@@ -14,7 +14,7 @@ const { t, locale } = useI18n()
 import { computed } from 'vue'
 import {
     formatPace, formatQuotaDuration, formatQuotaMoment, formatRecentDelta, formatResetTimePrecise,
-    getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsedPct,
+    getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsedPct, paceGaugeState,
 } from '../../utils/usage'
 import CostDisplay from '../ui/CostDisplay.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
@@ -78,7 +78,13 @@ const status = computed(() => {
     }
 })
 
+// The status strip's pace gauge (F18's, on the strip's solid fill): the whole window's pace.
+const stripPace = computed(() => paceGaugeState(props.quota.burnRate))
+const stripPaceTitle = computed(() => props.quota.burnRate != null ? formatPace(props.quota.burnRate) : '')
+
 const used = computed(() => getUsedPct(props.quota))
+// Ink on the quota fill: dark on the amber one, white on green and red.
+const quotaInk = computed(() => getQuotaSeverity(props.quota) === 'warning' ? 'var(--wa-color-neutral-0, #000)' : 'white')
 const time = computed(() => getQuotaTime(props.quota, props.now))
 
 // Pace boxes: the whole window, then the recent windows that carry a real measure (not a fallback).
@@ -142,11 +148,14 @@ const costItems = computed(() => {
 
         <div class="quota-tip-status" :class="`quota-tip-status-${status.tone}`">
             <wa-icon v-if="status.icon" :name="status.icon"></wa-icon>
-            <span>{{ status.text }}</span>
+            <span class="quota-tip-status-text">{{ status.text }}</span>
+            <span v-if="stripPace" class="quota-tip-pace-gauge" :class="{ 'is-pegged': stripPace.pegged }" :style="{ '--pace-pos': stripPace.position }" :title="stripPaceTitle"></span>
         </div>
 
-        <div>
-            <div class="quota-tip-bar-labels">
+        <!-- The labels sit inside the bars: drawn twice, the second copy (on the fill's ink) clipped to the fill. -->
+        <div class="quota-tip-meter" :style="{ '--fill': `${Math.min(used, 100)}%`, '--fill-color': color, '--on-fill': quotaInk }">
+            <div class="quota-tip-meter-fill"></div>
+            <div v-for="layer in ['under', 'over']" :key="layer" class="quota-tip-meter-text" :class="`quota-tip-meter-${layer}`" :aria-hidden="layer === 'over' ? 'true' : undefined">
                 <i18n-t keypath="usage.quota.quotaUsed" tag="span" scope="global">
                     <template #percent><strong>{{ formatPercent(used) }}</strong></template>
                 </i18n-t>
@@ -154,11 +163,11 @@ const costItems = computed(() => {
                     <template #percent><strong>{{ formatPercent(Math.max(0, 100 - used)) }}</strong></template>
                 </i18n-t>
             </div>
-            <div class="quota-tip-bar"><div class="quota-tip-bar-fill" :style="{ width: `${Math.min(used, 100)}%`, background: color }"></div></div>
         </div>
 
-        <div v-if="time">
-            <div class="quota-tip-bar-labels">
+        <div v-if="time" class="quota-tip-meter quota-tip-meter-time" :style="{ '--fill': `${time.gonePct}%` }">
+            <div class="quota-tip-meter-fill"></div>
+            <div v-for="layer in ['under', 'over']" :key="layer" class="quota-tip-meter-text" :class="`quota-tip-meter-${layer}`" :aria-hidden="layer === 'over' ? 'true' : undefined">
                 <i18n-t keypath="usage.quota.timeGone" tag="span" scope="global">
                     <template #duration><strong>{{ formatQuotaDuration(time.goneMs) }}</strong></template>
                 </i18n-t>
@@ -166,7 +175,6 @@ const costItems = computed(() => {
                     <template #duration><strong>{{ formatQuotaDuration(time.leftMs) }}</strong></template>
                 </i18n-t>
             </div>
-            <div class="quota-tip-bar"><div class="quota-tip-bar-fill quota-tip-bar-time" :style="{ width: `${time.gonePct}%` }"></div></div>
         </div>
 
         <div v-if="paceItems.length">
@@ -296,24 +304,78 @@ const costItems = computed(() => {
     background: var(--wa-color-neutral-40);
 }
 
-.quota-tip-bar-labels {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--wa-space-s);
-    margin-bottom: var(--wa-space-3xs);
-    font-size: var(--wa-font-size-xs);
-}
-.quota-tip-bar {
-    height: 0.55rem;
+/* Bars with their labels inside (the quota, then the time). */
+.quota-tip-meter {
+    position: relative;
+    height: 1.5rem;
     border-radius: var(--wa-border-radius-pill);
     background: var(--progress-track);
     overflow: hidden;
+    --fill-color: var(--wa-color-neutral-40);
+    --on-fill: white;
 }
-.quota-tip-bar-fill {
-    height: 100%;
+.quota-tip-meter-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--fill);
+    background: var(--fill-color);
 }
-.quota-tip-bar-time {
-    background: var(--wa-color-neutral-on-quiet);
+.quota-tip-meter-text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--wa-space-s);
+    padding-inline: var(--wa-space-s);
+    font-size: var(--wa-font-size-xs);
+    white-space: nowrap;
+}
+.quota-tip-meter-over {
+    color: var(--on-fill);
+    clip-path: inset(0 calc(100% - var(--fill)) 0 0);
+}
+
+/* The status strip's pace gauge: centre line = on pace; white on the strip's solid fill, solid
+   white when the marker is pegged at an end. */
+.quota-tip-status-text {
+    flex: 1 1 auto;
+}
+.quota-tip-pace-gauge {
+    position: relative;
+    flex: 0 0 auto;
+    width: 3.5rem;
+    height: 0.45rem;
+    border-radius: var(--wa-border-radius-pill);
+    background: rgb(255 255 255 / 0.35);
+}
+.quota-tip-pace-gauge::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: -0.15rem;
+    bottom: -0.15rem;
+    width: 1px;
+    background: white;
+}
+.quota-tip-pace-gauge::after {
+    content: '';
+    position: absolute;
+    top: -0.12rem;
+    bottom: -0.12rem;
+    left: calc(var(--pace-pos) * 100%);
+    width: 0.28rem;
+    transform: translateX(-50%);
+    background: white;
+}
+.quota-tip-pace-gauge.is-pegged {
+    background: white;
+}
+.quota-tip-pace-gauge.is-pegged::before {
+    background: rgb(0 0 0 / 0.35);
+}
+.quota-tip-pace-gauge.is-pegged::after {
+    background: rgb(0 0 0 / 0.55);
 }
 
 .quota-tip-caption {
