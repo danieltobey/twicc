@@ -8,6 +8,7 @@ import * as storage from './draftStorage.js'
 import { createAsyncQuestionActions } from './asyncQuestionState.js'
 import { setAttachmentPayloadFields, sendComposerMessage, snapshotAttachments, snapshotAttachmentRefs } from './composerAttachments.js'
 import { noteRowRemoval } from './rootRowsReread.js'
+import { effectiveSendMode } from './sendMode.js'
 import { SYNTHETIC_ITEM } from '../constants.js'
 
 const record = (id, bucket = 'b1') => ({ id, bucket, sessionId: 's', position: 0, name: `${id}.png`, size: 3, mimeType: 'image/png', kind: 'image' })
@@ -15,6 +16,7 @@ const attachmentDeps = (records = []) => ({
     sendInProgress: { value: false }, selectionCommentSendController: { cancel() {} },
     composerRecords: { value: records }, legacyAttachmentCount: { value: 0 }, attachmentsReady: { value: true },
     composerAttachmentsReady: () => true, setAttachmentPayloadFields, sendComposerMessage, snapshotAttachments,
+    effectiveSendMode, canChooseSendMode: { value: false }, settingsStore: { getSendMode: 'queue' },
 })
 
 const batch = (id = 'q1') => ({ item_id: id, status: 'ready', questions: [{ index: 3, title: 'Choose?', options: ['Yes'] }] })
@@ -323,7 +325,7 @@ it('correlated uncertain failure stays locked while a definite failure releases 
 
 it('production composer sends answers and attachment refs in one frame and keeps post-send typing and new attachments', async () => {
     const source = readFileSync(new URL('../components/message/MessageInput.vue', import.meta.url), 'utf8')
-    const start = source.indexOf('async function handleSend()')
+    const start = source.indexOf('async function handleSend(')
     const end = source.indexOf('\n/**', start)
     const frames = [], forgotten = [], records = [record('original')], emitted = []
     const ref = value => ({ value })
@@ -379,7 +381,7 @@ it('production composer sends answers and attachment refs in one frame and keeps
 
 it('a failed question dispatch keeps the attachment records and releases nothing', async () => {
     const source = readFileSync(new URL('../components/message/MessageInput.vue', import.meta.url), 'utf8')
-    const start = source.indexOf('async function handleSend()'), end = source.indexOf('\n/**', start)
+    const start = source.indexOf('async function handleSend('), end = source.indexOf('\n/**', start)
     const ref = value => ({ value }), forgotten = []
     const store = {
         localState: { attachmentRuntime: {} }, getPendingAsyncQuestionIds: () => [], getAttachmentPreviewUrl: () => null,
@@ -463,7 +465,7 @@ function delayedComposer({ sendWsMessage, ...overrides } = {}) {
     const computed = fn => ({ get value() { return fn() } })
     const messageText = computed(() => h.state.localState.draftMessages.s?.message || '')
     const source = readFileSync(new URL('../components/message/MessageInput.vue', import.meta.url), 'utf8')
-    const start = source.indexOf('async function handleSend()'), end = source.indexOf('\n/**', start)
+    const start = source.indexOf('async function handleSend('), end = source.indexOf('\n/**', start)
     Object.assign(h.state, createSendFailureActions(h.pending, { deleteInflight: async id => { delete h.disk.sends[id] } }))
     Object.assign(h.state, {
         applyDraftCreationSettings() {}, getAttachmentPreviewUrl: () => null, clearDraftMessage() {},
