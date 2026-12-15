@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **REVISION 8 DRAFT — F8, F9, F10 awaiting approval.** F1, F2, F3, F4, F6 approved
+Status: **REVISION 9 DRAFT — F8, F9, F10, F11 awaiting approval.** F1, F2, F3, F4, F6 approved
 2026-12-15 (rev 6), built and installed. F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -180,6 +180,29 @@ open an issue first).
 - Keyboard/accessibility: handles are focusable separators (`role="separator"`,
   `aria-valuenow` in characters); Left/Right arrows change the width by 5.
 
+### F11. Waiting-for-input popup: full panel width + Dismiss *(PR)*
+
+The popup is TwiCC's pending-request form (agent questions and permission requests),
+shown above the message box.
+
+- **Width:** the popup always spans the **full chat panel width**, ignoring the centred
+  column (F6), in its normal, minimized and maximized states. The message box and the
+  goal bar stay in the column. With F6 off nothing changes.
+- **Dismiss button** in the popup header, next to the existing minimize/maximize
+  buttons (icon ✕, tooltip "Dismiss: the agent keeps waiting").
+  - Hides the popup **completely** (not even the minimized bar). **Nothing is sent to
+    the agent**: it keeps waiting, and the session keeps its waiting state everywhere
+    else (sidebar marker, notifications, other devices).
+  - A small marker **"Waiting for your answer · Show"** appears just above the message
+    box, in place of the popup; clicking it brings the popup back. The existing ways of
+    jumping to a pending request (e.g. "Focus pending request", the sidebar marker)
+    also bring it back.
+  - The message box stays as it is today while a request is pending (it explains that
+    the request must be answered first).
+  - Remembered per request on this device until the page is reloaded; a **new** request
+    from the agent shows the popup again.
+- Not part of this: changing what minimize/maximize do.
+
 ### F4. No title prompt after the first message *(PR)* — Daniel chose option b
 
 - Today, with AI titles off, a "rename this session" dialog opens after the first
@@ -210,7 +233,7 @@ and `~/.twicc/.env`). Untouched.
 - Frontend unit tests for F1 (key handling, picker guard, hint text) and F3
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off
-  (F2, F3, F6, F8, F9, F10 incl. drag/release/Esc/double-click).
+  (F2, F3, F6, F8, F9, F10 incl. drag/release/Esc/double-click, F11 dismiss/show with a real pending question).
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
