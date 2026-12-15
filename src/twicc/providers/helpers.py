@@ -215,9 +215,13 @@ class ModelVersion(NamedTuple):
     is the family alias (e.g. ``"opus"``), ``version`` the short version
     string (e.g. ``"4.7"``), ``full_name`` the full SDK identifier
     (e.g. ``"claude-opus-4-7"``). ``retirement_date`` is ``None`` for
-    the current default of its family. ``latest`` is ``True`` for the
-    one entry per ``(provider, model)`` line currently considered the
-    default. ``provider_extra`` is a provider-specific NamedTuple
+    the current default of its family. ``release_date`` is the day the
+    model became publicly available (not its training cutoff), shown with
+    the model's age in the model selector; ``None`` when unknown or when
+    the model is already retired, hence never listed. It has no default,
+    so adding a model includes looking its date up. ``latest`` is ``True``
+    for the one entry per ``(provider, model)`` line currently considered
+    the default. ``provider_extra`` is a provider-specific NamedTuple
     carrying capability flags or other metadata that doesn't generalise
     cross-provider — for Claude Code this is
     :class:`ClaudeCodeModelExtra`.
@@ -238,6 +242,7 @@ class ModelVersion(NamedTuple):
     version: str
     full_name: str
     retirement_date: date | None
+    release_date: date | None
     latest: bool
     provider_extra: Any
     weight: int
@@ -1424,10 +1429,10 @@ class BaseProviderHelpers:
 
         Each entry is the ``_asdict()`` of the :class:`ModelVersion``
         (so ``weight`` / ``enabled`` / ``disable_reason`` ride along
-        automatically) with ``retirement_date`` rendered as an ISO date
-        string. ``provider_extra`` is replaced by the dict produced by
-        :meth:`serialize_model_extra` so each provider controls the
-        wire shape of its own extras. A ``selected_model`` field — the
+        automatically) with ``retirement_date`` and ``release_date``
+        rendered as ISO date strings. ``provider_extra`` is replaced by
+        the dict produced by :meth:`serialize_model_extra` so each
+        provider controls the wire shape of its own extras. A ``selected_model`` field — the
         round-trip identifier produced by :meth:`selected_model_value`
         — is added on every entry so the front can consume the
         registry uniformly across providers. ``provider`` is kept on
@@ -1449,6 +1454,7 @@ class BaseProviderHelpers:
             entry["retirement_date"] = (
                 mv.retirement_date.isoformat() if mv.retirement_date else None
             )
+            entry["release_date"] = mv.release_date.isoformat() if mv.release_date else None
             entry["provider_extra"] = self.serialize_model_extra(mv)
             entry["selected_model"] = self.selected_model_value(mv)
             if include_ui_messages and (message := getattr(mv.disable_reason, "ui_message", None)) is not None:

@@ -16,9 +16,10 @@ import HoverInfoPanel from '../ui/HoverInfoPanel.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 import { effortIconSrc } from '../../utils/effortIcon'
 import { formatBenchmarkDetails } from '../../utils/benchmarkScores'
+import { formatModelAge, formatModelDate } from '../../providers/baseHelpers'
 
 const props = defineProps({
-    // [{ provider, label, icon, isCurrent, rows: [{ model, label, isLatest,
+    // [{ provider, label, icon, isCurrent, rows: [{ model, label, releaseDate, isLatest,
     //    cells: [{ effort, enabled, selected, isDefault, isProviderDefault,
     //             score, benchmark }] }] }]
     // score is the benchmark score (integer 0..100) or null ("?"); benchmark is
@@ -27,6 +28,8 @@ const props = defineProps({
     blocks: { type: Array, default: () => [] },
     // [{ effort, label }] — shared columns across every block
     effortColumns: { type: Array, default: () => [] },
+    // ISO day the model ages are worked out for.
+    today: { type: String, required: true },
 })
 
 const emit = defineEmits(['select'])
@@ -82,6 +85,8 @@ const layout = computed(() => {
                 model: r.model,
                 name: r.name,
                 version: r.version,
+                age: formatModelAge(r.releaseDate, props.today),
+                releaseDate: r.releaseDate,
                 isLatest: r.isLatest,
                 row,
                 cells: r.cells.map((cell, ci) => ({ ...cell, col: ci + 3 })),
@@ -124,12 +129,16 @@ const cellTips = computed(() => {
     for (const block of layout.value.blocks) {
         for (const r of block.rows) {
             const modelLabel = [r.name, r.version].filter(Boolean).join(' ')
+            const released = r.releaseDate
+                ? t('session.agentSettings.matrix.released', { date: formatModelDate(r.releaseDate) })
+                : null
             for (const cell of r.cells) {
                 if (!cell.enabled) continue
                 const hasData = cell.score != null && !!cell.benchmark
                 tips.push({
                     id: cellId(block.provider, r.model, cell.effort),
                     title: t('session.agentSettings.matrix.benchmarkTitle', { model: modelLabel, effort: effortLabel(cell.effort) }),
+                    released,
                     details: hasData ? formatBenchmarkDetails(cell.benchmark.row, cell.benchmark.scored, taskStore.taskType) : null,
                 })
             }
@@ -388,8 +397,11 @@ onBeforeUnmount(() => {
                         :class="{ old: !r.isLatest }"
                         :style="{ gridColumn: 2, gridRow: r.row }"
                     >
-                        <span>{{ r.name }}</span>
-                        <span v-if="r.version" class="matrix-model-version">{{ r.version }}</span>
+                        <span class="matrix-model-name">
+                            <span>{{ r.name }}</span>
+                            <span v-if="r.version" class="matrix-model-version">{{ r.version }}</span>
+                        </span>
+                        <span v-if="r.age" class="matrix-model-age">{{ r.age }}</span>
                     </div>
                     <button
                         v-for="cell in r.cells"
@@ -441,6 +453,7 @@ onBeforeUnmount(() => {
         >
             <div v-if="activeTip" class="cell-tip">
                 <div class="cell-tip-title">{{ activeTip.title }}</div>
+                <div v-if="activeTip.released" class="cell-tip-released">{{ activeTip.released }}</div>
                 <template v-if="activeTip.details">
                     <div v-for="d in activeTip.details" :key="d.label" class="cell-tip-row">
                         <div class="cell-tip-metric">
@@ -461,6 +474,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .matrix {
+    container: agent-matrix / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--wa-space-xs);
@@ -533,8 +547,35 @@ onBeforeUnmount(() => {
     white-space: nowrap;
 }
 
+.matrix-model-name {
+    display: flex;
+    flex: 1;
+    justify-content: space-between;
+    gap: var(--wa-space-xs);
+}
+
 .matrix-model-version {
     color: var(--wa-color-text-quiet);
+}
+
+.matrix-model-age {
+    font-size: var(--wa-font-size-2xs);
+    color: var(--wa-color-text-quiet);
+}
+
+/* No room for the age beside the version (phone): it goes under the name. */
+@container agent-matrix (width < 27rem) {
+    .matrix-row-header {
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: center;
+        gap: 0;
+        line-height: 1.2;
+    }
+
+    .matrix-model-name {
+        flex: none;
+    }
 }
 
 .matrix-row-header.old {
@@ -726,6 +767,13 @@ onBeforeUnmount(() => {
 .cell-tip-title {
     font-weight: var(--wa-font-weight-bold);
     font-size: var(--wa-font-size-s);
+    margin-bottom: var(--wa-space-3xs);
+}
+
+.cell-tip-released {
+    font-size: var(--wa-font-size-xs);
+    opacity: 0.75;
+    line-height: 1.25;
     margin-bottom: var(--wa-space-3xs);
 }
 
