@@ -15,7 +15,6 @@ import { useBenchmarkTaskStore } from '../../stores/benchmarkTask'
 import { useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { formatModelAge, formatModelDate, todayIsoDay } from '../../providers/baseHelpers'
-import { effortIconSrc } from '../../utils/effortIcon'
 import {
     currentBlock, selectedRow, selectedEffort, sliderRows, enabledEfforts,
     effortForModel, providerStartSelection, sliderLabelsFit,
@@ -139,11 +138,11 @@ function toggleOlder() {
 }
 
 // ─── Label layout ────────────────────────────────────────────────────────
-// A label is made of two parts (model: name + version; effort: icon + text).
-// They sit side by side while every label of the row fits in the room between
-// two neighbouring slider positions, else ALL the labels of that row stack
-// their parts (second part under the first). The side-by-side width is read
-// from the parts themselves, so it does not depend on the current layout.
+// A model label is made of two parts (name + version). They sit side by side
+// while every label of the row fits in the room between two neighbouring slider
+// positions, else ALL the labels stack their parts (version under the name).
+// The side-by-side width is read from the parts themselves, so it does not
+// depend on the current layout. An effort label is a single word: no layout.
 // A model label also has details under its name: the age and the release date.
 // On a phone, or wherever they do not fit under every model, only the selected
 // model shows them: no neighbour has anything on those lines then.
@@ -190,9 +189,7 @@ function useLabelsLayout(containerRef, source) {
 }
 
 const modelLabelsRef = ref(null)
-const effortLabelsRef = ref(null)
 const modelLayout = useLabelsLayout(modelLabelsRef, modelRows)
-const effortLayout = useLabelsLayout(effortLabelsRef, effortItems)
 
 // Older models only matter to the matrix scores; the simple picker has no
 // scores, so a leftover "Show older models" would only be a surprise there.
@@ -301,7 +298,7 @@ watch(() => taskStore.pickerMode, (mode) => {
             @input="onEffortSlider"
         ></wa-slider>
         <div class="simple-below">
-            <div ref="effortLabelsRef" class="slider-labels" :class="{ stacked: effortLayout.stacked }">
+            <div class="slider-labels">
                 <button
                     v-for="(c, i) in effortItems"
                     :key="c.effort"
@@ -310,10 +307,7 @@ watch(() => taskStore.pickerMode, (mode) => {
                     :class="{ active: c.effort === effort }"
                     :style="labelStyle(i, effortItems.length)"
                     @click="pickEffort(c.effort)"
-                >
-                    <wa-icon v-if="effortIconSrc(c.effort)" auto-width :src="effortIconSrc(c.effort)" class="label-part slider-label-icon"></wa-icon>
-                    <span class="label-part">{{ c.label }}</span>
-                </button>
+                >{{ c.label }}</button>
             </div>
         </div>
 
@@ -384,7 +378,8 @@ watch(() => taskStore.pickerMode, (mode) => {
     --track-size: 0.5rem;
 }
 
-/* Same native-stylesheet icon margin as above: set it explicitly. */
+/* Web Awesome's native stylesheet puts a 0.75em end margin on every icon
+   followed by a sibling inside a <button>: set it explicitly. */
 .simple-provider-icon {
     margin-inline: 0 var(--wa-space-2xs) !important;
 }
@@ -412,7 +407,6 @@ watch(() => taskStore.pickerMode, (mode) => {
     height: auto;
     min-height: 0;
     display: inline-flex;
-    /* Side by side: the icon's bottom sits on the text's baseline. */
     align-items: baseline;
     gap: 4px; /* PART_GAP */
     background: none;
@@ -474,15 +468,6 @@ watch(() => taskStore.pickerMode, (mode) => {
     flex-direction: column;
     align-items: center;
     gap: 0;
-}
-
-/* The box hugs the bars (31 × 24 viewBox). Web Awesome's native stylesheet puts
-   a 0.75em end margin on every icon followed by a sibling inside a <button>;
-   the label's own gap replaces it. */
-.slider-label-icon {
-    font-size: 1.2em;
-    flex: none;
-    margin: 0 !important;
 }
 
 /* Closes the block, like the matrix's task controls. */

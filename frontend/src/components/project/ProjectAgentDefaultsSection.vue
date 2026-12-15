@@ -33,7 +33,6 @@ import { ancestorChain, resolveProjectAgentDefaults } from '../../utils/projectA
 import { bundleSummaryParts } from '../../utils/presetFormat'
 import AgentSettingsSummaryView from '../message/AgentSettingsSummaryView.vue'
 import { DEFAULT_SENTINEL } from '../../composables/useSessionAgentSettings'
-import { effortIconSrc } from '../../utils/effortIcon'
 import { AGENT_SETTING_ICONS } from '../../utils/agentSettingIcons'
 import SettingFlagIcon from '../ui/SettingFlagIcon.vue'
 import PermissionModeIcon from '../ui/PermissionModeIcon.vue'
@@ -141,13 +140,6 @@ function isEnabled(provider) {
 function toSentinel(value) {
     return value === null || value === undefined ? DEFAULT_SENTINEL : String(value)
 }
-// Effort-level icon for the closed select of the effort field — shown only when
-// a concrete effort is forced (not "Inherit").
-function effortSelectIcon(provider, field) {
-    if (field !== 'effort') return null
-    if (toSentinel(fieldValue(provider, field)) === DEFAULT_SENTINEL) return null
-    return effortIconSrc(fieldValue(provider, field))
-}
 // Boolean flag fields (thinking / fast mode / Chrome MCP) carry an on/off icon.
 const isFlagField = (field) => field in AGENT_SETTING_ICONS
 // Show the flag icon in the closed select only when a concrete value is forced.
@@ -158,7 +150,7 @@ const flagValueOn = (provider, field) => fieldValue(provider, field) === true
 // Permission-mode fields carry a per-mode glyph.
 const isPermissionField = (field) => field === 'permission_mode' || field === 'permission_mode_if_untrusted'
 // Permission icon for the closed select — only when a concrete mode is forced
-// (not "Inherit"). Mirrors effortSelectIcon.
+// (not "Inherit").
 function permissionSelectIcon(provider, field) {
     if (!isPermissionField(field)) return null
     if (toSentinel(fieldValue(provider, field)) === DEFAULT_SENTINEL) return null
@@ -427,12 +419,6 @@ defineExpose({ getChangedFields, reset: initLocal })
                             :value.prop="toSentinel(fieldValue(p.value, field))"
                             @change="setField(p.value, field, $event.target.value)"
                         >
-                            <wa-icon
-                                v-if="effortSelectIcon(p.value, field)"
-                                slot="start"
-                                auto-width
-                                :src="effortSelectIcon(p.value, field)"
-                            ></wa-icon>
                             <SettingFlagIcon
                                 v-if="flagSelectShown(p.value, field)"
                                 slot="start"
@@ -453,12 +439,6 @@ defineExpose({ getChangedFields, reset: initLocal })
                                 :value="String(opt.value)"
                                 :label="opt.label"
                             >
-                                <wa-icon
-                                    v-if="field === 'effort' && effortIconSrc(opt.value)"
-                                    auto-width
-                                    :src="effortIconSrc(opt.value)"
-                                    class="agset-effort-option-icon"
-                                ></wa-icon>
                                 <SettingFlagIcon
                                     v-if="isFlagField(field)"
                                     :field="field"
@@ -557,7 +537,6 @@ defineExpose({ getChangedFields, reset: initLocal })
     font-style: italic;
 }
 
-.agset-effort-option-icon,
 .agset-flag-option-icon {
     margin-right: 0.5em;
     vertical-align: -0.15em;

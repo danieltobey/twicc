@@ -11,8 +11,8 @@
 // (``{ field, on, forced, label }``) — boolean flags like thinking / fast /
 // Chrome MCP render as a coloured icon (glyph + tint from AGENT_SETTING_ICONS),
 // dimmed + struck when off, with the label as a tooltip. The model text part
-// additionally carries the effort as a 5-bar level icon (``{ effortSrc,
-// effortLabel }``) after the label; the permission text part carries the
+// additionally carries the effort as a word (``{ effortText, effortLabel }``,
+// the latter being the tooltip) after the label; the permission text part carries the
 // coloured mode glyph (``{ permissionIcon, permissionColor }``) before it.
 //
 // The summary is a flex row that stays on one line and shrinks to fit its
@@ -77,7 +77,7 @@ function showSeparator(i) {
             </template>
 
             <!-- Text part (model, permission, …). The model part also carries
-                 the 5-bar effort-level icon after its label; the permission
+                 the effort's word after its label; the permission
                  part carries the coloured mode glyph before it. -->
             <template v-else>
                 <PermissionModeIcon
@@ -95,19 +95,13 @@ function showSeparator(i) {
                         'agent-summary-permission': part.permissionIcon,
                     }"
                 >{{ part.text }}</span>
-                <template v-if="part.effortSrc">
+                <template v-if="part.effortText">
+                    <span v-if="part.text" class="agent-summary-dot"> · </span>
                     <span
                         :id="iconId(i)"
-                        class="effort-icon-wrap"
+                        class="agent-summary-effort"
                         :class="{ 'setting-forced': markForced && part.forced }"
-                    >
-                        <wa-icon
-                            auto-width
-                            :src="part.effortSrc"
-                            :label="part.effortLabel"
-                            class="effort-icon"
-                        ></wa-icon>
-                    </span>
+                    >{{ part.effortText }}</span>
                     <AppTooltip :for="iconId(i)">{{ part.effortLabel }}</AppTooltip>
                 </template>
             </template>
@@ -167,16 +161,6 @@ function showSeparator(i) {
 /* Coloured mode glyph before the permission label; the flex column-gap now
    provides the spacing to its neighbours. */
 .summary-permission-icon {
-    vertical-align: -0.15em;
-}
-
-/* Effort-level bars after the model label (replaces "× effort"). */
-.effort-icon-wrap {
-    position: relative;
-}
-
-.effort-icon {
-    font-size: 1.1em;
     vertical-align: -0.15em;
 }
 

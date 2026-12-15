@@ -12,8 +12,7 @@ const helpers = {
     supportsAgentSetting: () => true,
     getSummaryModelLabel: value => ({ default_model: 'Default model', preset_model: 'Preset model' })[value] ?? value,
     getSummaryModelSuffix: () => '',
-    getEffortIconSrc: value => `effort:${value}`,
-    getChoiceDisplayLabel: (field, value) => labels[field]?.[value] ?? null,
+    getChoiceDisplayLabel: (field, value) => field === 'effort' && labels.effort[value] ? `${labels.effort[value]} effort` : null,
     getChoiceLabel: (field, value) => labels[field]?.[value] ?? null,
     getChoiceIcon: (field, value) => field === 'permission_mode'
         ? { icon: `permission:${value}`, color: value }
@@ -45,8 +44,8 @@ test('shows inherited defaults for nullable preset fields', () => {
     assert.deepEqual(parts, [
         {
             text: 'Default model',
-            effortSrc: 'effort:high',
-            effortLabel: 'High',
+            effortText: 'High',
+            effortLabel: 'High effort',
             forced: false,
         },
         { text: '200k', forced: false },
@@ -84,7 +83,7 @@ test('compares the resolved preset values with the current session values', () =
     })
 
     assert.equal(modelPart.text, 'Default model')
-    assert.equal(modelPart.effortLabel, 'High')
+    assert.equal(modelPart.effortText, 'High')
     assert.equal(modelPart.forced, true)
 })
 
@@ -98,8 +97,8 @@ test('shows inherited defaults for partial wire bundles', () => {
 
     assert.deepEqual(modelPart, {
         text: 'Default model',
-        effortSrc: 'effort:high',
-        effortLabel: 'High',
+        effortText: 'High',
+        effortLabel: 'High effort',
         forced: false,
     })
 })

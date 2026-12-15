@@ -16,8 +16,7 @@ class Helpers extends FakeHelpers {
     getSummaryModelLabel(model) { return model }
     getSummaryModelSuffix() { return '[1m]' }
     isSummaryContextForced(state) { return state.selected.context_max != null }
-    getEffortIconSrc(effort) { return `effort-${effort}.svg` }
-    getChoiceDisplayLabel(_field, value) { return value }
+    getChoiceDisplayLabel(_field, value) { return `${value} effort` }
     getChoiceLabel(_field, value) { return value }
     getChoiceIcon() { return { icon: 'shield', color: 'red' } }
 }
@@ -38,7 +37,8 @@ test('the full summary keeps the context size, thinking, the permission label an
 test('the compact summary (composer) drops the context size, thinking and Chrome MCP, and shows the permission as a glyph', () => {
     const parts = helpers.getSummaryParts(state, { compact: true })
     assert.equal(parts[0].text, 'Opus')
-    assert.equal(parts[0].effortSrc, 'effort-high.svg')
+    assert.equal(parts[0].effortText, 'high')
+    assert.equal(parts[0].effortLabel, 'high effort', 'the tooltip')
     assert.deepEqual(parts.filter(part => part.field).map(part => part.field), ['fast_mode'])
     const permission = parts.find(part => part.permissionIcon)
     assert.equal(permission.iconOnly, true)
@@ -79,7 +79,7 @@ function loadRelayout(widths, gap) {
     }
 }
 
-test('the composer chip summary gives space back in order: provider icon, model name, then the settings icons from the last', () => {
+test('the composer chip summary gives space back in order: provider icon, chevron, model name, then the settings icons and the effort', () => {
     // provider 14, model 46 (first letter 8, shortest cut name 20), effort 20,
     // permission 19, chevron 15, gaps 4.
     const relayout = loadRelayout({ provider: 14, model: 46, first: 8, ellipsis: 20, tail: [20, 19, 15] }, 4)
@@ -88,10 +88,10 @@ test('the composer chip summary gives space back in order: provider icon, model 
     // Each boundary: the exact width plus the half-pixel margin keeps the item.
     assert.deepEqual(relayout(130.5), { provider: true, initial: false, tail: all }, 'room for everything')
     assert.deepEqual(relayout(130), { provider: false, initial: false, tail: all }, 'the provider icon goes first')
-    assert.deepEqual(relayout(86.5), { provider: false, initial: false, tail: all }, 'the model name shrinks down to its shortest cut form')
-    assert.deepEqual(relayout(86), { provider: false, initial: true, tail: all }, 'then to its first letter alone')
-    assert.deepEqual(relayout(74.5), { provider: false, initial: true, tail: all })
-    assert.deepEqual(relayout(74), { provider: false, initial: true, tail: 2 }, 'then the chevron goes')
+    assert.deepEqual(relayout(112.5), { provider: false, initial: false, tail: all })
+    assert.deepEqual(relayout(112), { provider: false, initial: false, tail: 2 }, 'then the chevron')
+    assert.deepEqual(relayout(67.5), { provider: false, initial: false, tail: 2 }, 'the model name shrinks down to its shortest cut form')
+    assert.deepEqual(relayout(67), { provider: false, initial: true, tail: 2 }, 'then to its first letter alone')
     assert.deepEqual(relayout(55.5), { provider: false, initial: true, tail: 2 })
     assert.deepEqual(relayout(55), { provider: false, initial: true, tail: 1 }, 'then the permission')
     assert.deepEqual(relayout(32.5), { provider: false, initial: true, tail: 1 })

@@ -14,7 +14,6 @@ import { useSettingsStore } from '../../stores/settings'
 import { useBenchmarkTaskStore } from '../../stores/benchmarkTask'
 import HoverInfoPanel from '../ui/HoverInfoPanel.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
-import { effortIconSrc } from '../../utils/effortIcon'
 import { formatBenchmarkDetails } from '../../utils/benchmarkScores'
 import { formatModelAge, formatModelDate } from '../../providers/baseHelpers'
 
@@ -360,15 +359,7 @@ onBeforeUnmount(() => {
                 :key="e.effort"
                 class="matrix-col-header"
                 :style="{ gridColumn: e.col, gridRow: 1 }"
-            >
-                <wa-icon
-                    v-if="effortIconSrc(e.effort)"
-                    auto-width
-                    :src="effortIconSrc(e.effort)"
-                    class="matrix-col-header-icon"
-                ></wa-icon>
-                <span>{{ e.label }}</span>
-            </div>
+            >{{ e.label }}</div>
 
             <template v-for="block in layout.blocks" :key="block.provider">
                 <div
@@ -487,21 +478,12 @@ onBeforeUnmount(() => {
 }
 
 .matrix-col-header {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
     font-size: var(--wa-font-size-xs);
     font-weight: var(--wa-font-weight-semibold);
     color: var(--wa-color-text-normal);
     text-align: center;
     padding-bottom: var(--wa-space-3xs);
     align-self: end;
-}
-
-/* The 5-bar level icon above the effort name (colours baked into the SVG). */
-.matrix-col-header-icon {
-    font-size: 1.4em;
 }
 
 .matrix-divider {

@@ -1,5 +1,4 @@
 import { i18n } from '../i18n/index.js'
-import { effortIconSrc } from '../utils/effortIcon'
 import { modelAge } from '../utils/modelAge'
 
 /**
@@ -919,7 +918,7 @@ export class BaseProviderHelpers {
      * { selected: { selected_model, effort, …}, defaults: {…} }
      * ```
      *
-     * Layout: model and effort collapse into one ``{model} × {effort}`` part
+     * Layout: model and effort collapse into one ``{model} · {effort}`` part
      * (the model uses the compact matrix label, see ``getSummaryModelLabel``),
      * immediately followed by the thinking icon (grouped with no separator, as
      * model + effort + thinking read as one cluster), then permission mode as
@@ -942,16 +941,17 @@ export class BaseProviderHelpers {
         const parts = []
 
         // Model + effort — a single part. The model carries the compact matrix
-        // label plus any provider suffix (Claude's "[1m]"); the effort renders
-        // as a 5-bar level icon glued after the model (see getEffortIconSrc).
+        // label plus any provider suffix (Claude's "[1m]"); the effort is its
+        // word ("Medium"), with the full label ("Medium effort") as the tooltip.
         const modelText = this.getSummaryModelLabel(eff('selected_model')) + (compact ? '' : this.getSummaryModelSuffix(state))
         const modelForced = forced('selected_model') || (!compact && this.isSummaryContextForced(state))
         if (this.supportsAgentSetting('effort')) {
             const effortValue = eff('effort')
+            const effortText = this.getChoiceLabel('effort', effortValue) ?? String(effortValue ?? '')
             parts.push({
                 text: modelText,
-                effortSrc: this.getEffortIconSrc(effortValue),
-                effortLabel: this.getChoiceDisplayLabel('effort', effortValue) ?? this.getChoiceLabel('effort', effortValue) ?? String(effortValue ?? ''),
+                effortText,
+                effortLabel: this.getChoiceDisplayLabel('effort', effortValue) ?? effortText,
                 forced: modelForced || forced('effort'),
             })
         } else {
@@ -1013,15 +1013,6 @@ export class BaseProviderHelpers {
         if (!entry || entry.latest === true) return short
         const version = entry.version != null ? String(entry.version) : ''
         return version && !short.endsWith(version) ? `${short} ${version}` : short
-    }
-
-    /**
-     * Path to the 5-bar effort-level icon for the inline summary. Always five
-     * bars; the first N (matching the effort rank low→max) are brand-coloured,
-     * the rest currentColor. Returns null for an unknown effort value.
-     */
-    getEffortIconSrc(effort) {
-        return effortIconSrc(effort)
     }
 
     /**
