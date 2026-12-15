@@ -164,8 +164,10 @@ open an issue first).
 ### F10. Drag the chat column edges to resize it *(PR, extends F6)*
 
 - When the centred chat column (F6) is on, each side of the column gets a **drag
-  handle** in the gap just outside the column's left and right edges, running the
-  height of the conversation area.
+  handle** along the column's left and right edges, running the height of the
+  conversation area. The handle sits 12 px inside the edge, in the column's empty side
+  padding, so its grip line is a few pixels from the text instead of out in the margin
+  (changed 2026-12-15, Daniel: "shrink that gap").
 - **Visibility:** invisible until the mouse comes within a few pixels of a column edge;
   then a thin grip line appears and the cursor becomes ↔ (resize). Nothing shows
   while just reading.
