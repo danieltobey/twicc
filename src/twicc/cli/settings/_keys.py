@@ -56,6 +56,7 @@ GENERIC_KEY_DESCRIPTIONS: dict[str, str] = {
     "sendWithEnterTouch": "Send messages with the Enter key of an on-screen (touch) keyboard, which then shows a send arrow.",
     "chatColumnCentered": "Center the conversation and the message box in one column of at most chatColumnWidth characters.",
     "chatColumnWidth": "Maximum width of the centered chat column, in characters (40-600; used when chatColumnCentered is on).",
+    "endKeyJumpsToLatestReply": "Pressing End in an empty message box (or with the caret at the very end of the text) scrolls the chat to the top of the agent's latest message.",
     "telemetryEnabled": "Send anonymous usage statistics (no content, ever).",
     "telemetryNoticeSeen": "One-time telemetry notice acknowledged.",
     "allowAgentSessionShares": "Let agents create session shares in their own spawn subtree, revoke any session share, and read every session share URL.",

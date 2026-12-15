@@ -467,6 +467,7 @@ const notifyOnExtraUsageStart = computed(() => store.shouldNotifyOnExtraUsageSta
 const hideFiveHourUsage = computed(() => store.isFiveHourUsageHidden)
 const sendWithEnterKeyboard = computed(() => store.isSendWithEnterKeyboard)
 const sendWithEnterTouch = computed(() => store.isSendWithEnterTouch)
+const endKeyJumpsToLatestReply = computed(() => store.isEndKeyJumpsToLatestReply)
 const maxCachedSessions = computed(() => store.getMaxCachedSessions)
 const autoUnpinOnArchive = computed(() => store.isAutoUnpinOnArchive)
 // Approval timeout rule (spec docs/plans/2026-11-23-approval-timeout-setting-spec.md §3.3).
@@ -974,6 +975,10 @@ function onHideFiveHourUsageChange(event) {
 
 function onSendWithEnterKeyboardChange(event) {
     store.setSendWithEnterKeyboard(event.target.checked)
+}
+
+function onEndKeyJumpsToLatestReplyChange(event) {
+    store.setEndKeyJumpsToLatestReply(event.target.checked)
 }
 
 function onSendWithEnterTouchChange(event) {
@@ -2035,7 +2040,7 @@ function onChangelogClose() {
                                 class="setting-after-label"
                             >{{ $t('settings.sessions.timestamps.showTime') }}</wa-switch>
                         </div>
-                        <div class="setting-group settings-before-divider">
+                        <div class="setting-group">
                             <label class="setting-group-label">{{ $t('settings.sessions.sendWithEnter.label') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
                             <wa-switch
                                 :checked="sendWithEnterKeyboard"
@@ -2050,6 +2055,16 @@ function onChangelogClose() {
                                 class="setting-after-label"
                             >{{ $t('settings.sessions.sendWithEnter.touch') }}</wa-switch>
                             <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.sendWithEnter.hint') }}</span>
+                        </div>
+                        <div class="setting-group settings-before-divider">
+                            <label class="setting-group-label">{{ $t('settings.sessions.endKeyJump.label') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
+                            <wa-switch
+                                :checked="endKeyJumpsToLatestReply"
+                                @change="onEndKeyJumpsToLatestReplyChange"
+                                size="small"
+                                class="setting-after-label"
+                            >{{ $t('settings.sessions.endKeyJump.switch') }}</wa-switch>
+                            <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.endKeyJump.hint') }}</span>
                         </div>
                         <wa-divider></wa-divider>
                         <h4 class="settings-group-title">{{ $t('settings.sessions.groups.list') }}</h4>

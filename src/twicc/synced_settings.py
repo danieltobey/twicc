@@ -173,6 +173,9 @@ _GENERIC_SYNCED_SETTINGS_DEFAULTS: dict = {
     # sends and Enter inserts a new line.
     "sendWithEnterKeyboard": False,
     "sendWithEnterTouch": False,
+    # Composer: a bare End key (empty box, or caret at the very end of the text)
+    # scrolls the chat to the top of the agent's latest message.
+    "endKeyJumpsToLatestReply": False,
     # Ids of the enabled style layers: optional looks and layout tweaks applied
     # as root classes by the frontend (registry: frontend/src/utils/styleLayers.js,
     # which ignores ids it does not know). Empty = the stock look. Visual only:

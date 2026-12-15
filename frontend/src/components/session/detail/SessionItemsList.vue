@@ -14,6 +14,7 @@ import { EDGE_TOLERANCE } from '../../../utils/scrollEdges.js'
 import { useDataStore } from '../../../stores/data'
 import { DISPLAY_MODE, PROCESS_STATE } from '../../../constants'
 import { DOCKED_LIVE_KINDS } from '../../../utils/chatBlocks.js'
+import { latestReplyStartLineNum } from '../../../utils/endKeyJump.js'
 import { createProjectDirectoryStatus, PROJECT_DIRECTORY_STATUS } from '../../../utils/projectDirectoryStatus.js'
 import { useSettingsStore } from '../../../stores/settings'
 import { apiFetch } from '../../../utils/api'
@@ -2430,6 +2431,29 @@ const {
     enabled: ref(true),
 })
 
+/**
+ * "End key jumps to the agent's latest message" (fork spec F22): scroll so the top of
+ * the latest assistant text block is at the top of the view. Called synchronously by
+ * the composer's End key: the answer says whether there is a reply to jump to (the
+ * scroll itself finishes later, once the rows are measured).
+ * @returns {boolean} false when the chat has no assistant text.
+ */
+function jumpToLatestReply() {
+    const lineNum = latestReplyStartLineNum(visualItems.value)
+    if (lineNum == null || !scrollerRef.value) return false
+    void scrollToLineNum(lineNum, { align: 'start', highlight: false }).then(visible => {
+        if (!visible) return
+        // A row that starts with tool calls: put the reply text itself at the top.
+        const scroller = scrollerRef.value
+        const el = scroller?.$el
+        const text = el?.querySelector(`.session-item[data-line-num="${lineNum}"] .text-content[role="assistant"]`)
+        if (!text) return
+        const delta = text.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientTop
+        if (Math.abs(delta) > 1) scroller.setScrollTop(scroller.getScrollState().scrollTop + delta)
+    })
+    return true
+}
+
 defineExpose({
     getScrollerElement,
     handleForwardedDrop,
@@ -2889,6 +2913,7 @@ defineExpose({
                     :sending-locked-presentation="composerSendingLock.presentation"
                     :hide-async-questions="hasPendingRequest"
                     :has-panel-above="hasPendingRequest || !!currentGoal"
+                    :jump-to-latest-reply="jumpToLatestReply"
                     @needs-title="emit('needs-title')"
                     @request-expand="openBlock = 'message-input'"
                     @request-collapse="openBlock = 'none'"

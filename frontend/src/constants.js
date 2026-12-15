@@ -189,6 +189,8 @@ export const SYNCED_SETTINGS_KEYS = new Set([
     'sortProjectsAlphabetically',
     // Send with a bare Enter: hardware keyboard / on-screen (touch) keyboard.
     'sendWithEnterKeyboard', 'sendWithEnterTouch',
+    // End key in the composer jumps to the agent's latest message.
+    'endKeyJumpsToLatestReply',
     // Enabled style layers (utils/styleLayers.js): the same look on every device.
     'styleLayers',
     // Centered chat column (Display section) and its width in characters.

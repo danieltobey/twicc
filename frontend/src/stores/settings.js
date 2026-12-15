@@ -144,6 +144,8 @@ export const SETTINGS_SCHEMA = {
     // one applies (backend default: false for both).
     sendWithEnterKeyboard: null,
     sendWithEnterTouch: null,
+    // Synced: End in the composer jumps to the agent's latest message (backend default: false).
+    endKeyJumpsToLatestReply: null,
     // Synced: ids of the enabled style layers (utils/styleLayers.js; backend default: none).
     styleLayers: [],
     // Synced: center the conversation and the message box in one column of at most
@@ -234,6 +236,7 @@ const SETTINGS_VALIDATORS = {
     sortProjectsAlphabetically: (v) => typeof v === 'boolean',
     sendWithEnterKeyboard: (v) => typeof v === 'boolean',
     sendWithEnterTouch: (v) => typeof v === 'boolean',
+    endKeyJumpsToLatestReply: (v) => typeof v === 'boolean',
     // Any list of ids passes: ids this build does not know are ignored (getStyleLayers) and dropped on the next change.
     styleLayers: isStyleLayerList,
     chatColumnCentered: (v) => typeof v === 'boolean',
@@ -468,6 +471,7 @@ export const useSettingsStore = defineStore('settings', {
         isSortProjectsAlphabetically: (state) => state.sortProjectsAlphabetically === true,
         isSendWithEnterKeyboard: (state) => state.sendWithEnterKeyboard === true,
         isSendWithEnterTouch: (state) => state.sendWithEnterTouch === true,
+        isEndKeyJumpsToLatestReply: (state) => state.endKeyJumpsToLatestReply === true,
         /**
          * Whether a bare Enter sends in the composer on this device: the
          * touch detection picks the touch or the keyboard setting.
@@ -1094,6 +1098,16 @@ export const useSettingsStore = defineStore('settings', {
         },
 
         /**
+         * End key in the composer jumps to the agent's latest message.
+         * @param {boolean} enabled
+         */
+        setEndKeyJumpsToLatestReply(enabled) {
+            if (SETTINGS_VALIDATORS.endKeyJumpsToLatestReply(enabled)) {
+                this.endKeyJumpsToLatestReply = enabled
+            }
+        },
+
+        /**
          * Send with the Enter key of an on-screen (touch) keyboard.
          * @param {boolean} enabled
          */
@@ -1555,6 +1569,7 @@ export function initSettings() {
             sortProjectsAlphabetically: store.sortProjectsAlphabetically,
             sendWithEnterKeyboard: store.sendWithEnterKeyboard,
             sendWithEnterTouch: store.sendWithEnterTouch,
+            endKeyJumpsToLatestReply: store.endKeyJumpsToLatestReply,
             styleLayers: store.styleLayers,
             chatColumnCentered: store.chatColumnCentered,
             chatColumnWidth: store.chatColumnWidth,
