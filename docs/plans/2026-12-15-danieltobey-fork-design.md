@@ -495,15 +495,20 @@ them lets you choose what you're doing."
 - **The toggle:** a two-position switch next to the Send button, "Queue" | "Interrupt". The
   Send button is labelled with the chosen mode ("Queue Send" / "Interrupt Send") and does that mode.
   The choice is remembered per device (a local setting); **Queue is the default**.
-- **Enter** (and the existing send shortcuts, F1) send in the chosen mode, so by default
-  Enter queues. Ctrl/Cmd+Enter always sends in the **other** mode (Q10).
+- **Enter** sends in the chosen mode when Send with Enter (F1) is enabled, so by default
+  Enter queues. Ctrl/Cmd+Enter then sends in the **other** mode. With Send with Enter
+  disabled, Ctrl/Cmd+Enter is the only send shortcut and uses the chosen mode (Q10).
 - When the agent is **not working** (idle, starting, a draft) there is nothing to queue or interrupt: the
   toggle is hidden, the button is the plain Send as today.
 - The placeholder hint (composer hints) names the keys only as far as it does today; the working-state
   hint says which mode Enter uses. No change to what is sent (attachments, commands, drafts).
 - Failure: if the interrupt cannot be delivered, the message is **not** sent and the draft is kept,
-  with the same error display as a failed send.
+  with the same error display as a failed send. The composer waits up to 10 seconds for the agent
+  to return to its ready state before sending.
 - New texts in 6 locales.
+
+*Built on `feat/queue-interrupt-send-impl`. The toggle is available on providers that support
+in-place interruption during a real working turn.*
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -599,6 +604,8 @@ and `~/.twicc/.env`). Untouched.
   regrow the window, drag back.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
+- F28: verify both key bindings, mode persistence, wide and compact controls, send only after the
+  interrupted turn ends, and draft retention when the interrupt fails.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
