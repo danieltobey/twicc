@@ -191,6 +191,8 @@ export const SYNCED_SETTINGS_KEYS = new Set([
     'sendWithEnterKeyboard', 'sendWithEnterTouch',
     // Enabled style layers (utils/styleLayers.js): the same look on every device.
     'styleLayers',
+    // Centered chat column (Display section) and its width in characters.
+    'chatColumnCentered', 'chatColumnWidth',
     'allowAgentSessionShares', 'allowAgentArtifactShares',
     // Anonymous telemetry opt-in/out, and whether the user has seen the
     // telemetry notice (gates a one-time explainer). Shown in the General section.

@@ -65,6 +65,7 @@ import { useComposerDrop } from '../../../composables/useComposerDrop.js'
 import { SHORTCUT } from '../../../utils/shortcutRegistry'
 import { isShortcutEnabled } from '../../../utils/shortcutGate'
 import { chatRowClasses } from '../../../utils/chatRowClasses.js'
+import { chatColumnStyle } from '../../../utils/chatColumn.js'
 
 // All states should animate for the bottom process indicator
 const BOTTOM_INDICATOR_ANIMATE_STATES = ['assistant_turn', 'user_turn', 'dead']
@@ -214,6 +215,10 @@ const project = computed(() => store.getProject(props.projectId))
 const isProjectlessRootProject = computed(() => project.value?.projectless_root === true)
 const providerLabel = computed(() => getProviderLabel(session.value?.provider))
 const settingsStore = useSettingsStore()
+
+// Centered chat column (Settings › Display): one custom property on the root, read by
+// the CSS below; null when off, so the list keeps the upstream full-width layout.
+const chatColumnRootStyle = computed(() => chatColumnStyle(settingsStore.isChatColumnCentered, settingsStore.getChatColumnWidth))
 
 // Main chats anchor sends. Only subagents follow the bottom.
 const isMainChat = computed(() => !props.parentSessionId)
@@ -2420,7 +2425,8 @@ defineExpose({
         ref="rootRef"
         class="session-items-list"
         :data-session-link-drop="parentSessionId ? null : sessionId"
-        :class="{ 'drag-over': dragOverType || sessionLinkOver }"
+        :class="{ 'drag-over': dragOverType || sessionLinkOver, 'chat-column-centered': !!chatColumnRootStyle }"
+        :style="chatColumnRootStyle"
         @dragenter="onDragEnter"
         @dragleave="onDragLeave"
         @dragover="onDragOver"
@@ -2835,6 +2841,17 @@ defineExpose({
     </div>
 </template>
 
+<style>
+/* Registered so that a `ch` value computes to one length on the chat list's root (in
+   its font) and is inherited as such: a descendant with another font size still gets
+   the same column width. */
+@property --chat-column-max-width {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+</style>
+
 <style scoped>
 .session-event-history-status {
     padding: var(--wa-space-xs) var(--wa-space-m);
@@ -2853,6 +2870,36 @@ defineExpose({
     /* The maximized pending request card's corners follow the host card's clip: in a
        panel card, under a tab bar or a header, the list reaches its bottom corners only. */
     --pending-maximized-radius: 0 0 var(--panel-inner-radius) var(--panel-inner-radius);
+}
+
+/* Centered chat column (Settings › Display, utils/chatColumn.js). The root carries
+   --chat-column-max-width (in `ch`, registered as a length below so it resolves once, in
+   the chat's font, and every part of the column gets the same width). The containers
+   stay full width — the scroller's scrollbar remains at the panel's edge — and only
+   their content is capped and centered. A panel narrower than the column is filled, as
+   without the setting. The header, the tabs and the search bar stay full width. */
+/* The conversation rows (messages, tool cards, separators, notices), the docked activity
+   line ("… is working") and the loading skeleton. The scroller is a flex column: an
+   explicit width keeps the rows from shrinking to their content. */
+.chat-column-centered .session-items :deep(.virtual-scroller-item),
+.chat-column-centered .chat-activity,
+.chat-column-centered .chat-skeleton-overlay {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--chat-column-max-width);
+    margin-inline: auto;
+}
+
+/* The footer stack: goal, pending request (also when maximized: it then spans the
+   column, centered), message box and read-only banners. */
+.chat-column-centered .session-footer > :deep(*) {
+    max-width: var(--chat-column-max-width);
+    margin-inline: auto;
+}
+
+/* The jump buttons follow the column's right edge instead of the panel's. */
+.chat-column-centered :deep(.chat-nav-toolbar) {
+    right: max(0px, calc((100% - var(--chat-column-max-width)) / 2));
 }
 
 /* Drop zone visual feedback */
