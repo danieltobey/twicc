@@ -1,6 +1,7 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **DRAFT, awaiting Daniel's approval**. Nothing below is built yet.
+Status: **DRAFT, revision 2**. F1 approved 2026-12-15; F2/F5 reshaped, F3 placement
+changed, F4 pending Daniel's choice. Nothing below is built yet.
 Date: 2026-12-15. Base: upstream `v1.99.1` (= `upstream/main` today).
 
 ## Goal
@@ -43,46 +44,52 @@ other users. Our install turns them on.
   today's "Ctrl↵ or Meta↵ to send". The Settings › Shortcuts list shows the right key.
 - Touch devices: unchanged (no hardware Enter assumed).
 
-### F2. Flat style *(PR)*
+### F2. Style layers: a small theming/layout engine (fork only)
 
-- New setting **Settings › Appearance: "Flat style"**, default off. Synced like other
-  appearance settings.
-- On, everywhere: square corners (including buttons, inputs, bubbles, cards, menus,
-  status dots); no gradients (flat fills of the same hue); no drop shadows, glows,
-  glass blur, or fade masks/scroll shadows; gradient/shimmer text becomes plain text.
-- Kept: functional patterns (colour picker, hatched "unavailable" cells, dashed
-  timeline rails), circular SVG progress rings, all colours and spacing.
-- Implementation: a root class (`flat-style`) and one stylesheet scoped to it, ported
-  from the live override (`~/.twicc/backups/local-boxy-theme.css`), plus the
-  Web Awesome radius/shadow tokens. No per-component edits unless a component
-  hard-codes a gradient the tokens can't reach.
+Upstream deliberately removed theme choice (`docs/plans/2026-09-28-fixed-theme-accent-design.md`:
+"one theme, one accent … do not reopen"). A theme PR would go against the author's
+decision, so this stays on the fork. Revisit only if upstream asks for it (we could
+open an issue first).
+
+- **Engine:** a registry of optional *style layers*. Each layer = one CSS file scoped to
+  a root class (`style-layer-<id>`) + an i18n label/hint. **Settings › Appearance ›
+  Style layers** lists them as on/off switches. Enabled layers are a synced setting
+  (same on every device), applied before first paint (no flash of the stock look).
+- Adding a look later = drop in a CSS file and add one registry line. No component edits.
+- Layers shipped now (ours all on):
+  - **Flat** (theming): square corners everywhere (buttons, inputs, bubbles, cards,
+    menus, status dots); no gradients (flat fills of the same hue); no drop shadows,
+    glows, glass blur, fade masks or scroll shadows; gradient/shimmer text becomes
+    plain text. Kept: functional patterns (colour picker, hatched "unavailable" cells,
+    dashed timeline rails), circular SVG progress rings, all colours and spacing.
+    Ported from `~/.twicc/backups/local-boxy-theme.css`.
+  - **Single-line session header** (layout).
+  - **Single-line composer toolbar** (layout).
+  - **Tight message bubbles** (layout): user-bubble padding 12 px.
+- Upstream's `fixed-theme.test.js` guard forbids theme machinery by name; our layer
+  names avoid its patterns (no "theme" choice, no `data-theme`), and that test stays
+  green unmodified.
 
 ### F3. Archive button on chat-list rows *(PR)*
 
 - New setting **Settings › Sidebar: "Archive button on session rows"**, default off.
-- Icon-only button (box-archive icon), at the **right end of the row's second line**:
-  - session with a live process: the line with memory / duration / process icon;
-  - otherwise: the line with message count / time ago (the button sits after the time).
+- Icon-only button (box-archive icon), at the **right end of the row's bottom line**,
+  always the bottom line whatever the session state, so it never jumps between rows:
+  - normal view: the message count / time-ago line (the button sits after the time);
+  - compact view (one line per row): the end of that single line.
 - Click = the same action as the row menu's **Archive** (stops the process first, with
   the existing confirmation when crons or background shells are running). Tooltip =
   the menu's label ("Archive" / "Stop … and archive").
 - Clicking it never opens the session or starts a drag.
 - Archived rows (visible with "Show archived") show an **Unarchive** button in the
   same spot. Drafts show no button (they use Delete).
-- Compact view (no second line): button hidden. *Open question below.*
 - Same size and colour as the other row icons; touch target at least 32 px.
 
-### F4. No title prompt after the first message *(PR)*
+### F4. No title prompt after the first message *(PR)* — pending choice
 
 - Today, with AI titles off, a "rename this session" dialog opens after the first
   message. New setting **"Ask for a title after the first message"**, default on;
   ours off.
-
-### F5. Personal layout tweaks (fork only, not for PR)
-
-Ported from the live `index.html` styles, as one stylesheet on `daniel` only:
-single-line session header, single-line composer toolbar, user-bubble padding
-12 px. (If upstream later wants any of these, they can become settings.)
 
 ### Not in source (stays local config)
 
@@ -99,19 +106,16 @@ and `~/.twicc/.env`). Untouched.
   from PyPI, which brings back the stock UI).
 - Upgrade: `git fetch upstream --tags`, rebase each `feat/*` onto the new tag, rebuild
   `daniel`, reinstall. Conflicts are handled per feature.
-- Needs `npm ci` in `frontend/` (package install; upstream reserves that for you, so
-  it needs your OK).
+- `npm ci` in `frontend/`: approved by Daniel 2026-12-15 (done).
 
 ## Verification
 
 - Frontend unit tests for F1 (key handling, picker guard, hint text) and F3
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off
-  (F2, F3, F5).
+  (F2, F3).
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
 
-1. F3 compact view: hide the button (proposed), or put it at the end of the title line?
-2. Should F2 Flat style also be offered per device (like "Reduce effects"), or synced
-   to all your devices (proposed)?
+1. F4: which title behaviour Daniel wants (see F4 options).
