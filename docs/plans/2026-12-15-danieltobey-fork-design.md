@@ -213,7 +213,7 @@ shown above the message box.
 - Every icon that means "switch to the other one" changes from the reload-like circular
   arrows (`repeat`) to **two opposing arrows** (`arrow-right-arrow-left`, already
   available in TwiCC's icon set). Places: the quota popover's provider switch and its
-  period switch, the quota card's provider switch, and the provider-status switch in the
+  period switch, the quota card's provider switch (removed by F14), and the provider-status switch in the
   Settings footer.
 - Real reload / refresh / undo icons are unchanged.
 
@@ -246,7 +246,8 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
 - **Pace:** three boxes, "Quota Window", then the two recent windows ("Last 1 h" and
   "Last 30 min" for 5 hours; "Last 24 h" and "Last 12 h" for 7 days), each a multiplier like "1.1×" in its
   severity colour. 1× = using quota exactly as fast as time passes. A recent window with
-  no data is left out, as today. No explanatory text.
+  no data is left out, as today; the label gives the span really measured ("Last 1 h
+  10 min" is possible). No explanatory text.
 - Text meets 4.5:1 contrast in light and dark (3:1 for the large pace figures).
 
 ### F14. Sidebar usage panel: both providers, with time left *(fork)* — approved 2026-12-15
@@ -268,8 +269,11 @@ Replaces the one-provider card at the bottom left of the sidebar.
   switches change only the popover.
 - Extra usage, when TwiCC shows it today, is a third row in that provider's block on the
   same grid. "Hide the 5-hour quota" still applies.
-- Narrow sidebar: "time left" goes first, then the other text (at 150 px, as today).
-- The home page's quota cards keep their current layout (F12's icon aside).
+- Narrow sidebar: "time left" goes first (below 13.5rem), then the other text; at 150 px
+  the provider's icon replaces its name.
+- The home page's quota cards keep their current layout. Their provider switch, which only
+  the sidebar used, is gone.
+- Codex extra usage is only a credit balance: the credits text takes the bar's place.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -286,6 +290,8 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
 - **The handles stay reachable at full width:** when the column fills the panel they sit
   just inside its edges (today they disappear, so the column can't be dragged back).
   Dragging starts from the width shown, so the edge follows the mouse at once.
+- A drag or key press that changes nothing on screen (already full width) keeps the set
+  width. No handles when the panel is narrower than 40 characters.
 - Settings slider: 40–600 characters, steps of 5 (600 is about 5,400 px at the default
   font size). The stored setting accepts the same range.
 - Unchanged: symmetric dragging, one save on release, Esc, double-click = 80, arrow
@@ -296,7 +302,7 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
 - Under each model name in the selector: its **age** ("12 weeks old") and, below it, its
   **release date** ("Sep 22, 2026"). Mockup: session artifact `model-picker`.
   Narrow screens (phone): age and date show for the selected model only, so labels don't
-  collide.
+  collide. The same applies wherever all four don't fit (some languages).
 - Same information in the selector's other views: the "older models" list shows
   "Opus 5 · 20 weeks old · Jul 24, 2026"; the score matrix shows the age beside the
   version, and the date in the hover panel.
@@ -320,7 +326,8 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
   matrix headers, the button next to Send, the project defaults and the command palette.
 - The selector, matrix, defaults and palette already have the word next to the icon, so
   they just lose the icon. The button next to Send, which shows only the icon today,
-  shows the word instead: "Opus · Medium".
+  shows the word instead: "Opus · Medium". When space is short its arrow goes first, then
+  the model name is cut.
 - The effort slider itself is unchanged.
 
 ### F4. No title prompt after the first message *(PR)* — Daniel chose option b
