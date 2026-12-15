@@ -5,7 +5,7 @@ const { t } = useI18n()
 
 import { createRailScopeNavigation, isRailScopeRootNavigation, openSidebarCheckbox } from '../utils/railScopeNavigation.js'
 import { computed, ref, watch, onMounted, onUnmounted, onBeforeUnmount, provide, nextTick, shallowRef } from 'vue'
-import { useElementHover, useMediaQuery } from '@vueuse/core'
+import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useDataStore, ALL_PROJECTS_ID } from '../stores/data'
 import { useSettingsStore } from '../stores/settings'
@@ -23,7 +23,7 @@ import { useNewSessionCreation } from '../composables/useNewSessionCreation'
 import { useDeferredBody } from '../composables/useDeferredBody'
 import { useTerminalCommandStore } from '../stores/terminalCommand'
 import { useSessionSelectionStore } from '../stores/sessionSelection'
-import { getRegisteredProviders, getProviderHelpers, getProviderStore, getProviderLabel } from '../providers'
+import { getRegisteredProviders, getProviderHelpers, getProviderLabel } from '../providers'
 import { toWorkspaceProjectId } from '../utils/workspaceIds'
 import SessionList from '../components/session/list/SessionList.vue'
 import SessionLinkDragGhost from '../components/session/list/SessionLinkDragGhost.vue'
@@ -56,8 +56,8 @@ import { useHomeDirectory } from '../composables/useHomeDirectory'
 import { sessionRouteLocation } from '../utils/sessionRoute'
 import { artifactBookmarkRouteLocation } from '../utils/artifactBookmark'
 import AppTooltip, { hideAllTooltips } from '../components/ui/AppTooltip.vue'
-import UsageQuotaCard from '../components/usage/UsageQuotaCard.vue'
-import { useUsageProviders } from '../composables/useProviderQuota'
+import SidebarUsagePanel from '../components/usage/SidebarUsagePanel.vue'
+import { providerHasUsage, useUsageProviders } from '../composables/useProviderQuota'
 import UsageGraphDialog from '../components/app/UsageGraphDialog.vue'
 import AggregatedProcessIndicator from '../components/ui/AggregatedProcessIndicator.vue'
 import CodeCommentsIndicator from '../components/ui/CodeCommentsIndicator.vue'
@@ -171,71 +171,22 @@ function copyLoginCommand(loginCommand) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Usage quotas — rotation across providers that expose a quota
+// Usage quotas
 // ═══════════════════════════════════════════════════════════════════════════
-//
-// Providers opt in via ``helpers.tracksUsage()``. The sidebar slot rotates
-// among them every ``USAGE_ROTATION_INTERVAL_MS``; the rotation is paused
-// while the user hovers the block (which is also when wa-tooltip's hover
-// trigger keeps a tooltip open) so the readings don't shift under the
-// user's eyes mid-inspection.
 
-const USAGE_ROTATION_INTERVAL_MS = 15000
+// The enabled providers that have usage data: the source can be OAuth credentials
+// or a local JSON file; either way the backend signals availability by sending
+// usage data (raw=null when no source).
+const trackedUsageProviders = useUsageProviders()
+const usageProviders = computed(() => trackedUsageProviders.value.filter(providerHasUsage))
 
-const usageProviders = useUsageProviders()
-
-const currentUsageProviderIndex = ref(0)
-
-const currentUsageProvider = computed(() => {
-    const list = usageProviders.value
-    if (list.length === 0) return null
-    return list[currentUsageProviderIndex.value % list.length]
-})
-
-const hasMultipleUsageProviders = computed(() => usageProviders.value.length > 1)
-
-const usageBlockRef = ref(null)
-const isUsageBlockHovered = useElementHover(usageBlockRef)
-
-let _usageRotationTimer = null
-function _scheduleUsageRotation() {
-    if (_usageRotationTimer) clearInterval(_usageRotationTimer)
-    _usageRotationTimer = setInterval(() => {
-        if (isUsageBlockHovered.value) return
-        const total = usageProviders.value.length
-        if (total <= 1) return
-        currentUsageProviderIndex.value = (currentUsageProviderIndex.value + 1) % total
-    }, USAGE_ROTATION_INTERVAL_MS)
-}
-function cycleUsageProvider() {
-    const total = usageProviders.value.length
-    if (total <= 1) return
-    currentUsageProviderIndex.value = (currentUsageProviderIndex.value + 1) % total
-    // Restart the timer so the freshly selected provider gets the full
-    // rotation interval rather than whatever remained on the previous tick.
-    _scheduleUsageRotation()
-}
-onMounted(() => {
-    _scheduleUsageRotation()
-})
-onBeforeUnmount(() => {
-    if (_usageRotationTimer) clearInterval(_usageRotationTimer)
-})
-
-const quotaData = computed(() => currentUsageProvider.value ? getProviderStore(currentUsageProvider.value)?.usage ?? null : null)
-const quotaComputed = computed(() => quotaData.value?.computed ?? null)
-// Show the usage block whenever usage data is available — the source can be
-// OAuth credentials or a local JSON file; either way the backend signals
-// availability by sending usage data (raw=null when no source).
-const quotaHasUsage = computed(() => !!quotaData.value?.raw)
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Usage Graph Dialog
-// ════════════════════════════════════���══════════════════════════════════════
-
+// The graph dialog mounts on first use, for the provider whose graph is asked.
+const usageGraphProvider = ref(null)
 const usageGraphDialogRef = ref(null)
 
-function openUsageGraph(period) {
+async function openUsageGraph(provider, period) {
+    usageGraphProvider.value = provider
+    await nextTick()
     usageGraphDialogRef.value?.open(period)
 }
 
@@ -1019,7 +970,7 @@ const checked = ref(initialSidebarChecked.value)
 const sidebarOpen = computed(() => isNarrowViewport.value ? checked.value : !checked.value)
 const railCollapsed = computed(() => !sidebarOpen.value && !settingsStore.isSidebarRailVisibleWhenClosed)
 const floatingToggleEl = shallowRef(null)
-const hasSidebarFooter = computed(() => !!((quotaHasUsage.value && quotaComputed.value) || unauthenticatedProviders.value.length))
+const hasSidebarFooter = computed(() => !!(usageProviders.value.length || unauthenticatedProviders.value.length))
 
 // Open the sidebar on entry only when an unselected Artifacts route has bookmarks.
 // Cold entry waits for the first snapshot. User actions cancel that pending decision.
@@ -1955,17 +1906,14 @@ function openPeerInbox() {
                 <AppTooltip v-if="!isCurrentProjectSessionTarget" for="new-session-all-projects-button">{{ $t('project.sessions.create') }}</AppTooltip>
             </div>
 
-            <wa-divider v-if="hasSidebarFooter" :class="{ 'sidebar-footer-divider--usage': quotaHasUsage && quotaComputed }"></wa-divider>
+            <wa-divider v-if="hasSidebarFooter" :class="{ 'sidebar-footer-divider--usage': usageProviders.length }"></wa-divider>
 
             <div v-if="hasSidebarFooter" v-show="sidebarOpen" class="sidebar-footer">
-                <UsageQuotaCard
-                    v-if="quotaHasUsage && quotaComputed"
-                    ref="usageBlockRef"
+                <SidebarUsagePanel
+                    v-if="usageProviders.length"
                     class="sidebar-footer-usage panel-card"
-                    :provider="currentUsageProvider"
-                    :can-cycle-provider="hasMultipleUsageProviders"
+                    :providers="usageProviders"
                     :tooltip-placement="usageTooltipPlacement"
-                    @cycle-provider="cycleUsageProvider()"
                     @open-graph="openUsageGraph"
                 />
 
@@ -2068,7 +2016,7 @@ function openPeerInbox() {
     <ProjectMissingDirectoryDialog ref="missingDirectoryDialogRef" :project-id="missingDirectoryProjectId" />
 
     <!-- Usage graph dialog -->
-    <UsageGraphDialog ref="usageGraphDialogRef" :provider="currentUsageProvider" />
+    <UsageGraphDialog v-if="usageGraphProvider" ref="usageGraphDialogRef" :provider="usageGraphProvider" />
 
     <!-- Workspace management dialog -->
     <WorkspaceManageDialog ref="manageWorkspacesDialogRef" />
@@ -2635,8 +2583,6 @@ div.sidebar-header.sidebar-header--list-has-items.sidebar-header--list-has-items
 }
 
 .sidebar-footer-usage {
-    display: flex;
-    flex-direction: column;
     /* A floating panel card (styles/surfaces.css, same as the rail), inset from the sidebar edges like the panels. */
     margin: var(--sidebar-gutter);
     margin-block-start: 0; /* the list's content runs right up to the card's border */
@@ -2869,7 +2815,7 @@ div.sidebar-header.sidebar-header--list-has-items.sidebar-header--list-has-items
     /* Dark: the drawer repaints the canvas from its own box, so the end aura lands behind the
        footer and the page-fixed grey of the empty bar rails reads as a dark band on it. A
        translucent light lets the drawer show through instead of inventing another grey. */
-    .wa-dark .sidebar-footer-usage :deep(.usage-lane) {
+    .wa-dark .sidebar-footer-usage :deep(.usage-track) {
         background: color-mix(in oklab, white 14%, transparent);
     }
 

@@ -4097,7 +4097,6 @@
     "usage.period.sevenDays": "7일",
     "usage.period.sevenDaysShort": "7일",
     "usage.provider.label": "{provider} 사용량",
-    "usage.provider.next": "클릭하여 다음 공급자로 전환",
     "usage.quota.capped": "상한 적용: 소모 속도가 100%를 넘습니다. 30일 예상치는 상한값을 사용합니다.",
     "usage.quota.duration.days": "{days}일",
     "usage.quota.duration.daysHours": "{days}일 {hours}시간",

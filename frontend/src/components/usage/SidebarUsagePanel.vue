@@ -1,0 +1,53 @@
+<script setup>
+// SidebarUsagePanel.vue - The usage quotas at the bottom of the sidebar: one
+// block per provider, all on one grid, so every element lines up in columns
+// across all the rows: provider | bar | period | % used | time left.
+import SidebarUsageProvider from './SidebarUsageProvider.vue'
+
+defineProps({
+    /** The providers to show, each with usage data. */
+    providers: { type: Array, required: true },
+    /** Placement of the row popovers. */
+    tooltipPlacement: { type: String, default: 'right' },
+})
+
+// `open-graph` (provider, period)
+const emit = defineEmits(['open-graph'])
+</script>
+
+<template>
+    <div class="usage-panel">
+        <SidebarUsageProvider
+            v-for="provider in providers"
+            :key="provider"
+            :provider="provider"
+            :providers="providers"
+            :tooltip-placement="tooltipPlacement"
+            @open-graph="(shownProvider, period) => emit('open-graph', shownProvider, period)"
+        />
+    </div>
+</template>
+
+<style scoped>
+.usage-panel {
+    display: grid;
+    /* The names give way (ellipsis) before the figures leave the panel. */
+    grid-template-columns: minmax(0, auto) minmax(1rem, 1fr) auto auto auto;
+    column-gap: var(--wa-space-xs);
+    font-size: var(--wa-font-size-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--wa-color-text-normal);
+}
+/* The cells of the dropped columns are hidden at the same widths (SidebarUsageProvider). */
+@container sidebar (width <= 13.5rem) {
+    .usage-panel {
+        grid-template-columns: minmax(0, auto) minmax(1rem, 1fr) auto auto;
+    }
+}
+@container sidebar (width <= 150px) {
+    .usage-panel {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+}
+</style>

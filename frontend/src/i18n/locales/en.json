@@ -4097,7 +4097,6 @@
     "usage.period.sevenDays": "7 days",
     "usage.period.sevenDaysShort": "7d",
     "usage.provider.label": "{provider} usage",
-    "usage.provider.next": "Click to switch to the next provider",
     "usage.quota.capped": "Capped: burn rate is above 100%. The 30-day estimate uses the capped value.",
     "usage.quota.duration.days": "{days}d",
     "usage.quota.duration.daysHours": "{days}d {hours}h",

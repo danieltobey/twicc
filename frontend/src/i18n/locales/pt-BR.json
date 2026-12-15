@@ -4097,7 +4097,6 @@
     "usage.period.sevenDays": "7 dias",
     "usage.period.sevenDaysShort": "7d",
     "usage.provider.label": "Uso de {provider}",
-    "usage.provider.next": "Clique para mudar para o próximo provedor",
     "usage.quota.capped": "Limitado: a taxa de consumo está acima de 100%. A estimativa de 30 dias usa o valor limitado.",
     "usage.quota.duration.days": "{days} d",
     "usage.quota.duration.daysHours": "{days} d {hours} h",

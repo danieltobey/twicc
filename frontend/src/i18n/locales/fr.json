@@ -4097,7 +4097,6 @@
     "usage.period.sevenDays": "7 jours",
     "usage.period.sevenDaysShort": "7 j",
     "usage.provider.label": "Utilisation de {provider}",
-    "usage.provider.next": "Cliquez pour basculer vers le fournisseur suivant",
     "usage.quota.capped": "Plafonné : le rythme de consommation dépasse 100%. L'estimation sur 30 jours utilise la valeur plafonnée.",
     "usage.quota.duration.days": "{days} j",
     "usage.quota.duration.daysHours": "{days} j {hours} h",

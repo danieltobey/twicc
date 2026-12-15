@@ -4097,7 +4097,6 @@
     "usage.period.sevenDays": "7 Tage",
     "usage.period.sevenDaysShort": "7 d",
     "usage.provider.label": "Nutzung {provider}",
-    "usage.provider.next": "Klicken, um zum nächsten Anbieter zu wechseln",
     "usage.quota.capped": "Begrenzt: Die Verbrauchsrate liegt über 100 %. Die 30-Tage-Schätzung verwendet den begrenzten Wert.",
     "usage.quota.duration.days": "{days} d",
     "usage.quota.duration.daysHours": "{days} d {hours} h",
