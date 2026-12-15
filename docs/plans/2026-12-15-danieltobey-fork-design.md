@@ -232,7 +232,7 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
   | State | Text | Fill |
   |---|---|---|
   | Will run out before the reset | "⚠ Empty in 1h 25m · 18m without quota" (time left until empty, counting down; was a clock time, changed 2026-12-15) | red |
-  | Lasts until the reset | "✓ On pace · ~18% to spare" | green |
+  | Lasts until the reset | "✓ Good pace · ~18% to spare" | green |
   | Used up | "⚠ Quota empty" | red |
   | Period not started | "Not started" | neutral grey |
 
@@ -409,7 +409,7 @@ Daniel, 2026-12-15: "Everywhere applicable, when pace is below 0.5, we should sa
 turn yellow. "On pace" is for 0.5 to 1.2. "High pace" is for above 1.2."
 
 - Bands of a pace (burn rate; 1× = using quota exactly as fast as time passes):
-  below 0.5 = **Low pace**, yellow; 0.5 to 1.2 (inclusive) = **On pace**, green; above 1.2 =
+  below 0.5 = **Low pace**, yellow; 0.5 to 1.2 (inclusive) = **Good pace**, green (was worded "On pace" until 2026-12-15); above 1.2 =
   **High pace**, red.
 - **Colours everywhere** follow the bands: the quota bars (mini panel, popover, home cards), the usage
   rings, the pace figures in the popover boxes, the gauge markers. This replaces the old
@@ -417,7 +417,7 @@ turn yellow. "On pace" is for 0.5 to 1.2. "High pace" is for above 1.2."
   still red whatever the pace.
 - **Status strip** (when the quota lasts until the reset): its words and fill follow the band of the
   pace the strip's gauge shows (the selected pace box, default Quota Window):
-  "Low pace · ~N% to spare" (yellow fill, dark text), "On pace · ~N% to spare" (green),
+  "Low pace · ~N% to spare" (yellow fill, dark text), "Good pace · ~N% to spare" (green),
   "High pace" (red). The "to spare" part shows only for the Quota Window pace, and never for High
   pace. "Empty in …" and "Quota empty" stay as they are (red).
 - New texts in 6 locales: low pace, low pace with spare, high pace.
