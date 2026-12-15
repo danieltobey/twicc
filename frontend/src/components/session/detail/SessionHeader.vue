@@ -268,16 +268,6 @@ const canStopProcess = computed(() => {
     return ps && !ps.synthetic && ps.state && ps.state !== PROCESS_STATE.DEAD
 })
 
-// Archive: in the overflow menu and in the compact pill (it stops the process first, then archives).
-// Main sessions only: a subagent has nothing to archive.
-const canArchive = computed(() =>
-    props.mode === 'session'
-    && !session.value?.archived
-    && !session.value?.draft
-)
-// The compact pill shows the unarchive button in place of the archive one, for an archived session.
-const canUnarchive = computed(() => props.mode === 'session' && !!session.value?.archived)
-
 // Check if this is a background agent that can be stopped
 const canStopAgent = computed(() => {
     if (props.mode !== 'subagent') return false
@@ -549,7 +539,10 @@ async function openDirectory() {
         ? `/api/projects/${session.value.project_id}/open-directory/`
         : `/api/sessions/${props.sessionId}/open-directory/`
     try {
-        const response = await apiFetch(url, { method: 'POST' })
+        const response = await apiFetch(url, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        })
         if (response.ok) return
         const payload = await response.json().catch(() => ({}))
         toast.error(remoteUiMessage(payload, localUiMessage('common.errors.unknown')))
@@ -569,7 +562,7 @@ defineExpose({
 
 <template>
     <header ref="headerRef" class="session-header" :class="{ 'compact-expanded': isCompactExpanded, 'compact-collapsed': !isCompactExpanded, 'effective-debug': isEffectiveDebug }" :data-session-type="mode" v-if="session">
-        <!-- Row 1: state markers, provider, title, context ring (compact only). A click on the row
+        <!-- Row 1: state markers, provider, title and compact status. A click on the row
              toggles the compact panel. -->
         <div v-if="mode === 'session'" class="session-title" @click="toggleCompact">
             <!-- Stale marker: the session's files are gone from disk. Same family as draft. -->
@@ -679,7 +672,7 @@ defineExpose({
             <AppTooltip v-if="session.project_id" :for="`session-header-${sessionId}-project-link`">{{ $t('session.project.openTooltip') }}</AppTooltip>
 
             <!-- Compact controls (compact height only), in one pill like the outlined buttons at the top of the
-                 sidebar: the interrupt, stop and archive/unarchive buttons (panel closed only: the panel has the same buttons) and
+                 sidebar: the interrupt and stop buttons (the expanded panel has the same buttons) and
                  the panel toggle. The tooltips share the v-if of their button, see the note in the process zone. -->
             <div class="compact-pill">
             <div class="compact-live">
@@ -712,31 +705,6 @@ defineExpose({
                 </wa-button>
                 <AppTooltip v-if="canStopProcess" :for="`session-header-${sessionId}-compact-stop-button`">{{ stoppingProcess ? $t('session.process.forceKill') : $t('session.process.stopProviderTooltip', { provider: providerLabel }) }}</AppTooltip>
 
-                <wa-button
-                    v-if="canArchive"
-                    :id="`session-header-${sessionId}-compact-archive-button`"
-                    variant="neutral"
-                    appearance="plain"
-                    size="small"
-                    class="compact-live-button reduced-height"
-                    @click.stop="handleArchive"
-                >
-                    <wa-icon name="box-archive" :label="$t('common.actions.archive')"></wa-icon>
-                </wa-button>
-                <AppTooltip v-if="canArchive" :for="`session-header-${sessionId}-compact-archive-button`">{{ canStopProcess ? archiveProcessTooltip : $t('session.actions.archiveTooltip') }}</AppTooltip>
-
-                <wa-button
-                    v-if="canUnarchive"
-                    :id="`session-header-${sessionId}-compact-unarchive-button`"
-                    variant="neutral"
-                    appearance="plain"
-                    size="small"
-                    class="compact-live-button compact-live-button--archived reduced-height"
-                    @click.stop="handleUnarchive"
-                >
-                    <wa-icon name="box-archive" :label="$t('common.actions.unarchive')"></wa-icon>
-                </wa-button>
-                <AppTooltip v-if="canUnarchive" :for="`session-header-${sessionId}-compact-unarchive-button`">{{ $t('session.actions.unarchiveTooltip') }}</AppTooltip>
             </div>
 
             <!-- Panel toggle (compact height only): the tools icon says there is more, the chevron says
@@ -810,7 +778,7 @@ defineExpose({
 
             <!-- Action buttons (main session): part of the compact panel, and
                  always visible at full height. -->
-            <div v-if="mode === 'session'" ref="actionsRef" class="session-actions">
+            <div v-if="mode === 'session'" class="session-actions">
                 <!-- In-session search trigger: clickable equivalent of Ctrl+F (not for drafts) -->
                 <wa-button
                     v-if="!session.draft"
@@ -1666,11 +1634,6 @@ wa-divider {
 .compact-live-button.forcing {
     opacity: 1;
 }
-/* Unarchive: the archive icon in yellow, like the full-size unarchive button. */
-.compact-live-button--archived wa-icon {
-    color: var(--wa-color-yellow-80);
-}
-
 /* Panel toggle: tools icon + chevron, the faint treatment of the other header buttons; active while
    the panel is open, amber while a request waits for the user. */
 .compact-tool-button {

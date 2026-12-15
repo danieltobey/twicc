@@ -17,6 +17,7 @@ from twicc.open_directory import OpenDirectoryResult, open_directory
 
 def post(view, key, method="post", **meta):
     meta.setdefault("HTTP_HOST", "localhost:3500")
+    meta.setdefault("HTTP_X_REQUESTED_WITH", "XMLHttpRequest")
     request = getattr(RequestFactory(), method)("/x/", data={"directory": "/etc"} if method == "post" else None, **meta)
     response = async_to_sync(view)(request, key)
     return response.status_code, orjson.loads(response.content)
@@ -152,6 +153,8 @@ def test_direct_loopback_requests_are_accepted(tmp_path, fake_xdg_open, host):
     [
         # tailscale serve / any reverse proxy: the peer is 127.0.0.1 but the browser is elsewhere
         {"HTTP_X_FORWARDED_FOR": "100.64.0.7"},
+        {"HTTP_X_FORWARDED_HOST": "tailnet.example"},
+        {"HTTP_X_REQUESTED_WITH": ""},
         {"HTTP_X_REAL_IP": "100.64.0.7"},
         {"HTTP_FORWARDED": "for=100.64.0.7"},
         {"HTTP_TAILSCALE_USER_LOGIN": "someone@example.com"},

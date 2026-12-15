@@ -38,7 +38,11 @@ def request_is_from_this_machine(request) -> bool:
 
     if not request_is_local(request):
         return False
-    if any(key.startswith("HTTP_TAILSCALE_") for key in request.META):
+    # An explicit browser API request. Cross-origin form submissions cannot
+    # carry this header, and the API does not allow CORS.
+    if request.META.get("HTTP_X_REQUESTED_WITH") != "XMLHttpRequest":
+        return False
+    if any(key.startswith(("HTTP_X_FORWARDED_", "HTTP_TAILSCALE_")) for key in request.META):
         return False
     hostname = _hostname_of(request.META.get("HTTP_HOST") or "")
     return hostname in _LOCAL_HOSTNAMES

@@ -1,5 +1,5 @@
 /* Style layer "single-line-header" (utils/styleLayers.js): the session header
-   (SessionHeader.vue) flows as one wrapping row: title, project, git info, stats and actions
+   (SessionHeader.vue) flows as one wrapping row: title, project, folder, branch and actions
    side by side instead of stacked lines. Not in compact height, where the header already
    has its own condensed layout. Annotations and the auto-resume banner keep a full line. */
 
@@ -8,25 +8,22 @@
     align-items: center;
     column-gap: var(--wa-space-2xs);
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-title {
-    flex: 0 1 auto;
-    max-inline-size: min(100%, 22rem);
+/* Let the three flexible items participate in the same row. The common flex basis
+   shares free space equally until an item's whole text fits. */
+:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-git-info {
+    display: contents;
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-title-text {
-    flex-basis: auto;
-    min-inline-size: 0;
+:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] :is(.session-title, .git-directory, .git-branch) {
+    flex: 1 1 0;
+    max-inline-size: max-content;
+}
+:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-title {
+    min-inline-size: min(100%, 9rem);
 }
 :root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-project-row,
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-git-info,
 :root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-actions {
+    max-inline-size: 100%;
     margin-block: 0;
-}
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-git-info {
-    max-inline-size: min(100%, 25rem);
-    flex-wrap: nowrap;
-}
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .git-directory {
-    flex: 0 1 auto;
 }
 :root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-actions {
     column-gap: var(--wa-space-2xs);
@@ -38,16 +35,8 @@
     padding-inline: var(--wa-space-s);
 }
 :root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .meta-process {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     max-inline-size: 100%;
-}
-/* Mid-width headers keep icon-only actions, so the process line fits on the same row. (The
-   hand-made original did this only while a process line shows, through :has(); the app keeps
-   :has() out of its CSS, see styles/hasGuard.test.js.) */
-@container session-header (1250px <= width < 2150px) {
-    :root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-actions .action-label {
-        display: none;
-    }
 }
 :root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-annotations,
 :root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-auto-resume,

@@ -380,7 +380,7 @@ end of the chat is visible in the chat window."
 - Built first as `feat/no-scroll-on-send` (send never scrolls); being reworked on
   `feat/scroll-only-at-end` to this rule.
 
-### F24. Session header: collapse before wrapping *(fork)* — approved 2026-12-15
+### F24. Session header: collapse before wrapping *(fork, updated by F27)* — approved 2026-12-15
 
 Daniel, 2026-12-15 (screenshot of the header on a narrow window, buttons wrapped onto new lines):
 "Instead of spilling over into new lines, elements should try to collapse when the window
@@ -461,8 +461,8 @@ box. The entire claude state window can be removed. Remove the redundant Archive
   as today; Pin/Mute show their current state in the menu.
 - **Removed:** the message count, the last-activity time and the model name chips; the process
   "state" chip (turn duration and memory); the second **Archive** button on the right of the process row
-  (Archive is in the overflow menu).
-- **Kept:** the **Interrupt** and **Stop** buttons while a process runs (open question 1).
+  (Archive is in the overflow menu, including at compact height).
+- **Kept:** the **Interrupt** and **Stop** buttons while a process runs (Q8).
 - **Context window ring:** moves to the composer, to the right of / beside the model-settings chip below
   the message box, same information and tooltip as today. It must not disturb that chip's own collapsing
   (F-composer chip) nor the F19 gaps.
@@ -470,7 +470,7 @@ box. The entire claude state window can be removed. Remove the redundant Archive
   it that no longer have anything to collapse (stats chips, process stats) are removed with them.
 - Project header: unchanged.
 
-*Built (WIP) on `feat/header-cleanup-impl`: see commit; shared-width applies to path + branch on the identity row (title keeps its own row); same-machine-only enforced server-side (403) and in the icon; real-browser checks partly done.*
+*Built on `feat/header-cleanup-impl`. All three labels share the single-line header; in the stacked header, the title fills its row and the folder and branch share theirs.*
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -566,6 +566,9 @@ and `~/.twicc/.env`). Untouched.
   regrow the window, drag back.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
+- F27: checked equal label growth, the narrow composer, compact header, Share dialog, filtered
+  Timeline, and the localhost folder action with an explorer stub. Backend tests cover the stored
+  directory choice and requests that must never launch the explorer.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
