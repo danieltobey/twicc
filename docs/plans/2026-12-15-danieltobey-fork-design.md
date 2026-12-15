@@ -266,8 +266,9 @@ their bars for consistency."
 - **Pace boxes select the pace shown:** the three boxes ("Quota Window", "Last 1 h", "Last
   30 min", or the 7-day ones) are buttons. The selected box has a heavier border and its
   rate drives the strip's gauge. Default "Quota Window". The choice is shared by every
-  popover and kept while the page is open (not saved across reloads). It changes the popover only,
-  not the mini panel's gauges (open question 1).
+  popover and kept while the page is open (not saved across reloads). **It also drives the
+  mini panel's gauges** (F18), row by row: "Last 1 h" / "Last 30 min" show each row's own recent
+  rate; a row without a real recent measure falls back to its whole-window pace (Daniel, 2026-12-15).
 - **Bars:** the labels move inside the bars, which are taller (1.5 rem), with the same
   wording ("Quota 97% used" / "3% left", "Time 4h 33m gone" / "27m left"). The text is ink
   white over the fill and normal text colour over the empty part (the fill's edge cuts
@@ -490,11 +491,4 @@ and `~/.twicc/.env`). Untouched.
 
 ## Open questions
 
-Each has my suggestion, which is what I built with; say if you want it otherwise.
-
-1. **Pace selection and the mini panel:** should choosing a pace box in the popover also change the gauges in the mini panel? Suggestion: no, popover only.
-2. **End key (F22):** should the key press be consumed only when it jumps (default), or always? And should Shift+End (select to end) stay untouched? Suggestion: yes, untouched.
-3. **Scroll on send (F23):** with the setting off, should a view at the very bottom keep following the new answer as it streams? Suggestion: yes (only the jump on send is removed).
-4. **Pegged marker in the strip:** the strip's own colour is the status colour, so "whole bar changes colour when pegged" is shown as a wide marker block, not a recolour. OK?
-5. **Browser tab title:** the "TwiCC" fix is a pushed branch `fix/page-title-casing`; open the upstream PR?
-6. **Header collapse order (F24):** is "action text first, then path/title ellipsis, then secondary stats, then wrap" the order you want? Suggestion: yes.
+None. (Answered 2026-12-15: pace selection drives the mini panel too; End key only on a bare End with nothing after the caret, normal editing otherwise; scroll-on-send off keeps following the bottom; pegged strip as a marker block; title PR to be opened; header collapse order as proposed.)
