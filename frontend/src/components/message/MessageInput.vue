@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { getComposerPlaceholder } from '../../i18n/composerPlaceholder.js'
 import { composerEnterKeyHint, isComposerSendKey } from '../../utils/sendWithEnter.js'
+import { isEndKeyJump } from '../../utils/endKeyJump.js'
 // MessageInput.vue - Text input + send/apply controls for a session.
 // Per-session agent settings (model, effort, …) live in the
 // ``useSessionAgentSettings`` composable; the trigger summary and the
@@ -60,6 +61,12 @@ import { isShortcutEnabled } from '../../utils/shortcutGate.js'
 const { t, locale } = useI18n()
 
 const props = defineProps({
+    // Scrolls the chat to the agent's latest message; returns false when there is none.
+    // Only the chat view provides it (setting "End key jumps to the agent's latest message").
+    jumpToLatestReply: {
+        type: Function,
+        default: null
+    },
     sessionId: {
         type: String,
         required: true
@@ -443,6 +450,7 @@ const placeholderText = computed(() => {
         isTouchDevice: settingsStore.isTouchDevice,
         isMac: settingsStore.isMac,
         sendWithEnter: settingsStore.isSendWithEnterActive,
+        endKeyJump: settingsStore.isEndKeyJumpsToLatestReply && !!props.jumpToLatestReply,
     })
 })
 
@@ -1257,6 +1265,22 @@ function onKeydown(event) {
         event.preventDefault()
         handleSend()
         return
+    }
+
+    // End in an empty box or at the very end of the text → jump to the agent's latest message.
+    // The key is consumed only when the jump happens (a chat without agent text keeps End).
+    if (event.key === 'End' && props.jumpToLatestReply) {
+        const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+        if (isEndKeyJump(event, {
+            enabled: settingsStore.isEndKeyJumpsToLatestReply,
+            pickerOpen: isAnyPickerOpen(),
+            value: inner?.value ?? messageText.value,
+            selectionStart: inner?.selectionStart ?? messageText.value.length,
+            selectionEnd: inner?.selectionEnd ?? messageText.value.length,
+        }) && props.jumpToLatestReply()) {
+            event.preventDefault()
+            return
+        }
     }
 
     // PageUp on first line, or ArrowUp at position 0 → open message history picker

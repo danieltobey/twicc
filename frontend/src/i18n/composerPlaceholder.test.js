@@ -132,3 +132,19 @@ test('send with Enter leaves touch hints and a disabled send shortcut unchanged'
         placeholder('en', { sendEnabled: false }),
     )
 })
+
+test('the End key hint is appended in every locale, only when on and not on touch devices', () => {
+    for (const locale of ['en', 'fr', 'de', 'es', 'pt-BR', 'ko']) {
+        const plain = placeholder(locale)
+        const hinted = placeholder(locale, { endKeyJump: true })
+        assert.notEqual(hinted, plain)
+        assert.ok(hinted.includes(plain.slice(0, 12)))
+        assert.equal(placeholder(locale, { endKeyJump: false }), plain)
+        assert.equal(placeholder(locale, { endKeyJump: true, isTouchDevice: true }), placeholder(locale, { isTouchDevice: true }))
+    }
+    assert.equal(
+        placeholder('en', { endKeyJump: true, isDraft: true, commandChars: [], atEnabled: false, sendEnabled: false }),
+        'Shortcuts: End = latest reply',
+    )
+    assert.match(placeholder('en', { endKeyJump: true }), /to send; End = latest reply$/)
+})

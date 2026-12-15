@@ -62,7 +62,7 @@ export function isTextNavigationToolRow(item) {
     return Array.isArray(content) && content.some(block => /(?:^|_)tool_(?:use|result)$/.test(block?.type))
 }
 
-function isAssistantTextRow(item, kind = item.kind) {
+export function isAssistantTextRow(item, kind = item.kind) {
     if (kind !== 'assistant_message') return false
     const synthetic = item.syntheticKind
     if (!synthetic) return true
@@ -70,7 +70,7 @@ function isAssistantTextRow(item, kind = item.kind) {
         && (item.streamBlockType ?? getParsedContent(item)?.message?.content?.[0]?.type) === 'text'
 }
 
-function endsAssistantTextBlock(item) {
+export function endsAssistantTextBlock(item) {
     return item.hasToolSuffix || item.hasToolGroup || isTextNavigationToolRow(item)
 }
 
