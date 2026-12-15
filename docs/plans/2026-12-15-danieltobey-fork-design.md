@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **DRAFT, revision 5** (F1 split keyboard/touch); (F6, F7 added; F4 = option b: add the switch, AI titles stay off). F1 approved 2026-12-15; F2/F5 reshaped, F3 placement
+Status: **DRAFT, revision 6** (F7 dropped: the existing "Keep the icon bar visible when the sidebar is closed" setting covers it; F1 split keyboard/touch); (F6, F7 added; F4 = option b: add the switch, AI titles stay off). F1 approved 2026-12-15; F2/F5 reshaped, F3 placement
 changed, F4 pending Daniel's choice. Nothing below is built yet.
 Date: 2026-12-15. Base: upstream `v1.99.1` (= `upstream/main` today).
 
@@ -121,28 +121,6 @@ open an issue first).
 - Other tabs (Files, Terminal, Artifacts, Browser) are unaffected.
 - Ours: on, width 80 (adjust after trying it).
 
-### F7. Hide the icon bar on phones *(PR)*
-
-Phone layout only (window narrower than 640 px, where the session list is a
-pull-out drawer and the left icon bar ("rail") is always on screen).
-
-- Today: Settings › "Keep the icon bar visible when the sidebar is closed" (synced, also
-  affects desktop) can hide the bar; a floating `>>` button then sits at the bottom-left
-  over the content. No one-tap way to hide/restore it.
-- New **hide button** at the bottom of the icon bar, just above the `>>` (open session
-  list) button. Icon: `angles-left`-style "collapse" glyph distinct from `>>`; tooltip
-  "Hide icon bar". Tapping it hides the icon bar; the chat gets the full width.
-- New **restore button** in the chat window header, **left of the chat title**, only
-  while the bar is hidden. Icon: "bars"; tooltip "Show icon bar". Tapping it brings
-  the bar back. From the bar, `>>` opens the session list as today.
-- While hidden, the floating bottom-left `>>` button is **not** shown (the header
-  button replaces it), so nothing covers the message box.
-- The hidden/shown state is **per device** (stored on the phone, like "Reduce effects")
-  and survives reloads. Desktop is never affected, and the existing synced setting
-  keeps its current meaning.
-- Also applies on the Home page header if it has the same bar (same rule: restore
-  button left of the page title).
-
 ### F4. No title prompt after the first message *(PR)* — Daniel chose option b
 
 - Today, with AI titles off, a "rename this session" dialog opens after the first
@@ -173,7 +151,7 @@ and `~/.twicc/.env`). Untouched.
 - Frontend unit tests for F1 (key handling, picker guard, hint text) and F3
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off
-  (F2, F3, F6, F7 at phone width).
+  (F2, F3, F6).
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
