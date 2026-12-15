@@ -7,6 +7,7 @@ import SidebarUsageProvider from './SidebarUsageProvider.vue'
 defineProps({
     /** The providers to show, each with usage data. */
     providers: { type: Array, required: true },
+    activeProvider: { type: String, default: null },
     /** Placement of the row popovers. */
     tooltipPlacement: { type: String, default: 'right' },
 })
@@ -22,6 +23,7 @@ const emit = defineEmits(['open-graph'])
             :key="provider"
             :provider="provider"
             :providers="providers"
+            :active="provider === activeProvider"
             :tooltip-placement="tooltipPlacement"
             @open-graph="(shownProvider, period) => emit('open-graph', shownProvider, period)"
         />

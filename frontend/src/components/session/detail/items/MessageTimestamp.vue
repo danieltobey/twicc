@@ -26,6 +26,7 @@ const props = defineProps({
         type: String,
         default: null,
     },
+    inline: { type: Boolean, default: false },
 })
 
 // Epoch ms parsed from the ISO string (NaN when invalid/absent).
@@ -42,14 +43,32 @@ const tooltipTrigger = computed(() => (settingsStore.isTouchDevice ? 'click' : '
 </script>
 
 <template>
+    <template v-if="inline && hasTimestamp">
+        <button :id="timestampId" type="button" class="message-hover-time" :aria-label="fullLabel">
+            <time :datetime="timestamp">{{ clockLabel }}</time>
+        </button>
+        <AppTooltip :for="timestampId" :trigger="tooltipTrigger" :deferred="!settingsStore.isTouchDevice" force>
+            {{ fullLabel }}
+        </AppTooltip>
+    </template>
     <!-- The tooltip lives inside the div: SessionItem's CSS relies on .message-timestamp being the last child. -->
-    <div v-if="hasTimestamp" :id="timestampId" class="message-timestamp">
+    <div v-else-if="hasTimestamp" :id="timestampId" class="message-timestamp">
         {{ clockLabel }}
         <AppTooltip :for="timestampId" :trigger="tooltipTrigger" force>{{ fullLabel }}</AppTooltip>
     </div>
 </template>
 
 <style scoped>
+.message-hover-time {
+    border: 0;
+    background: none;
+    color: var(--wa-color-text-quiet);
+    padding: 0.1rem 0.25rem;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: help;
+}
+
 .message-timestamp {
     font-size: var(--wa-font-size-xs);
     color: var(--wa-color-text-quiet);

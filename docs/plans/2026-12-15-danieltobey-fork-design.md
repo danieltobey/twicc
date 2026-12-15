@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 15. F1–F4, F6 and F8–F28 are built and installed. F29 and F30 are drafts for approval.**
+Status: **revision 16. F1–F4, F6 and F8–F30 are approved and built on `daniel`.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -300,7 +300,7 @@ Replaces the one-provider card at the bottom left of the sidebar.
 - The home page's quota cards keep their current layout. Their provider switch, which only
   the sidebar used, is gone.
 - Codex extra usage is only a credit balance: the credits text takes the bar's place.
-- The active provider outline is proposed in F30.
+- F30 adds an outline to the active chat provider's block.
 
 ### F18. Pace gauge in the sidebar usage panel *(fork)* — approved 2026-12-15
 
@@ -514,7 +514,7 @@ them lets you choose what you're doing."
 *Built on `feat/queue-interrupt-send-impl`. The toggle is available on providers that support
 in-place interruption during a real working turn.*
 
-### F29. Message hover time and Markdown toggle *(fork)* — draft
+### F29. Message hover time and Markdown toggle *(fork)* — approved 2026-12-15
 
 The message hover control is a wrench that opens another row of actions. It sits
 near the column edge, where the width adjuster can intercept the pointer.
@@ -530,11 +530,12 @@ near the column edge, where the width adjuster can intercept the pointer.
   or summary buttons. This applies to text messages in the session transcript.
 - Keep both controls within the message's bounds and out of the resize handles'
   pointer areas. The controls stay reachable while moving the pointer from the
-  message to either control. Hovering must not move the surrounding messages.
+  message to either control. The controls have a reserved line above the text
+  so hovering does not move the surrounding messages.
 - Settings: no new settings. The existing persistent message timestamps
   setting continues to control the timestamps at the ends of conversation blocks.
 
-### F30. Outline the active provider in the sidebar quota panel *(fork, extends F14)* — draft
+### F30. Outline the active provider in the sidebar quota panel *(fork, extends F14)* — approved 2026-12-15
 
 - In the quota panel at the bottom left, draw a thin outline around the block for
   the provider of the chat currently open, including all quota periods it displays.
@@ -647,12 +648,11 @@ and `~/.twicc/.env`). Untouched.
   directory choice and requests that must never launch the explorer.
 - F28: in Chromium with simulated agent states, checked both key bindings, mode persistence,
   wide and compact controls, sending after the interrupted turn ends, and draft retention on timeout.
-- F29: check user and agent messages with and without a timestamp, reveal the date
-  and seconds, switch Markdown on and back off, and drag both handles with the
-  controls visible. Check keyboard and touch access, a narrow panel, and a column
-  that fills the panel.
-- F30: switch between Claude and Codex chats, then leave the chat. Check both
-  themes, a provider with no quota row, and opening the quota details.
+- F29: Chromium verified on user and agent messages, with hover, keyboard focus and
+  phone tap. Checked toggling the Markdown, dragging the width adjuster and clearance
+  at full column width.
+- F30: Chromium verified switching between Claude and Codex chats, leaving the chat,
+  both themes, a provider with no quota row, and opening the quota details.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions

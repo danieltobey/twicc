@@ -56,6 +56,7 @@ test('chat text enables speech only for assistant messages and keeps user Markdo
     }
     const TextContent = compileComponent(new URL('../session/detail/items/TextContent.vue', import.meta.url), {
         '../../../ui/MarkdownContent.vue': MarkdownContent,
+        './MessageTimestamp.vue': { render: () => null },
         '../../../../composables/useMessageSummary.js': messageSummaryModule(),
         '../../../../inline-artifacts/rendering.js': rendering,
         '../../../../utils/markdown': markdown,

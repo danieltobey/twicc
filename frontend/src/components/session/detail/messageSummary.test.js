@@ -241,6 +241,7 @@ test('Codex before/plan/after segments consume one row context and create no add
     const Markdown = { props: ['source', 'summaryContext'], setup: p => () => Vue.h('markdown', { source: p.source, context: p.summaryContext, hidden: p.summaryContext?.hidden }) }
     const Text = compileComponent(new URL('./items/TextContent.vue', import.meta.url), {
         '../../../../composables/useMessageSummary.js': module, '../../../ui/MarkdownContent.vue': Markdown,
+        './MessageTimestamp.vue': { render: () => null },
         '../../../../inline-artifacts/rendering.js': rendering, '../../../../utils/markdown': markdown,
     })
     const Assistant = compileComponent(new URL('./items/codex/AssistantMessage.vue', import.meta.url), {

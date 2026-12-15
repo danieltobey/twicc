@@ -1234,6 +1234,8 @@
     "markdown.tools.showActions": "작업 표시",
     "markdown.tools.showRaw": "원본 markdown 표시",
     "markdown.tools.showRendered": "렌더링된 markdown 표시",
+    "markdown.tools.showMarkdownMessage": "Markdown 표시",
+    "markdown.tools.showRenderedMessage": "렌더링된 메시지 표시",
     "markdown.tools.wrap": "줄바꿈 켜기/끄기",
     "mcp.connection.accessWarning": "{access} 이 연결은 TwiCC 데이터를 읽고 변경하고, 메시지를 보내고, 세션과 공유를 관리할 수 있습니다.",
     "mcp.connection.authorize": "승인",

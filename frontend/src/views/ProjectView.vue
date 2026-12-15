@@ -198,6 +198,9 @@ provide('pendingDropData', pendingDropData)
 // Current project from route params
 const projectId = computed(() => route.params.projectId)
 const sessionId = computed(() => route.params.sessionId || null)
+const activeSessionProvider = computed(() => sessionId.value
+    ? (store.getSession(route.params.subagentId)?.provider ?? store.getSession(sessionId.value)?.provider ?? null)
+    : null)
 
 // Detect "All Projects" mode from route name
 const isAllProjectsMode = computed(() => route.name?.startsWith('projects-'))
@@ -1914,6 +1917,7 @@ function openPeerInbox() {
                     v-if="usageProviders.length"
                     class="sidebar-footer-usage panel-card"
                     :providers="usageProviders"
+                    :active-provider="activeSessionProvider"
                     :tooltip-placement="usageTooltipPlacement"
                     @open-graph="openUsageGraph"
                 />

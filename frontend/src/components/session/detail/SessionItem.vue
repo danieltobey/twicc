@@ -283,6 +283,7 @@ const inlineContext = computed(() => {
 const isEffectiveDebug = computed(() => dataStore.getEffectiveDisplayMode(props.sessionId) === DISPLAY_MODE.DEBUG)
 // Lets nested Markdown toolbars close when CSS hides them (debug view), including tool output.
 provide('markdownToolbarEnabled', computed(() => !isEffectiveDebug.value))
+provide('transcriptMessageTimestamp', computed(() => props.content?.timestamp ?? null))
 
 // Failed-send bubble (messaging pattern): shows the failure banner under the
 // regular user-message rendering.

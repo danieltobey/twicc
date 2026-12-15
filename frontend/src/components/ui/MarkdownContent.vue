@@ -1072,7 +1072,10 @@ function handleLinkClick(event) {
                 </li>
             </ul>
         </wa-details>
-        <div v-if="showToolbar" ref="toolbar" class="markdown-toolbar" :data-open="toolbarOpen">
+        <template v-if="$slots['message-controls']">
+            <slot v-if="showToolbar && toolbarEnabled && !summaryHidden" name="message-controls" :show-raw="showRaw" :toggle-raw="toggleRaw" />
+        </template>
+        <div v-else-if="showToolbar" ref="toolbar" class="markdown-toolbar" :data-open="toolbarOpen">
             <wa-button-group orientation="vertical" :label="$t('markdown.tools.label')">
                 <wa-button
                     ref="toolbarToggle"

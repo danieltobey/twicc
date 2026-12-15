@@ -15,6 +15,7 @@ import QuotaStaleContent from './QuotaStaleContent.vue'
 
 const props = defineProps({
     provider: { type: String, required: true },
+    active: { type: Boolean, default: false },
     /** Every provider of the panel: the popovers can switch between them. */
     providers: { type: Array, required: true },
     /** Placement of the row popovers. */
@@ -91,7 +92,7 @@ const rows = computed(() => {
 </script>
 
 <template>
-    <div class="usage-block">
+    <div class="usage-block" :class="{ 'is-active-provider': active && rows.length > 0 }">
         <div class="usage-name" :style="{ gridRow: `1 / span ${rows.length}` }">
             <span :id="nameId" class="usage-name-label">
                 <ProviderIcon class="usage-name-icon" :provider="provider" />
@@ -151,6 +152,10 @@ const rows = computed(() => {
     margin-top: var(--wa-space-2xs);
     padding-top: var(--wa-space-2xs);
     border-top: 1px solid var(--divider-color);
+}
+.usage-block.is-active-provider {
+    outline: 1px solid var(--wa-color-brand-border-loud);
+    outline-offset: 1px;
 }
 
 .usage-name {

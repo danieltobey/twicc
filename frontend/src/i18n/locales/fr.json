@@ -1234,6 +1234,8 @@
     "markdown.tools.showActions": "Afficher les actions",
     "markdown.tools.showRaw": "Afficher le Markdown brut",
     "markdown.tools.showRendered": "Afficher le Markdown rendu",
+    "markdown.tools.showMarkdownMessage": "Afficher le Markdown",
+    "markdown.tools.showRenderedMessage": "Afficher le message mis en forme",
     "markdown.tools.wrap": "Activer/désactiver le retour à la ligne",
     "mcp.connection.accessWarning": "{access} Cette connexion peut lire et modifier vos données TwiCC, envoyer des messages et gérer les sessions et les partages.",
     "mcp.connection.authorize": "Autoriser",

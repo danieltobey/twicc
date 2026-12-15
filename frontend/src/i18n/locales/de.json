@@ -1234,6 +1234,8 @@
     "markdown.tools.showActions": "Aktionen anzeigen",
     "markdown.tools.showRaw": "Rohes Markdown anzeigen",
     "markdown.tools.showRendered": "Gerendertes Markdown anzeigen",
+    "markdown.tools.showMarkdownMessage": "Markdown anzeigen",
+    "markdown.tools.showRenderedMessage": "Gerenderte Nachricht anzeigen",
     "markdown.tools.wrap": "Zeilenumbruch umschalten",
     "mcp.connection.accessWarning": "{access} Diese Verbindung kann deine TwiCC-Daten lesen und ändern, Nachrichten senden sowie Sitzungen und Freigaben verwalten.",
     "mcp.connection.authorize": "Autorisieren",
