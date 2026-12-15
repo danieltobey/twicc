@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **REVISION 9 DRAFT — F8, F9, F10, F11 awaiting approval.** F1, F2, F3, F4, F6 approved
+Status: **APPROVED 2026-12-15 (revision 9).** F8–F11 approved, implementation in progress. F1, F2, F3, F4, F6 approved
 2026-12-15 (rev 6), built and installed. F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
