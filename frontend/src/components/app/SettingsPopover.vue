@@ -20,6 +20,7 @@ import ProviderIcon from '../ui/ProviderIcon.vue'
 import { getActivationCharMetadata } from '../../utils/commandActivation'
 import { buildShortcutGroups, commandActivationShortcutId, SHORTCUT } from '../../utils/shortcutRegistry'
 import { validateWorktreeTemplate } from '../../utils/worktreePath'
+import { CHAT_COLUMN_WIDTH_MAX, CHAT_COLUMN_WIDTH_MIN, CHAT_COLUMN_WIDTH_STEP } from '../../utils/chatColumn'
 import {
     APPROVAL_TIMEOUT_SECONDS,
     DEFAULT_APPROVAL_TIMEOUT_ACTION,
@@ -449,6 +450,8 @@ function onToggleProvider(p, event) {
 }
 const displayMode = computed(() => store.getDisplayMode)
 const fontSize = computed(() => store.getFontSize)
+const chatColumnCentered = computed(() => store.isChatColumnCentered)
+const chatColumnWidth = computed(() => store.getChatColumnWidth)
 const colorScheme = computed(() => store.getColorScheme)
 const sessionTimeFormat = computed(() => store.getSessionTimeFormat)
 const sortProjectsAlphabetically = computed(() => store.isSortProjectsAlphabetically)
@@ -873,6 +876,14 @@ function onDisplayModeChange(event) {
  */
 function onFontSizeChange(event) {
     store.setFontSize(event.target.value)
+}
+
+function onChatColumnCenteredChange(event) {
+    store.setChatColumnCentered(event.target.checked)
+}
+
+function onChatColumnWidthChange(event) {
+    store.setChatColumnWidth(event.target.value)
 }
 
 // The new scheme grows in a circle from the select (step 5c).
@@ -1496,6 +1507,28 @@ function onChangelogClose() {
                                 :step.prop="1"
                                 :value.prop="fontSize"
                                 @input="onFontSizeChange"
+                                size="small"
+                                class="setting-after-label"
+                            ></wa-slider>
+                        </div>
+                        <div class="setting-group">
+                            <label class="setting-group-label">{{ $t('settings.general.chatColumn.label') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
+                            <wa-switch
+                                :checked="chatColumnCentered"
+                                @change="onChatColumnCenteredChange"
+                                size="small"
+                                class="setting-after-label"
+                            >{{ $t('common.status.enabled') }}</wa-switch>
+                            <span class="setting-group-hint setting-after-label">{{ $t('settings.general.chatColumn.hint') }}</span>
+                        </div>
+                        <div v-if="chatColumnCentered" class="setting-group">
+                            <label class="setting-group-label">{{ $t('settings.general.chatColumn.width', { count: chatColumnWidth }) }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
+                            <wa-slider
+                                :min.prop="CHAT_COLUMN_WIDTH_MIN"
+                                :max.prop="CHAT_COLUMN_WIDTH_MAX"
+                                :step.prop="CHAT_COLUMN_WIDTH_STEP"
+                                :value.prop="chatColumnWidth"
+                                @input="onChatColumnWidthChange"
                                 size="small"
                                 class="setting-after-label"
                             ></wa-slider>

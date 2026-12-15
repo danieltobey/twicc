@@ -51,6 +51,8 @@ GENERIC_KEY_DESCRIPTIONS: dict[str, str] = {
     "notifyOnExtraUsageStart": "Master switch for the 'extra usage started' alert (in-app + external push).",
     "hideFiveHourUsage": "Hide the 5-hour usage quota (some plans have no 5-hour window).",
     "sortProjectsAlphabetically": "Sort the project lists alphabetically by name instead of by most recent activity (the sidebar rail keeps activity order).",
+    "chatColumnCentered": "Center the conversation and the message box in one column of at most chatColumnWidth characters.",
+    "chatColumnWidth": "Maximum width of the centered chat column, in characters (40-120; used when chatColumnCentered is on).",
     "telemetryEnabled": "Send anonymous usage statistics (no content, ever).",
     "telemetryNoticeSeen": "One-time telemetry notice acknowledged.",
     "allowAgentSessionShares": "Let agents create session shares in their own spawn subtree, revoke any session share, and read every session share URL.",

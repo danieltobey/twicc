@@ -187,6 +187,8 @@ export const SYNCED_SETTINGS_KEYS = new Set([
     'externalNotificationTargets', 'publicBaseUrl', 'shareBaseUrl', 'peerBaseUrl', 'peerDisplayName',
     'notifyOnExtraUsageStart', 'hideFiveHourUsage',
     'sortProjectsAlphabetically',
+    // Centered chat column (Display section) and its width in characters.
+    'chatColumnCentered', 'chatColumnWidth',
     'allowAgentSessionShares', 'allowAgentArtifactShares',
     // Anonymous telemetry opt-in/out, and whether the user has seen the
     // telemetry notice (gates a one-time explainer). Shown in the General section.

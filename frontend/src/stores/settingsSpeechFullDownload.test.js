@@ -5,6 +5,7 @@ import { createPinia, defineStore, setActivePinia } from 'pinia'
 import * as Vue from 'vue'
 import * as constants from '../constants.js'
 import * as autoDeny from '../utils/autoDeny.js'
+import * as chatColumn from '../utils/chatColumn.js'
 
 const source = readFileSync(new URL('./settings.js', import.meta.url), 'utf8')
 
@@ -25,7 +26,7 @@ function settingsModule(t, saved = {}) {
         '../utils/theme': { setColorScheme: noop, setSystemSchemeChangeHandler: noop },
         '../utils/colorSchemeTransition': {}, '../utils/worktreePath': {}, '../utils/autoDeny': autoDeny, '../utils/publicOrigin': {},
         '../utils/originSettingsForm': {}, '../utils/compactHeight': { watchCompactHeight: noop },
-        '../utils/reducedMotion': { applyReduceEffects: noop },
+        '../utils/reducedMotion': { applyReduceEffects: noop }, '../utils/chatColumn': chatColumn,
         '../i18n': { DEFAULT_LOCALE: 'en', isSupportedLocale: value => value === 'en', setLocale: noop },
         '../i18n/androidLocale.js': { interfaceLocaleState: Vue.ref(null) },
         '../composables/useWebSocket': { sendSyncedSettings: (...args) => sent.push(args) },

@@ -164,6 +164,11 @@ _GENERIC_SYNCED_SETTINGS_DEFAULTS: dict = {
     # instead of by most recent activity. The sidebar rail's recent projects
     # always stay ordered by activity.
     "sortProjectsAlphabetically": False,
+    # Center the conversation and the message box in one column of at most
+    # ``chatColumnWidth`` characters (40-120, the chat font's ``ch``). Off: the
+    # conversation spans the whole chat panel. Display only.
+    "chatColumnCentered": False,
+    "chatColumnWidth": 80,
     # Anonymous usage telemetry (no content, ever) — see
     # docs/archives/plans/2026-07-18-telemetry-design.md. `telemetryEnabled` is the
     # user-facing opt-out; `telemetryNoticeSeen` tracks whether the one-time

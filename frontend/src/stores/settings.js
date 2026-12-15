@@ -28,6 +28,7 @@ import { usablePublicOrigin } from '../utils/publicOrigin'
 import { ORIGIN_SETTING_KEYS } from '../utils/originSettingsForm'
 import { updateCompactHeight, watchCompactHeight } from '../utils/compactHeight'
 import { applyReduceEffects } from '../utils/reducedMotion'
+import { CHAT_COLUMN_WIDTH_DEFAULT, isChatColumnWidth } from '../utils/chatColumn'
 import { DEFAULT_LOCALE, isSupportedLocale, setLocale } from '../i18n'
 import { interfaceLocaleState } from '../i18n/androidLocale.js'
 
@@ -132,6 +133,10 @@ export const SETTINGS_SCHEMA = {
     hideFiveHourUsage: null,
     // Synced: sort the project lists by name instead of by activity (backend default: false).
     sortProjectsAlphabetically: null,
+    // Synced: center the conversation and the message box in one column of at most
+    // `chatColumnWidth` characters (backend defaults: false, 80).
+    chatColumnCentered: null,
+    chatColumnWidth: null,
     // Agent-created shares (design 2026-08-10): opt-in gates, default off.
     allowAgentSessionShares: null,
     allowAgentArtifactShares: null,
@@ -211,6 +216,8 @@ const SETTINGS_VALIDATORS = {
     showArchivedSessions: (v) => typeof v === 'boolean',
     showArchivedProjects: (v) => typeof v === 'boolean',
     sortProjectsAlphabetically: (v) => typeof v === 'boolean',
+    chatColumnCentered: (v) => typeof v === 'boolean',
+    chatColumnWidth: isChatColumnWidth,
     showArchivedWorkspaces: (v) => typeof v === 'boolean',
     showActiveAcrossFilters: (v) => typeof v === 'boolean',
     showSessionsAsTree: (v) => typeof v === 'boolean',
@@ -436,6 +443,9 @@ export const useSettingsStore = defineStore('settings', {
         isShowArchivedProjects: (state) => state.showArchivedProjects,
         // Null (backend defaults not received yet) resolves as false.
         isSortProjectsAlphabetically: (state) => state.sortProjectsAlphabetically === true,
+        // Null (backend defaults not received yet) resolves as off / the default width.
+        isChatColumnCentered: (state) => state.chatColumnCentered === true,
+        getChatColumnWidth: (state) => isChatColumnWidth(state.chatColumnWidth) ? state.chatColumnWidth : CHAT_COLUMN_WIDTH_DEFAULT,
         isShowArchivedWorkspaces: (state) => state.showArchivedWorkspaces,
         isShowActiveAcrossFilters: (state) => state.showActiveAcrossFilters,
         isShowSessionsAsTree: (state) => state.showSessionsAsTree,
@@ -1011,6 +1021,27 @@ export const useSettingsStore = defineStore('settings', {
         },
 
         /**
+         * Center the conversation and the message box in one narrower column.
+         * @param {boolean} enabled
+         */
+        setChatColumnCentered(enabled) {
+            if (SETTINGS_VALIDATORS.chatColumnCentered(enabled)) {
+                this.chatColumnCentered = enabled
+            }
+        },
+
+        /**
+         * Set the maximum width of the centered chat column.
+         * @param {number|string} width - characters (40-120)
+         */
+        setChatColumnWidth(width) {
+            const numWidth = Number(width)
+            if (SETTINGS_VALIDATORS.chatColumnWidth(numWidth)) {
+                this.chatColumnWidth = numWidth
+            }
+        },
+
+        /**
          * Set show archived workspaces mode.
          * This setting is not exposed in the settings panel — it is only
          * toggled from the workspace list UI.
@@ -1421,6 +1452,8 @@ export function initSettings() {
             showArchivedSessions: store.showArchivedSessions,
             showArchivedProjects: store.showArchivedProjects,
             sortProjectsAlphabetically: store.sortProjectsAlphabetically,
+            chatColumnCentered: store.chatColumnCentered,
+            chatColumnWidth: store.chatColumnWidth,
             showArchivedWorkspaces: store.showArchivedWorkspaces,
             showActiveAcrossFilters: store.showActiveAcrossFilters,
             showSessionsAsTree: store.showSessionsAsTree,
