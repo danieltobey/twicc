@@ -79,6 +79,10 @@ open an issue first).
     glows, glass blur, fade masks or scroll shadows; gradient/shimmer text becomes
     plain text. Kept: functional patterns (colour picker, hatched "unavailable" cells,
     dashed timeline rails), circular SVG progress rings, all colours and spacing.
+    Each gradient becomes a flat fill that keeps the original **contrast with its
+    text**: e.g. the user bubble is solid cyan with white text in light mode, and a
+    dark cyan tint in dark mode (bug found 2026-12-15: a pale fill under white text).
+    Verification checks text contrast in both schemes.
     Ported from `~/.twicc/backups/local-boxy-theme.css`.
   - **Single-line session header** (layout).
   - **Single-line composer toolbar** (layout).
