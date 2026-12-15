@@ -5,7 +5,7 @@
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { extraUsageResetDate, useProviderQuota, useQuotaTooltipTrigger, useUsageTimeFormat } from '../../composables/useProviderQuota'
-import { formatCreditCount, formatPace, formatQuotaDuration, getQuotaTime, getUsedPct, paceGaugeState } from '../../utils/usage'
+import { formatCreditCount, formatQuotaDuration, getQuotaTime, getUsedPct, paceGaugeState } from '../../utils/usage'
 import AppTooltip from '../ui/AppTooltip.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 import QuotaExtraUsageContent from './QuotaExtraUsageContent.vue'
@@ -57,7 +57,6 @@ const rows = computed(() => {
             ...usedCells(data),
             timeLeft: time ? formatQuotaDuration(time.leftMs, { wholeDays: true }) : '',
             pace: paceGaugeState(data.burnRate),
-            paceTitle: data.burnRate != null ? formatPace(data.burnRate) : '',
         })
     }
     const extra = extraUsage.value
@@ -90,7 +89,7 @@ const rows = computed(() => {
             <span class="usage-period">{{ row.label }}</span>
             <span class="usage-percent">{{ row.percent }}</span>
             <span class="usage-time-left">{{ row.timeLeft }}</span>
-            <span v-if="row.pace" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.color, '--pace-pos': row.pace.position }" :title="row.paceTitle"></span>
+            <span v-if="row.pace" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.color, '--pace-pos': row.pace.position }"></span>
             <span v-else class="usage-pace-none"></span>
         </div>
 

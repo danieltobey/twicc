@@ -693,6 +693,11 @@ function toggleJsonView() {
         margin-left: var(--card-spacing);
     }
 }
+/* Fork (F21): in the centred chat column the column's own width is the limit, so the
+   cards use all of it, not 85% (they still keep their spacing on both sides). */
+.chat-column-centered .session-items {
+    --max-card-width: 100%;
+}
 
 /* Style user message as a whole */
 .session-items .session-item[data-kind="user_message"] {

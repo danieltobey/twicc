@@ -11,11 +11,12 @@ const { t, locale } = useI18n()
  * The time figures follow `now`; the status, the quota and the pace are those of the last
  * fetched snapshot.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import {
     formatPace, formatQuotaDuration, formatQuotaMoment, formatRecentDelta, formatResetTimePrecise,
     getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsedPct, paceGaugeState,
 } from '../../utils/usage'
+import { selectedPace } from '../../composables/useSelectedPace'
 import CostDisplay from '../ui/CostDisplay.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 
@@ -78,9 +79,6 @@ const status = computed(() => {
     }
 })
 
-// The status strip's pace gauge (F18's, on the strip's solid fill): the whole window's pace.
-const stripPace = computed(() => paceGaugeState(props.quota.burnRate))
-const stripPaceTitle = computed(() => props.quota.burnRate != null ? formatPace(props.quota.burnRate) : '')
 
 const used = computed(() => getUsedPct(props.quota))
 // Ink on the quota fill: dark on the amber one, white on green and red.
@@ -92,7 +90,7 @@ const paceItems = computed(() => {
     const items = []
     const { burnRate, recentLong, recentShort } = props.quota
     if (burnRate != null) {
-        items.push({ key: 'window', label: t('usage.quota.pace.window'), value: formatPace(burnRate), severity: getQuotaSeverity(props.quota) })
+        items.push({ key: 'window', label: t('usage.quota.pace.window'), value: formatPace(burnRate), rate: burnRate, severity: getQuotaSeverity(props.quota) })
     }
     const labels = new Set()
     for (const [key, recent] of [['long', recentLong], ['short', recentShort]]) {
@@ -100,10 +98,14 @@ const paceItems = computed(() => {
         const duration = formatRecentDelta(recent.deltaMs, props.roundToHour)
         if (!duration || labels.has(duration)) continue
         labels.add(duration)
-        items.push({ key, label: t('usage.quota.last', { duration }), value: formatPace(recent.rate), severity: getPaceSeverity(recent.rate) })
+        items.push({ key, label: t('usage.quota.last', { duration }), value: formatPace(recent.rate), rate: recent.rate, severity: getPaceSeverity(recent.rate) })
     }
     return items
 })
+
+// The pace the strip's gauge shows: the selected box, else the whole window's.
+const shownPace = computed(() => paceItems.value.find(item => item.key === selectedPace.value) ?? paceItems.value.find(item => item.key === 'window') ?? null)
+const stripPace = computed(() => shownPace.value ? paceGaugeState(shownPace.value.rate) : null)
 
 const costItems = computed(() => {
     const cost = props.cost
@@ -146,10 +148,10 @@ const costItems = computed(() => {
             <span v-if="quota.resetsAt" class="quota-tip-reset" :title="formatResetTimePrecise(quota.resetsAt)">{{ $t('usage.quota.resets', { time: formatQuotaMoment(quota.resetsAt, now) }) }}</span>
         </div>
 
-        <div class="quota-tip-status" :class="`quota-tip-status-${status.tone}`">
+        <!-- The strip is the pace gauge: the marker sits on it, the text on top. -->
+        <div class="quota-tip-status" :class="[`quota-tip-status-${status.tone}`, { 'has-gauge': stripPace, 'is-pegged': stripPace?.pegged }]" :style="stripPace ? { '--pace-pos': stripPace.position } : undefined">
             <wa-icon v-if="status.icon" :name="status.icon"></wa-icon>
             <span class="quota-tip-status-text">{{ status.text }}</span>
-            <span v-if="stripPace" class="quota-tip-pace-gauge" :class="{ 'is-pegged': stripPace.pegged }" :style="{ '--pace-pos': stripPace.position }" :title="stripPaceTitle"></span>
         </div>
 
         <!-- The labels sit inside the bars: drawn twice, the second copy (on the fill's ink) clipped to the fill. -->
@@ -180,10 +182,18 @@ const costItems = computed(() => {
         <div v-if="paceItems.length">
             <div class="quota-tip-caption">{{ $t('usage.quota.pace.label') }}</div>
             <div class="quota-tip-pace">
-                <div v-for="item in paceItems" :key="item.key" class="quota-tip-pace-box">
+                <button
+                    v-for="item in paceItems"
+                    :key="item.key"
+                    type="button"
+                    class="quota-tip-pace-box"
+                    :class="{ 'is-selected': shownPace?.key === item.key }"
+                    :aria-pressed="shownPace?.key === item.key"
+                    @click="selectedPace = item.key"
+                >
                     <small>{{ item.label }}</small>
                     <strong :class="`quota-tip-pace-${item.severity}`">{{ item.value }}</strong>
-                </div>
+                </button>
             </div>
         </div>
 
@@ -336,46 +346,44 @@ const costItems = computed(() => {
     clip-path: inset(0 calc(100% - var(--fill)) 0 0);
 }
 
-/* The status strip's pace gauge: centre line = on pace; white on the strip's solid fill, solid
-   white when the marker is pegged at an end. */
+/* The status strip is the pace gauge, full width: a thin centre line = on pace, and a marker
+   at the pace's position (½×–2×, log scale), under the text. Pegged: the marker is a wide
+   block at that end. */
+.quota-tip-status {
+    position: relative;
+    overflow: hidden;
+}
 .quota-tip-status-text {
+    position: relative;
+    z-index: 1;
     flex: 1 1 auto;
 }
-.quota-tip-pace-gauge {
+.quota-tip-status > wa-icon {
     position: relative;
-    flex: 0 0 auto;
-    width: 3.5rem;
-    height: 0.45rem;
-    border-radius: var(--wa-border-radius-pill);
-    background: rgb(255 255 255 / 0.35);
+    z-index: 1;
 }
-.quota-tip-pace-gauge::before {
+.quota-tip-status.has-gauge::before {
     content: '';
     position: absolute;
     left: 50%;
-    top: -0.15rem;
-    bottom: -0.15rem;
+    top: 0;
+    bottom: 0;
     width: 1px;
-    background: white;
+    background: rgb(255 255 255 / 0.55);
 }
-.quota-tip-pace-gauge::after {
+.quota-tip-status.has-gauge::after {
     content: '';
     position: absolute;
-    top: -0.12rem;
-    bottom: -0.12rem;
-    left: calc(var(--pace-pos) * 100%);
-    width: 0.28rem;
-    transform: translateX(-50%);
-    background: white;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--pace-pos) * (100% - 0.3rem));
+    width: 0.3rem;
+    background: rgb(255 255 255 / 0.9);
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
 }
-.quota-tip-pace-gauge.is-pegged {
-    background: white;
-}
-.quota-tip-pace-gauge.is-pegged::before {
-    background: rgb(0 0 0 / 0.35);
-}
-.quota-tip-pace-gauge.is-pegged::after {
-    background: rgb(0 0 0 / 0.55);
+.quota-tip-status.is-pegged::after {
+    width: 0.9rem;
+    left: calc(var(--pace-pos) * (100% - 0.9rem));
 }
 
 .quota-tip-caption {
@@ -391,12 +399,29 @@ const costItems = computed(() => {
     gap: var(--wa-space-xs);
 }
 .quota-tip-pace-box {
+    appearance: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
     display: flex;
     flex-direction: column;
     min-width: 0;
     padding: var(--wa-space-2xs) var(--wa-space-xs);
     border: 1px solid var(--divider-color);
     border-radius: var(--wa-border-radius-m);
+}
+.quota-tip-pace-box:hover {
+    background: var(--wa-color-neutral-fill-quiet);
+}
+.quota-tip-pace-box.is-selected {
+    border-color: var(--wa-color-text-normal);
+    box-shadow: inset 0 0 0 1px var(--wa-color-text-normal);
+}
+.quota-tip-pace-box:focus-visible {
+    outline: 2px solid var(--wa-color-brand);
+    outline-offset: 2px;
 }
 .quota-tip-pace-box small {
     font-size: var(--wa-font-size-2xs);
