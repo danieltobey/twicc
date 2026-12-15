@@ -20,7 +20,6 @@ import { COLOR_SCHEME, PROCESS_STATE } from './constants'
 import { useFavicon } from './composables/useFavicon'
 import { useTipScheduler } from './composables/useTipScheduler'
 import { toast } from './composables/useToast'
-import { markAppNavigation } from './utils/appNavigation'
 import ProviderAuthToastContent from './components/app/ProviderAuthToastContent.vue'
 import { getRegisteredProviders, getProviderHelpers } from './providers'
 import { reconcileProviderStatusToasts } from './providers/serviceStatusToast'
@@ -151,16 +150,10 @@ watch(displayMode, (newMode) => {
     document.body.dataset.displayMode = newMode
 })
 
-// Auto-reload when backend version changes
-watch(versionMismatchDetected, (mismatch) => {
-    if (mismatch) {
-        setTimeout(() => {
-            // An app-initiated reload: the uploads `beforeunload` handler must not ask to confirm it.
-            markAppNavigation()
-            window.location.reload()
-        }, 3000)
-    }
-})
+const updateDismissed = ref(false)
+function refreshForUpdate() {
+    window.location.reload()
+}
 
 // Persistent toast(s) when a provider's CLI is not authenticated.
 // One toast per registered provider whose helpers expose ``getAuthState``;
@@ -931,12 +924,14 @@ const toastTheme = computed(() => {
 
     <TelemetryNoticeDialog v-if="isAppReady" />
 
-    <!-- Version mismatch: non-dismissible reload dialog -->
-    <wa-dialog :open="versionMismatchDetected || undefined" without-header @wa-hide.prevent>
-        <div class="version-reload-content">
-            <BrandLogo :size="56" animated busy />
-            <p class="version-reload-text">{{ $t('app.updatedReloading') }}</p>
-        </div>
+    <wa-dialog
+        :open="(versionMismatchDetected && !updateDismissed) || undefined"
+        :label="$t('app.updateAvailable')"
+        @wa-hide.self="updateDismissed = true"
+    >
+        {{ $t('app.refreshForUpdate') }}
+        <wa-button slot="footer" appearance="outlined" @click="updateDismissed = true">{{ $t('app.updateLater') }}</wa-button>
+        <wa-button slot="footer" variant="brand" @click="refreshForUpdate">{{ $t('app.refreshNow') }}</wa-button>
     </wa-dialog>
 
     <!-- Connecting overlay: shown while waiting for backend during auth check retry -->
@@ -1030,21 +1025,6 @@ const toastTheme = computed(() => {
 </template>
 
 <style>
-.version-reload-content {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--wa-space-m);
-    padding: var(--wa-space-l);
-    text-align: center;
-}
-
-.version-reload-text {
-    font-size: var(--wa-font-size-l);
-    color: var(--wa-color-text-normal);
-    margin: 0;
-}
-
 .connecting-backdrop {
     position: fixed;
     inset: 0;

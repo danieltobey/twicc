@@ -16,7 +16,7 @@ import {
     formatPace, formatQuotaDuration, formatQuotaMoment, formatRecentDelta, formatResetTimePrecise,
     getPaceBand, getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsedPct, paceGaugeState,
 } from '../../utils/usage'
-import { selectedPace } from '../../composables/useSelectedPace'
+import { getSelectedPace, setSelectedPace } from '../../composables/useSelectedPace'
 import CostDisplay from '../ui/CostDisplay.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 
@@ -110,9 +110,11 @@ const paceItems = computed(() => {
 })
 
 // The pace the strip's gauge shows: the selected box, else the whole window's.
-// The popover shows one period; its selection is that period's own.
+// The popover may switch providers or periods while remaining open.
 const periodKey = computed(() => props.roundToHour ? 'seven-day' : 'five-hour')
-const shownPace = computed(() => paceItems.value.find(item => item.key === selectedPace.value[periodKey.value]) ?? paceItems.value.find(item => item.key === 'window') ?? null)
+const chosenPace = computed(() => getSelectedPace(props.provider, periodKey.value))
+const shownPace = computed(() => paceItems.value.find(item => item.key === chosenPace.value)
+    ?? paceItems.value.find(item => item.key === 'window') ?? null)
 const stripPace = computed(() => shownPace.value ? paceGaugeState(shownPace.value.rate) : null)
 
 const costItems = computed(() => {
@@ -197,7 +199,7 @@ const costItems = computed(() => {
                     class="quota-tip-pace-box"
                     :class="{ 'is-selected': shownPace?.key === item.key }"
                     :aria-pressed="shownPace?.key === item.key"
-                    @click="selectedPace[periodKey] = item.key"
+                    @click="setSelectedPace(provider, periodKey, item.key)"
                 >
                     <small>{{ item.label }}</small>
                     <strong :class="`quota-tip-pace-${item.severity}`">{{ item.value }}</strong>

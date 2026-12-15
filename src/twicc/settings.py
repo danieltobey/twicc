@@ -341,6 +341,12 @@ DATABASES = {
 # Static file serving is handled by BlackNoise at the ASGI level (see asgi.py).
 FRONTEND_DIST_DIR = PACKAGE_DIR / "static" / "frontend"
 
+# The packaged frontend and its host share the ID emitted by Vite.
+try:
+    FRONTEND_BUILD_ID = (FRONTEND_DIST_DIR / "build-id.txt").read_text(encoding="utf-8").strip()
+except FileNotFoundError:
+    FRONTEND_BUILD_ID = ""
+
 # Logging configuration
 # All logs go to file (<data_dir>/logs/backend.log)
 LOGGING = {

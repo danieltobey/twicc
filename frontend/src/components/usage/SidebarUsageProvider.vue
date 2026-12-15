@@ -4,7 +4,7 @@
 // detailed popover. The columns are those of the panel's grid (SidebarUsagePanel).
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { selectedPace } from '../../composables/useSelectedPace'
+import { getSelectedPace } from '../../composables/useSelectedPace'
 import { extraUsageResetDate, useProviderQuota, useQuotaTooltipTrigger, useUsageTimeFormat } from '../../composables/useProviderQuota'
 import { formatCreditCount, formatQuotaDuration, getPaceSeverity, getQuotaTime, getUsedPct, paceGaugeState } from '../../utils/usage'
 import AppTooltip from '../ui/AppTooltip.vue'
@@ -46,7 +46,7 @@ function usedCells(source) {
 // The rate the pace gauge shows, following the popover's selection: the whole window's, or a recent
 // window's when it was picked and has a real measure (else the whole window's).
 function selectedPaceRate(data, period) {
-    const chosen = selectedPace.value[period]
+    const chosen = getSelectedPace(props.provider, period)
     const recent = chosen === 'long' ? data.recentLong : chosen === 'short' ? data.recentShort : null
     return recent?.rate != null && !recent.isFallback ? recent.rate : data.burnRate
 }

@@ -241,9 +241,8 @@ test('4. status indicators pulse in opacity under reduced motion', () => {
 
     const app = templateOf(read('../App.vue'))
     const logos = [...app.matchAll(/<BrandLogo\b[^>]*>/g)].map((m) => m[0])
-    assert.equal(logos.filter((tag) => /\sbusy[\s/>]/.test(tag)).length, 2, 'App.vue: two busy logos')
+    assert.equal(logos.filter((tag) => /\sbusy[\s/>]/.test(tag)).length, 1, 'App.vue: busy logo while connecting')
     const busyContext = [...app.matchAll(/<BrandLogo\b[^>]*\sbusy[\s/>]/g)].map((m) => app.slice(Math.max(0, m.index - 400), m.index))
-    assert.ok(busyContext.some((ctx) => ctx.includes('versionMismatchDetected')), 'busy logo in the version-mismatch dialog')
     assert.ok(busyContext.some((ctx) => ctx.includes('isConnecting')), 'busy logo in the connecting overlay')
     for (const view of ['../views/HomeView.vue', '../views/LoginView.vue']) {
         assert.ok(!/<BrandLogo\b[^>]*\sbusy[\s/>]/.test(read(view)), `${view}: no busy logo`)

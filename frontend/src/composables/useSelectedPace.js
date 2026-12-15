@@ -1,8 +1,15 @@
-import { ref } from 'vue'
+import { reactive } from 'vue'
 
 /**
- * Which pace the quota popover's status gauge (and the sidebar gauges) show, per period:
- * 'window' (the whole quota window), 'long' or 'short' (the recent windows). The two periods
- * are independent. Shared by every popover, kept while the page is open.
+ * One pace selection per provider and period, shared by the quota popovers
+ * and the sidebar gauges until the page is reloaded.
  */
-export const selectedPace = ref({ 'five-hour': 'window', 'seven-day': 'window' })
+const selectedPaces = reactive(new Map())
+
+export function getSelectedPace(provider, period) {
+    return selectedPaces.get(provider)?.[period] ?? 'window'
+}
+
+export function setSelectedPace(provider, period, pace) {
+    selectedPaces.set(provider, { ...selectedPaces.get(provider), [period]: pace })
+}

@@ -53,6 +53,15 @@ const injectBrowserCompanion = {
 // also keep old PyPI pages working). Drop it from the build output so it does
 // not ship in the wheel.
 let buildOutDir
+const buildId = String(Date.now())
+const emitBuildId = {
+    name: 'twicc-build-id',
+    apply: 'build',
+    generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'build-id.txt', source: buildId })
+    },
+}
+
 const dropReadmeOnlyAssets = {
     name: 'twicc-drop-readme-only-assets',
     apply: 'build',
@@ -75,6 +84,7 @@ export default defineConfig(({ command }) => ({
         }),
         injectBrowserCompanion,
         injectRecoveryMessages,
+        emitBuildId,
         dropReadmeOnlyAssets,
     ],
     // Use /static/ base only for production build (Django serves static files)
@@ -83,7 +93,7 @@ export default defineConfig(({ command }) => ({
     // Cache-buster for `public/` files referenced from JS (see
     // utils/publicAsset.js). Build-only: the dev server does not cache them.
     define: {
-        __PUBLIC_ASSETS_VERSION__: JSON.stringify(command === 'build' ? String(Date.now()) : ''),
+        __PUBLIC_ASSETS_VERSION__: JSON.stringify(command === 'build' ? buildId : ''),
     },
     build: {
         outDir: '../src/twicc/static/frontend',

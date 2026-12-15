@@ -73,6 +73,7 @@ if (!('lastCloseWasAuthFailure' in __hmrState)) __hmrState.lastCloseWasAuthFailu
 // Server version received on first WebSocket connection.
 // Compared on reconnections to detect backend upgrades.
 if (!('serverVersion' in __hmrState)) __hmrState.serverVersion = null
+const clientBuildId = typeof __PUBLIC_ASSETS_VERSION__ === 'undefined' ? '' : __PUBLIC_ASSETS_VERSION__
 
 // Debounced function for user draft notifications (10 seconds)
 // This prevents spamming the server while still keeping the process alive
@@ -1236,7 +1237,7 @@ export function useWebSocket() {
         // Synchronous invalidation precedes source updates and component rendering.
         useSummariesStore().invalidate(msg)
         switch (msg.type) {
-            case 'server_version':
+            case 'server_version': {
                 console.log(`[TwiCC] Server version: ${msg.version}`)
                 store.setCurrentVersion(msg.version)
                 // Store previous changelog version for combined changelog entry
@@ -1247,14 +1248,14 @@ export function useWebSocket() {
                 if (msg.show_changelog_for_version) {
                     store.setPendingChangelogVersion(msg.show_changelog_for_version)
                 }
-                if (__hmrState.serverVersion === null) {
-                    // First connection — store the version
-                    __hmrState.serverVersion = msg.version
-                } else if (msg.version !== __hmrState.serverVersion) {
-                    // Reconnection with different version — trigger reload
+                const versionChanged = __hmrState.serverVersion !== null && msg.version !== __hmrState.serverVersion
+                const buildChanged = clientBuildId && msg.build_id && clientBuildId !== msg.build_id
+                if (versionChanged || buildChanged) {
                     versionMismatchDetected.value = true
                 }
+                __hmrState.serverVersion ??= msg.version
                 break
+            }
             case 'auth_failure':
                 // Fallback for auth rejection: the backend sends this message
                 // before closing with code 4001. Some proxies (e.g. Vite dev

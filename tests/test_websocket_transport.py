@@ -488,6 +488,8 @@ def test_channels_transport_end_drains_admitted_write(monkeypatch, settings, end
 
 @pytest.mark.django_db(transaction=True)
 def test_successful_accept_must_complete_before_fast_heartbeat(monkeypatch, settings):
+    settings.FRONTEND_BUILD_ID = "fixture-build"
+
     async def run():
         accept_entered, accept_release = asyncio.Event(), asyncio.Event()
         snapshot_started, snapshot_done = threading.Event(), threading.Event()
@@ -518,7 +520,9 @@ def test_successful_accept_must_complete_before_fast_heartbeat(monkeypatch, sett
                 wire.put(PING)
                 assert await wire.output() == PONG
                 snapshot_done.set()
-                assert '"type": "server_version"' in (await wire.output())["text"]
+                version_message = (await wire.output())["text"]
+                assert '"type": "server_version"' in version_message
+                assert '"build_id": "fixture-build"' in version_message
                 assert await wire.output() == PONG  # The pre-accept ping stays in FIFO.
                 wire.put(DISCONNECT)
                 await asyncio.wait_for(task, 2)

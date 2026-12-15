@@ -116,6 +116,7 @@ const props = defineProps({
         type: Boolean,
         default: false
     },
+    overlayMessageControls: { type: Boolean, default: false },
     // Height budget for a user bubble in the experimental chat mode.
     clampMaxHeight: { type: Number, default: null },
     clampExpanded: { type: Boolean, default: false },
@@ -283,7 +284,10 @@ const inlineContext = computed(() => {
 const isEffectiveDebug = computed(() => dataStore.getEffectiveDisplayMode(props.sessionId) === DISPLAY_MODE.DEBUG)
 // Lets nested Markdown toolbars close when CSS hides them (debug view), including tool output.
 provide('markdownToolbarEnabled', computed(() => !isEffectiveDebug.value))
-provide('transcriptMessageTimestamp', computed(() => props.content?.timestamp ?? null))
+provide('transcriptMessageControls', {
+    enabled: computed(() => props.overlayMessageControls),
+    timestamp: computed(() => props.content?.timestamp ?? null),
+})
 
 // Failed-send bubble (messaging pattern): shows the failure banner under the
 // regular user-message rendering.
@@ -301,7 +305,7 @@ const isBackgroundWorkStatus = computed(() => props.syntheticKind === SYNTHETIC_
 // the block shows its own time instead (markLiveTimestampAnchor). A streaming
 // block counts as a message: it shows the time its stream started.
 const showTimestamp = computed(() =>
-    settingsStore.areMessageTimestampsShown
+    !props.overlayMessageControls && settingsStore.areMessageTimestampsShown
     && (props.isBlockEnd || props.isLiveTimestampAnchor)
     && (!props.content?.syntheticKind || props.content.syntheticKind === SYNTHETIC_ITEM.STREAMING_BLOCK.kind)
     && !!props.content?.timestamp

@@ -2762,6 +2762,7 @@ defineExpose({
                             :is-block-end="item.isBlockEnd || false"
                             @toggle-suffix="toggleGroup(item.suffixGroupHead)"
                             :is-live-timestamp-anchor="item.isLiveTimestampAnchor || false"
+                            overlay-message-controls
                             :clamp-max-height="userMessageClamp.budgetFor(item)"
                             :clamp-expanded="userMessageClamp.isExpanded(item.lineNum)"
                             @toggle-clamp="userMessageClamp.toggle(item.lineNum, $event)"

@@ -668,9 +668,9 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
         log_slow('websocket_handshake', (perf_counter() - handshake_started) * 1000,
                  threshold_ms=1000, connection=id(self))
 
-        # Send server version to the client (used for auto-reload on version change)
+        # The browser uses the build ID to detect updates that share a package version.
         if self._should_send("server_version"):
-            msg = {"type": "server_version", "version": settings.APP_VERSION}
+            msg = {"type": "server_version", "version": settings.APP_VERSION, "build_id": settings.FRONTEND_BUILD_ID}
             previous, last, show_forced = await sync_to_async(_resolve_changelog_versions)()
             msg["previous_last_changelog_version_seen"] = previous
             msg["last_changelog_version_seen"] = last

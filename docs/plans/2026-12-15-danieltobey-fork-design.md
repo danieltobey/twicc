@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 17. F1–F4, F6 and F8–F31 are approved and built on `daniel`.**
+Status: **revision 18. F1–F4, F6 and F8–F32 are approved and built on `daniel`.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -265,9 +265,9 @@ their bars for consistency."
   (e.g. "Not started"). **No hover text** on the gauge, here or in the mini panel (amends F18).
 - **Pace boxes select the pace shown:** the three boxes ("Quota Window", "Last 1 h", "Last
   30 min", or the 7-day ones) are buttons. The selected box has a heavier border and its
-  rate drives the strip's gauge. Default "Quota Window". The choice is shared by every
-  popover and kept while the page is open (not saved across reloads). **Each period has its own
-  selection** (the 7-day choice does not change the 5-hour one; Daniel, 2026-12-15). **It also drives the
+  rate drives the strip's gauge. Default "Quota Window". The choice is shared by popovers
+  for the same provider and period and kept while the page is open. **Each provider and
+  period has its own selection** (Daniel, 2026-12-15). **It also drives the
   mini panel's gauges** (F18), row by row: "Last 1 h" / "Last 30 min" show each row's own recent
   rate; a row without a real recent measure falls back to its whole-window pace (Daniel, 2026-12-15).
 - **Bars:** the labels move inside the bars, which are taller (1.5 rem), with the same
@@ -529,12 +529,14 @@ near the column edge, where the width adjuster can intercept the pointer.
 - **Show Markdown** switches the message to its raw Markdown. The same button
   switches back to the rendered message. The hover control has no copy, speech
   or summary buttons. This applies to text messages in the session transcript.
-- Keep both controls within the message's bounds and out of the resize handles'
-  pointer areas. The controls stay reachable while moving the pointer from the
-  message to either control. The controls have a reserved line above the text
-  so hovering does not move the surrounding messages.
-- Settings: no new settings. The existing persistent message timestamps
-  setting continues to control the timestamps at the ends of conversation blocks.
+- Place the controls in an overlay immediately to the left of the text, aligned
+  with its first line. If the left gutter is too narrow or crosses the resize
+  handle, put the overlay over the left edge of the text. It uses no transcript
+  height and remains reachable from the message. On touch, tap the message to
+  reveal the overlay.
+- Hide persistent times beneath messages in the app transcript. The overlay
+  is the only place that shows a message's send time. The existing display
+  setting still controls day separators and timeline event times. No new setting.
 
 ### F30. Outline the active provider in the sidebar quota panel *(fork, extends F14)* — approved 2026-12-15
 
@@ -553,6 +555,17 @@ near the column edge, where the width adjuster can intercept the pointer.
   Clear/Reset control and its dropdown from below the chat.
 - Keep typing triggers for commands and file paths, the message history
   button, draft Cancel, attachment access, settings and Send.
+- Settings: no new settings.
+
+### F32. Ask the browser user to refresh after a host update *(fork)* — approved 2026-12-15
+
+- When the browser connects or reconnects to a host running a different build
+  from the one its page loaded, show a refresh prompt. This includes fork builds
+  with the same package version.
+- **Refresh** reloads the page. **Later** dismisses the prompt for that page.
+  Never reload on a timer.
+- Preserve update detection on package version changes when build IDs are
+  unavailable. A matching build shows no prompt.
 - Settings: no new settings.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
@@ -649,6 +662,8 @@ and `~/.twicc/.env`). Untouched.
   regrow the window, drag back.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
+- F20: check that changing Claude's five-hour pace leaves Claude's seven-day
+  selection and the Codex selections independent.
 - F23: open an existing conversation at the end and append a reply, then grow
   a streaming reply. Scroll up and check that an arriving message leaves the
   reading position in place. Check that navigation during an update wins.
@@ -664,6 +679,8 @@ and `~/.twicc/.env`). Untouched.
   both themes, a provider with no quota row, and opening the quota details.
 - F31: Chromium verified the footer controls, the retained `/`, `$`, and `@`
   typing triggers, draft Cancel, and the working hint.
+- F32: Chromium verified same-version build changes, older hosts that send only
+  a version, manual refresh, and dismissal without an automatic reload.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
