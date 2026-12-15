@@ -1,8 +1,8 @@
 # danieltobey/twicc fork: customizations and upkeep
 
 Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
-`b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18 and F19
-approved 2026-12-15, in progress.** F5 merged into F2; F7 dropped (the existing
+`b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18, F19 and F20
+approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`).** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -251,6 +251,22 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
   no data is left out, as today; the label gives the span really measured ("Last 1 h
   10 min" is possible). No explanatory text.
 - Text meets 4.5:1 contrast in light and dark (3:1 for the large pace figures).
+
+### F20. Quota popover: pace gauge in the status strip, labels inside the bars *(fork, changes F13)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "In the mini popover, the element that predicts when I'll empty my quota
+should show a pace bar like in the mini view. The quota and time text can also be merged into
+their bars for consistency."
+
+- **Status strip:** F18's pace gauge at its right end (centre line = on pace, ½×–2× log scale),
+  for the whole quota window's pace, drawn in white on the strip's fill. Pegged at either end:
+  the track turns solid white. No gauge while the pace isn't measurable (e.g. "Not started").
+  Hover shows the exact multiplier.
+- **Bars:** the labels move inside the bars, which are taller (1.5 rem), with the same
+  wording ("Quota 97% used" / "3% left", "Time 4h 33m gone" / "27m left"). The text is ink
+  white over the fill and normal text colour over the empty part (the fill's edge cuts
+  through the text); on the amber fill the ink is dark, for contrast.
+- Unchanged: wording and translations (no new text), the pace boxes, costs, buttons.
 
 ### F14. Sidebar usage panel: both providers, with time left *(fork)* — approved 2026-12-15
 
