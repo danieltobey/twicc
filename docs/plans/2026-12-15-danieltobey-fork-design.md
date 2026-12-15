@@ -1,7 +1,7 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **APPROVED 2026-12-15 (revision 9).** F8–F11 approved, implementation in progress. F1, F2, F3, F4, F6 approved
-2026-12-15 (rev 6), built and installed. F5 merged into F2; F7 dropped (the existing
+Status: **revision 10. F1–F4, F6 and F8–F11 approved, built and installed (build
+`2ee0ec4b7`, 2026-12-15). F12–F15 are a DRAFT awaiting Daniel's approval; not built.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -69,7 +69,7 @@ decision, so this stays on the fork. Revisit only if upstream asks for it (we co
 open an issue first).
 
 - **Engine:** a registry of optional *style layers*. Each layer = one CSS file scoped to
-  a root class (`style-layer-<id>`) + an i18n label/hint. **Settings › Appearance ›
+  a root class (`style-layer-<id>`) + an i18n label/hint. **Settings › Display ›
   Style layers** lists them as on/off switches. Enabled layers are a synced setting
   (same on every device), applied before first paint (no flash of the stock look).
 - Adding a look later = drop in a CSS file and add one registry line. No component edits.
@@ -93,7 +93,9 @@ open an issue first).
 
 ### F3. Archive button on chat-list rows *(PR)*
 
-- New setting **Settings › Sidebar: "Archive button on session rows"**, default off.
+- New setting **Settings › Sessions › Session list: "Archive button on session rows"**,
+  default off. Per device, like its neighbours (compact view, provider icons); confirmed
+  by Daniel 2026-12-15 ("follow what similar UI settings do").
 - Icon-only button (box-archive icon), at the **right end of the row's bottom line**,
   always the bottom line whatever the session state, so it never jumps between rows:
   - normal view: the message count / time-ago line (the button sits after the time);
@@ -108,7 +110,7 @@ open an issue first).
 
 ### F6. Narrow, centred chat column *(PR)*
 
-- New settings **Settings › Appearance: "Centred chat column"** (switch, default off)
+- New settings **Settings › Display: "Centered chat column"** (switch, default off)
   and **"Chat column width"** (slider, 40–120 characters, default 80, steps of 5;
   shown only when the switch is on). Synced across devices.
 - On: the conversation (messages, tool cards, separators) and the message box share
@@ -205,10 +207,92 @@ shown above the message box.
     from the agent shows the popup again.
 - Not part of this: changing what minimize/maximize do.
 
+### F12. Swap icon for "switch" buttons *(PR)* — DRAFT
+
+- Every icon that means "switch to the other one" changes from the reload-like circular
+  arrows (`repeat`) to **two opposing arrows** (`arrow-right-arrow-left`, already
+  available in TwiCC's icon set). Places: the quota popover's provider switch and its
+  period switch, the quota card's provider switch, and the provider-status switch in the
+  Settings footer.
+- Real reload / refresh / undo icons are unchanged.
+
+### F13. Quota popover: clearer top section *(fork)* — DRAFT
+
+Replaces everything above the cost estimates in the popover. Cost estimates and the
+buttons at the bottom are unchanged (their redesign is a later step). Applies wherever
+this popover body is used (sidebar, home page). Mockup: session artifact `quota-panel`.
+
+- **Header:** provider ⇄ · period ⇄, and "Resets 3:00 PM" at the right, the only place
+  that gives the reset time (with the weekday when it isn't today).
+- **Status strip**, one line, white on a solid fill:
+
+  | State | Text | Fill |
+  |---|---|---|
+  | Will run out before the reset | "⚠ Empty 2:42 PM · 18m without quota" | red |
+  | Lasts until the reset | "✓ On pace · ~18% to spare" | green |
+  | Used up | "⚠ Quota empty" | red |
+  | Period not started | "Not started" | neutral grey |
+
+  - "To spare" = the share of quota left at the reset if the pace of the whole quota
+    window continues: 100% × (1 − pace), rounded.
+  - "Empty" time = the cutoff TwiCC already computes.
+- **Quota bar:** labels above it, "Quota **97%** used" left and "**3%** left" right. Bar in
+  the existing severity colour (green below 0.9×, amber below 1.15×, red from there or
+  when used up).
+- **Time bar:** labels above it, "Time **4h 33m** gone" left and "**27m** left" right, in
+  time, never a percentage. Neutral colour, nothing drawn on top (no red stripes). Keeps
+  counting between data refreshes. Hidden when the period hasn't started.
+- **Pace:** three boxes, "Quota Window", then the two recent windows ("1 h" and "30 min"
+  for 5 hours; "24 h" and "12 h" for 7 days), each a multiplier like "1.1×" in its
+  severity colour. 1× = using quota exactly as fast as time passes. A recent window with
+  no data is left out, as today. No explanatory text.
+- Text meets 4.5:1 contrast in light and dark (3:1 for the large pace figures).
+
+### F14. Sidebar usage panel: both providers, with time left *(fork)* — DRAFT
+
+Replaces the one-provider card at the bottom left of the sidebar.
+
+- One block per enabled provider that has usage data (Claude, then Codex), separated by
+  a line. No provider switch in the panel any more.
+- **One grid for the whole panel**, so every element lines up in columns across all rows:
+  provider name | bar | period ("5h", "7d") | % used | time left. The text right of the
+  bars is **left-aligned** in its columns.
+- Bar: quota used, in F13's severity colour. Time left: "27m", "2h 10m", and whole days
+  from 48 hours up ("5d").
+- Removed from the panel: the time bar, the red stripes and the "×1.6" figure (all in the
+  popover), and "3 min. ago" (now in the tooltip on the provider name). The stale-data
+  warning icon stays, next to the provider name, with its refresh popup.
+- Hovering a row opens F13's popover on that provider and period. The popover's
+  switches change only the popover.
+- Extra usage, when TwiCC shows it today, is a third row in that provider's block on the
+  same grid. "Hide the 5-hour quota" still applies.
+- Narrow sidebar: "time left" goes first, then the other text (at 150 px, as today).
+- The home page's quota cards keep their current layout (F12's icon aside).
+
+### F15. Chat column up to the full width *(PR, changes F6 and F10)* — DRAFT
+
+Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
+Resizing will remember the set width and the chat will grow and shrink to fit if needed."
+
+- The 120-character limit is lifted: dragging can widen the column until it **fills the
+  chat panel**. The narrow limit stays 40.
+- **The set width is remembered, the shown width adapts:** shown = the set width, or the
+  panel's width if that is smaller. A smaller window or split pane shrinks the chat
+  without changing the set width; when there is room again it grows back to it.
+- Dragging to the panel's edge remembers the width the panel has at that moment. On a
+  wider window the column is therefore centred at that width, not stretched further.
+- **The handles stay reachable at full width:** when the column fills the panel they sit
+  just inside its edges (today they disappear, so the column can't be dragged back).
+  Dragging starts from the width shown, so the edge follows the mouse at once.
+- Settings slider: 40–600 characters, steps of 5 (600 is about 5,400 px at the default
+  font size). The stored setting accepts the same range.
+- Unchanged: symmetric dragging, one save on release, Esc, double-click = 80, arrow
+  keys, no handles on touch devices.
+
 ### F4. No title prompt after the first message *(PR)* — Daniel chose option b
 
 - Today, with AI titles off, a "rename this session" dialog opens after the first
-  message. New setting **Settings › Titles: "Ask for a title after the first message"**,
+  message. New setting **Settings › Title suggestion: "Ask for a title after the first message"**,
   default on (upstream behaviour); ours off. Off: no dialog; the session keeps its
   automatic first-message title and can still be renamed any time. AI title
   generation stays off for us (no extra model calls).
@@ -236,8 +320,14 @@ and `~/.twicc/.env`). Untouched.
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off
   (F2, F3, F6, F8, F9, F10 incl. drag/release/Esc/double-click, F11 dismiss/show with a real pending question).
+  F11 and F9 done on the installed build 2026-12-15; F10's live drag had a bug (the column
+  didn't follow the mouse), found this way and fixed in `9587ef58b`.
+- Drag and redraw behaviour is checked in a real browser, not only by source-text tests.
+- F12–F14: screenshots in light/dark of every strip state, both periods, one and two
+  providers, extra usage, narrow sidebar. F15: drag to full width, release, shrink and
+  regrow the window, drag back.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
 
-None. Awaiting overall approval.
+None. F12–F15 await approval.
