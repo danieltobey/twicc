@@ -5,7 +5,7 @@
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { extraUsageResetDate, useProviderQuota, useQuotaTooltipTrigger, useUsageTimeFormat } from '../../composables/useProviderQuota'
-import { formatCreditCount, formatQuotaDuration, getQuotaTime, getUsedPct } from '../../utils/usage'
+import { formatCreditCount, formatPace, formatQuotaDuration, getQuotaTime, getUsedPct, paceGaugeState } from '../../utils/usage'
 import AppTooltip from '../ui/AppTooltip.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 import QuotaExtraUsageContent from './QuotaExtraUsageContent.vue'
@@ -56,6 +56,8 @@ const rows = computed(() => {
             label: t(periodKey),
             ...usedCells(data),
             timeLeft: time ? formatQuotaDuration(time.leftMs, { wholeDays: true }) : '',
+            pace: paceGaugeState(data.burnRate),
+            paceTitle: data.burnRate != null ? formatPace(data.burnRate) : '',
         })
     }
     const extra = extraUsage.value
@@ -88,6 +90,8 @@ const rows = computed(() => {
             <span class="usage-period">{{ row.label }}</span>
             <span class="usage-percent">{{ row.percent }}</span>
             <span class="usage-time-left">{{ row.timeLeft }}</span>
+            <span v-if="row.pace" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.color, '--pace-pos': row.pace.position }" :title="row.paceTitle"></span>
+            <span v-else class="usage-pace-none"></span>
         </div>
 
         <AppTooltip :for="nameId" hoist force :trigger="trigger">
@@ -174,6 +178,41 @@ const rows = computed(() => {
 .usage-track-fill {
     height: 100%;
 }
+/* Pace gauge: centre line = on pace; the marker sits at its position, and the whole
+   track takes the colour when the marker is pegged at an end. */
+.usage-pace {
+    position: relative;
+    justify-self: stretch;
+    width: 3rem;
+    height: 0.45rem;
+    border-radius: var(--wa-border-radius-pill);
+    background: var(--progress-track);
+}
+.usage-pace::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: -0.15rem;
+    bottom: -0.15rem;
+    width: 1px;
+    background: var(--wa-color-text-normal);
+}
+.usage-pace::after {
+    content: '';
+    position: absolute;
+    top: -0.12rem;
+    bottom: -0.12rem;
+    left: calc(var(--pace-pos) * 100%);
+    width: 0.28rem;
+    transform: translateX(-50%);
+    background: var(--pace-color);
+}
+.usage-pace.is-pegged {
+    background: var(--pace-color);
+}
+.usage-pace.is-pegged::after {
+    background: var(--wa-color-text-normal);
+}
 .usage-credits {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -188,6 +227,12 @@ const rows = computed(() => {
 
 /* A narrow sidebar: the time left goes first, then every other text (the provider's icon takes
    the place of its name). The panel drops the matching columns at the same widths. */
+@container sidebar (width <= 17rem) {
+    .usage-pace,
+    .usage-pace-none {
+        display: none;
+    }
+}
 @container sidebar (width <= 13.5rem) {
     .usage-time-left {
         display: none;

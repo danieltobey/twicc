@@ -45,6 +45,19 @@ export function getPaceSeverity(rate) {
 }
 
 /**
+ * Where the pace gauge's marker sits: ½× to 2× on a log scale, 0 to 1, the centre (0.5) is 1×.
+ * `pegged` when the rate is at or past either end.
+ *
+ * @param {number|null} rate - A burn rate
+ * @returns {{position: number, pegged: boolean}|null} null when no pace is measurable
+ */
+export function paceGaugeState(rate) {
+    if (rate == null || !(rate >= 0)) return null
+    const position = rate <= 0 ? 0 : Math.min(1, Math.max(0, 0.5 + Math.log2(rate) / 2))
+    return { position, pegged: position <= 0 || position >= 1 }
+}
+
+/**
  * The severity of a quota: its pace, or danger once it is used up.
  *
  * @param {object} quota - A computed quota object from computeUsageData()

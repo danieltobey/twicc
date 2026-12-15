@@ -32,7 +32,7 @@ const emit = defineEmits(['open-graph'])
 .usage-panel {
     display: grid;
     /* The names give way (ellipsis) before the figures leave the panel. */
-    grid-template-columns: minmax(0, auto) minmax(1rem, 1fr) auto auto auto;
+    grid-template-columns: minmax(0, auto) minmax(1rem, 1fr) auto auto auto auto;
     column-gap: var(--wa-space-xs);
     font-size: var(--wa-font-size-xs);
     font-variant-numeric: tabular-nums;
@@ -40,6 +40,11 @@ const emit = defineEmits(['open-graph'])
     color: var(--wa-color-text-normal);
 }
 /* The cells of the dropped columns are hidden at the same widths (SidebarUsageProvider). */
+@container sidebar (width <= 17rem) {
+    .usage-panel {
+        grid-template-columns: minmax(0, auto) minmax(1rem, 1fr) auto auto auto;
+    }
+}
 @container sidebar (width <= 13.5rem) {
     .usage-panel {
         grid-template-columns: minmax(0, auto) minmax(1rem, 1fr) auto auto;

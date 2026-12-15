@@ -292,7 +292,7 @@ should change color." Extends F14.
 - Marker colour = the row's F13 severity colour.
 - **Pegged:** when the rate is ≤ ½× or ≥ 2×, the whole track takes the severity colour
   (green at the left end, red at the right end), the marker stays at the end.
-- No gauge while there is no measurable pace (no reset yet, or nothing used yet in the window).
+- No gauge while there is no measurable pace (the window has just started, or no reset yet). A rate of 0 (nothing used) is measurable: the marker is pegged left.
 - Default (not yet seen by Daniel): hovering the gauge shows the exact multiplier ("2.1×").
   The popover already shows it too.
 - Narrow sidebar: the gauge goes first, below 17rem (272 px); then "time left" (13.5rem) and
