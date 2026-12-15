@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **DRAFT, revision 4** (F6, F7 added; F4 = option b: add the switch, AI titles stay off). F1 approved 2026-12-15; F2/F5 reshaped, F3 placement
+Status: **DRAFT, revision 5** (F1 split keyboard/touch); (F6, F7 added; F4 = option b: add the switch, AI titles stay off). F1 approved 2026-12-15; F2/F5 reshaped, F3 placement
 changed, F4 pending Daniel's choice. Nothing below is built yet.
 Date: 2026-12-15. Base: upstream `v1.99.1` (= `upstream/main` today).
 
@@ -34,15 +34,32 @@ a fork. Two payoffs:
 Settings marked *(PR)* default to upstream behaviour, so a PR changes nothing for
 other users. Our install turns them on.
 
-### F1. Send with Enter *(PR)*
+### F1. Send with Enter *(PR)* — approved 2026-12-15, touch part revised
 
-- New setting **Settings › Composer: "Send with Enter"**, default off.
-- On: Enter sends; Shift+Enter inserts a new line. Enter does not send while an
-  IME composition is active or while the `/`, `!`, `$` or `@` picker is open (Enter
-  picks the entry, as today). Ctrl/⌘+Enter still sends.
-- The composer hint follows the setting: "↵ to send, Shift↵ for a new line" vs
-  today's "Ctrl↵ or Meta↵ to send". The Settings › Shortcuts list shows the right key.
-- Touch devices: unchanged (no hardware Enter assumed).
+Two separate settings, both synced, both default off (upstream behaviour):
+
+- **"Send with Enter (keyboard)"**: for computers / hardware keyboards.
+  - On: Enter sends; Shift+Enter inserts a new line. Enter does not send while an IME
+    composition is active or while the `/`, `!`, `$` or `@` picker is open (Enter
+    picks the entry, as today). Ctrl/⌘+Enter still sends.
+  - Ours: **on**.
+- **"Send with Enter (touch keyboard)"**: for phones/tablets (TwiCC's existing
+  touch-device detection decides which of the two applies).
+  - Off (default): the on-screen Enter key inserts a new line, as today; send with the
+    send button.
+  - On: the on-screen Enter key sends. The message box then carries
+    `enterkeyhint="send"`, so Android keyboards (Gboard, Samsung, SwiftKey; in Chrome and
+    Firefox) show a **send arrow** instead of the return key. Off: `enterkeyhint="enter"`
+    (normal return key). New lines are still possible via the keyboard's own
+    newline/Shift if it offers one; otherwise use the setting off.
+  - Same picker / IME guards as above (no send while a word suggestion is being
+    composed or a picker is open).
+  - Ours: **off** (Enter = new line on the phone).
+- The composer hint and Settings › Shortcuts show the active behaviour ("↵ to send,
+  Shift↵ for a new line" vs "Ctrl↵ or Meta↵ to send"); on touch devices the hint is
+  unchanged (it shows no key hints today).
+- Verification adds a real-phone check: arrow shown/hidden per setting, Enter sends
+  or adds a line accordingly.
 
 ### F2. Style layers: a small theming/layout engine (fork only)
 
