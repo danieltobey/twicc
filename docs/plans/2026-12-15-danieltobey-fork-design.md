@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **REVISION 7 DRAFT — F8/F9 awaiting approval.** F1, F2, F3, F4, F6 approved
+Status: **REVISION 8 DRAFT — F8, F9, F10 awaiting approval.** F1, F2, F3, F4, F6 approved
 2026-12-15 (rev 6), built and installed. F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -158,6 +158,28 @@ open an issue first).
   placements that show it).
 - Upstream PR: would need a setting (default: title, as today); not part of our build.
 
+### F10. Drag the chat column edges to resize it *(PR, extends F6)*
+
+- When the centred chat column (F6) is on, each side of the column gets a **drag
+  handle** in the gap just outside the column's left and right edges, running the
+  height of the conversation area.
+- **Visibility:** invisible until the mouse comes within a few pixels of a column edge;
+  then a thin grip line appears and the cursor becomes ↔ (resize). Nothing shows
+  while just reading.
+- **Dragging** either handle resizes the column **symmetrically**, so it stays centred
+  (dragging the right edge out by N px widens the column by 2N). The column follows
+  the mouse live while dragging.
+- Limits: 40–120 characters (F6's range); whole characters, no 5-step snapping while
+  dragging. A width beyond what the panel can show just fills the panel, as in F6.
+- **Saved on release** into the same synced "Chat column width" setting as F6's slider
+  (one write per drag, not per pixel), so the Settings slider and every device follow.
+- **Double-click** a handle: back to the default 80 characters.
+- Esc during a drag: cancel, back to the width before the drag.
+- No handles when F6's switch is off, when the panel is narrower than the column, or on
+  touch devices (phone/tablet: the column fills the screen anyway).
+- Keyboard/accessibility: handles are focusable separators (`role="separator"`,
+  `aria-valuenow` in characters); Left/Right arrows change the width by 5.
+
 ### F4. No title prompt after the first message *(PR)* — Daniel chose option b
 
 - Today, with AI titles off, a "rename this session" dialog opens after the first
@@ -188,7 +210,7 @@ and `~/.twicc/.env`). Untouched.
 - Frontend unit tests for F1 (key handling, picker guard, hint text) and F3
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off
-  (F2, F3, F6, F8, F9).
+  (F2, F3, F6, F8, F9, F10 incl. drag/release/Esc/double-click).
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
