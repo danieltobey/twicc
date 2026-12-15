@@ -2401,6 +2401,7 @@
     "session.list.showArchived": "Archivierte Sitzungen anzeigen",
     "session.list.showAsTree": "Sitzungen als Baum anzeigen",
     "session.list.showProviderIcons": "Anbieter-Icons anzeigen",
+    "session.list.rowArchiveButton": "Archivieren-Schaltfläche in Sitzungszeilen",
     "session.list.sidebarPlacementFailed": "Die Sitzungsgruppe konnte nicht aktualisiert werden.",
     "session.list.sidebarPlacementSaved": "Sitzung gruppiert.",
     "session.list.stopping": "Wird gestoppt…",

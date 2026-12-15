@@ -541,6 +541,7 @@ const worktreeDirectoryTemplate = computed(() => store.getWorktreeDirectoryTempl
 const compactSessionList = computed(() => store.isCompactSessionList)
 const showSessionsAsTree = computed(() => store.isShowSessionsAsTree)
 const showProviderIcons = computed(() => store.isShowProviderIcons)
+const showRowArchiveButton = computed(() => store.isShowRowArchiveButton)
 const showActiveAcrossFilters = computed(() => store.isShowActiveAcrossFilters)
 const sidebarRailVisibleWhenClosed = computed(() => store.isSidebarRailVisibleWhenClosed)
 const sidebarRailShowRecents = computed(() => store.isSidebarRailShowRecents)
@@ -1213,6 +1214,10 @@ function onShowSessionsAsTreeChange(event) {
 
 function onShowProviderIconsChange(event) {
     store.setShowProviderIcons(event.target.checked)
+}
+
+function onShowRowArchiveButtonChange(event) {
+    store.setShowRowArchiveButton(event.target.checked)
 }
 
 function onShowActiveAcrossFiltersChange(event) {
@@ -1978,6 +1983,15 @@ function onChangelogClose() {
                             <wa-switch
                                 :checked="showProviderIcons"
                                 @change="onShowProviderIconsChange"
+                                size="small"
+                                class="setting-after-label"
+                            >{{ $t('common.status.enabled') }}</wa-switch>
+                        </div>
+                        <div class="setting-group">
+                            <label class="setting-group-label">{{ $t('session.list.rowArchiveButton') }}</label>
+                            <wa-switch
+                                :checked="showRowArchiveButton"
+                                @change="onShowRowArchiveButtonChange"
                                 size="small"
                                 class="setting-after-label"
                             >{{ $t('common.status.enabled') }}</wa-switch>

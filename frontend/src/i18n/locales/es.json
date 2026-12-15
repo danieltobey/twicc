@@ -2401,6 +2401,7 @@
     "session.list.showArchived": "Mostrar sesiones archivadas",
     "session.list.showAsTree": "Mostrar sesiones como árbol",
     "session.list.showProviderIcons": "Mostrar iconos de proveedores",
+    "session.list.rowArchiveButton": "Botón de archivar en las filas de sesión",
     "session.list.sidebarPlacementFailed": "No se pudo actualizar el grupo de sesiones.",
     "session.list.sidebarPlacementSaved": "Sesión agrupada.",
     "session.list.stopping": "Deteniendo…",

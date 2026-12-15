@@ -140,7 +140,7 @@ test('active preview keeps unread suppression without active row styling', () =>
         const binding = node.props.find(prop => prop.type === 7 && prop.arg?.content === name)
         return runInNewContext(`(${binding.exp.content})`, {
             ...props, showActiveStyle: row.showActiveStyle.value, selected: false, isDragPending: false, linkArmed: false, linkSource: false,
-            sidebarDropActive: false,
+            sidebarDropActive: false, showArchiveButton: false,
         })
     }
     const wrapperClasses = evaluate(element, 'class')
