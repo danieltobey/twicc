@@ -1,6 +1,7 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { getComposerPlaceholder } from '../../i18n/composerPlaceholder.js'
+import { composerEnterKeyHint, isComposerSendKey } from '../../utils/sendWithEnter.js'
 // MessageInput.vue - Text input + send/apply controls for a session.
 // Per-session agent settings (model, effort, …) live in the
 // ``useSessionAgentSettings`` composable; the trigger summary and the
@@ -441,8 +442,19 @@ const placeholderText = computed(() => {
         isDraft: isDraft.value,
         isTouchDevice: settingsStore.isTouchDevice,
         isMac: settingsStore.isMac,
+        sendWithEnter: settingsStore.isSendWithEnterActive,
     })
 })
+
+// On-screen keyboards show a send arrow instead of the return key when Enter sends.
+const enterKeyHint = computed(() => composerEnterKeyHint(
+    settingsStore.isTouchDevice && settingsStore.isSendWithEnterActive,
+))
+
+/** True while the `/`, `$`, `!` or `@` picker is open: Enter then picks an entry. */
+function isAnyPickerOpen() {
+    return !!(filePickerRef.value?.isOpen || commandPickerRef.value?.isOpen || historyPickerRef.value?.isOpen)
+}
 
 // Restore draft message when session changes
 watch(() => props.sessionId, async (newId) => {
@@ -1233,11 +1245,15 @@ function onHistoryPickerClose(payload) {
 
 /**
  * Handle keyboard shortcuts in textarea.
- * Cmd/Ctrl+Enter submits the message.
+ * Cmd/Ctrl+Enter submits the message; so does a bare Enter with "Send with
+ * Enter" (never during an IME composition or while a picker is open).
  * PageUp on first line opens message history picker.
  */
 function onKeydown(event) {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && isShortcutEnabled(SHORTCUT.SEND)) {
+    if (event.key === 'Enter' && isShortcutEnabled(SHORTCUT.SEND) && isComposerSendKey(event, {
+        sendWithEnter: settingsStore.isSendWithEnterActive,
+        pickerOpen: isAnyPickerOpen(),
+    })) {
         event.preventDefault()
         handleSend()
         return
@@ -2039,6 +2055,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             :id="textareaAnchorId"
             :value.prop="messageText"
             :placeholder="placeholderText"
+            :enterkeyhint="enterKeyHint"
             rows="3"
             resize="none"
             @input="onInput"

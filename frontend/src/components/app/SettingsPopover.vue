@@ -370,6 +370,7 @@ const shortcutGroups = computed(() => {
         t,
         mod,
         backquoteKeyLabel: backquoteKeyLabel.value,
+        sendWithEnter: store.isSendWithEnterActive,
     })
     // Splice the dynamic command activation rows into the composer group,
     // right after the "@" (insert file) row.
@@ -460,6 +461,8 @@ const extraUsageOnlyWhenNeeded = computed(() => store.isExtraUsageOnlyWhenNeeded
 // so a user browsing the Usage section doesn't miss the feature.
 const notifyOnExtraUsageStart = computed(() => store.shouldNotifyOnExtraUsageStart)
 const hideFiveHourUsage = computed(() => store.isFiveHourUsageHidden)
+const sendWithEnterKeyboard = computed(() => store.isSendWithEnterKeyboard)
+const sendWithEnterTouch = computed(() => store.isSendWithEnterTouch)
 const maxCachedSessions = computed(() => store.getMaxCachedSessions)
 const autoUnpinOnArchive = computed(() => store.isAutoUnpinOnArchive)
 // Approval timeout rule (spec docs/plans/2026-11-23-approval-timeout-setting-spec.md §3.3).
@@ -951,6 +954,14 @@ function onExtraUsageOnlyWhenNeededChange(event) {
  */
 function onHideFiveHourUsageChange(event) {
     store.setHideFiveHourUsage(event.target.checked)
+}
+
+function onSendWithEnterKeyboardChange(event) {
+    store.setSendWithEnterKeyboard(event.target.checked)
+}
+
+function onSendWithEnterTouchChange(event) {
+    store.setSendWithEnterTouch(event.target.checked)
 }
 
 /**
@@ -1944,7 +1955,7 @@ function onChangelogClose() {
                             >{{ $t('settings.sessions.diffs.sideBySide') }}</wa-switch>
                             <span class="setting-group-hint setting-after-label">{{ $t('common.display.sideBySideNarrowHint') }}</span>
                         </div>
-                        <div class="setting-group settings-before-divider">
+                        <div class="setting-group">
                             <label class="setting-group-label">{{ $t('settings.sessions.timestamps.label') }}</label>
                             <wa-switch
                                 :checked="showMessageTimestamps"
@@ -1952,6 +1963,22 @@ function onChangelogClose() {
                                 size="small"
                                 class="setting-after-label"
                             >{{ $t('settings.sessions.timestamps.showTime') }}</wa-switch>
+                        </div>
+                        <div class="setting-group settings-before-divider">
+                            <label class="setting-group-label">{{ $t('settings.sessions.sendWithEnter.label') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
+                            <wa-switch
+                                :checked="sendWithEnterKeyboard"
+                                @change="onSendWithEnterKeyboardChange"
+                                size="small"
+                                class="setting-after-label"
+                            >{{ $t('settings.sessions.sendWithEnter.keyboard') }}</wa-switch>
+                            <wa-switch
+                                :checked="sendWithEnterTouch"
+                                @change="onSendWithEnterTouchChange"
+                                size="small"
+                                class="setting-after-label"
+                            >{{ $t('settings.sessions.sendWithEnter.touch') }}</wa-switch>
+                            <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.sendWithEnter.hint') }}</span>
                         </div>
                         <wa-divider></wa-divider>
                         <h4 class="settings-group-title">{{ $t('settings.sessions.groups.list') }}</h4>

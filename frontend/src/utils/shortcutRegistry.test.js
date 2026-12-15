@@ -78,3 +78,12 @@ test('SHORTCUT_ROWS matches SHORTCUT: every id once, toggleable except terminalE
     assert.deepEqual([...ids].sort(), Object.values(SHORTCUT).sort())
     for (const r of SHORTCUT_ROWS) assert.equal(r.toggleable, r.id !== 'terminalEof')
 })
+
+test('buildShortcutGroups: the send row follows "Send with Enter"', () => {
+    const send = opts => allRows(buildShortcutGroups({ ...ctx(), ...opts })).find(r => r.id === SHORTCUT.SEND)
+    assert.deepEqual(send({}).keys, ['Ctrl', '↵'])
+    assert.equal(send({}).description, 'settings.shortcuts.send')
+    assert.deepEqual(send({ sendWithEnter: true }).keys, ['↵'])
+    assert.equal(send({ sendWithEnter: true }).description, 'settings.shortcuts.sendWithEnter')
+    assert.equal(send({ sendWithEnter: true }).toggleable, true)
+})

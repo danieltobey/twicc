@@ -51,6 +51,8 @@ GENERIC_KEY_DESCRIPTIONS: dict[str, str] = {
     "notifyOnExtraUsageStart": "Master switch for the 'extra usage started' alert (in-app + external push).",
     "hideFiveHourUsage": "Hide the 5-hour usage quota (some plans have no 5-hour window).",
     "sortProjectsAlphabetically": "Sort the project lists alphabetically by name instead of by most recent activity (the sidebar rail keeps activity order).",
+    "sendWithEnterKeyboard": "Send messages with Enter from a hardware keyboard; Shift+Enter inserts a new line (Ctrl/Meta+Enter always sends).",
+    "sendWithEnterTouch": "Send messages with the Enter key of an on-screen (touch) keyboard, which then shows a send arrow.",
     "telemetryEnabled": "Send anonymous usage statistics (no content, ever).",
     "telemetryNoticeSeen": "One-time telemetry notice acknowledged.",
     "allowAgentSessionShares": "Let agents create session shares in their own spawn subtree, revoke any session share, and read every session share URL.",

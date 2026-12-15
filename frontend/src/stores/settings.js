@@ -132,6 +132,11 @@ export const SETTINGS_SCHEMA = {
     hideFiveHourUsage: null,
     // Synced: sort the project lists by name instead of by activity (backend default: false).
     sortProjectsAlphabetically: null,
+    // Synced: a bare Enter sends the message, with a hardware keyboard / an
+    // on-screen (touch) keyboard. The device's touch detection picks which
+    // one applies (backend default: false for both).
+    sendWithEnterKeyboard: null,
+    sendWithEnterTouch: null,
     // Agent-created shares (design 2026-08-10): opt-in gates, default off.
     allowAgentSessionShares: null,
     allowAgentArtifactShares: null,
@@ -211,6 +216,8 @@ const SETTINGS_VALIDATORS = {
     showArchivedSessions: (v) => typeof v === 'boolean',
     showArchivedProjects: (v) => typeof v === 'boolean',
     sortProjectsAlphabetically: (v) => typeof v === 'boolean',
+    sendWithEnterKeyboard: (v) => typeof v === 'boolean',
+    sendWithEnterTouch: (v) => typeof v === 'boolean',
     showArchivedWorkspaces: (v) => typeof v === 'boolean',
     showActiveAcrossFilters: (v) => typeof v === 'boolean',
     showSessionsAsTree: (v) => typeof v === 'boolean',
@@ -436,6 +443,15 @@ export const useSettingsStore = defineStore('settings', {
         isShowArchivedProjects: (state) => state.showArchivedProjects,
         // Null (backend defaults not received yet) resolves as false.
         isSortProjectsAlphabetically: (state) => state.sortProjectsAlphabetically === true,
+        isSendWithEnterKeyboard: (state) => state.sendWithEnterKeyboard === true,
+        isSendWithEnterTouch: (state) => state.sendWithEnterTouch === true,
+        /**
+         * Whether a bare Enter sends in the composer on this device: the
+         * touch detection picks the touch or the keyboard setting.
+         */
+        isSendWithEnterActive: (state) => (state._isTouchDevice
+            ? state.sendWithEnterTouch === true
+            : state.sendWithEnterKeyboard === true),
         isShowArchivedWorkspaces: (state) => state.showArchivedWorkspaces,
         isShowActiveAcrossFilters: (state) => state.showActiveAcrossFilters,
         isShowSessionsAsTree: (state) => state.showSessionsAsTree,
@@ -1011,6 +1027,26 @@ export const useSettingsStore = defineStore('settings', {
         },
 
         /**
+         * Send with a bare Enter from a hardware keyboard (Shift+Enter = new line).
+         * @param {boolean} enabled
+         */
+        setSendWithEnterKeyboard(enabled) {
+            if (SETTINGS_VALIDATORS.sendWithEnterKeyboard(enabled)) {
+                this.sendWithEnterKeyboard = enabled
+            }
+        },
+
+        /**
+         * Send with the Enter key of an on-screen (touch) keyboard.
+         * @param {boolean} enabled
+         */
+        setSendWithEnterTouch(enabled) {
+            if (SETTINGS_VALIDATORS.sendWithEnterTouch(enabled)) {
+                this.sendWithEnterTouch = enabled
+            }
+        },
+
+        /**
          * Set show archived workspaces mode.
          * This setting is not exposed in the settings panel — it is only
          * toggled from the workspace list UI.
@@ -1421,6 +1457,8 @@ export function initSettings() {
             showArchivedSessions: store.showArchivedSessions,
             showArchivedProjects: store.showArchivedProjects,
             sortProjectsAlphabetically: store.sortProjectsAlphabetically,
+            sendWithEnterKeyboard: store.sendWithEnterKeyboard,
+            sendWithEnterTouch: store.sendWithEnterTouch,
             showArchivedWorkspaces: store.showArchivedWorkspaces,
             showActiveAcrossFilters: store.showActiveAcrossFilters,
             showSessionsAsTree: store.showSessionsAsTree,
