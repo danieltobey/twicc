@@ -3661,6 +3661,8 @@
     "settings.titles.automaticTitlesHint": "Applique un titre dès le premier message, sans ouvrir le dialogue de renommage.",
     "settings.titles.automaticUpdates": "Actualiser les titres automatiques",
     "settings.titles.automaticUpdatesHint": "Adapte les titres à l'évolution de la conversation. Les titres validés manuellement restent inchangés.",
+    "settings.titles.askAfterFirstMessage": "Demander un titre après le premier message",
+    "settings.titles.askAfterFirstMessageHint": "Ouvre le dialogue de renommage à l'envoi du premier message d'une nouvelle session. Désactivé : la session garde un titre tiré de son premier message, et vous pouvez la renommer à tout moment. Sans effet quand les nouvelles sessions sont titrées automatiquement.",
     "settings.titles.model.disabledProviderHint": "Votre choix est conservé et reviendra dès que vous réactiverez son fournisseur.",
     "settings.titles.model.fallbackHint": "Si le modèle sélectionné ne peut pas être utilisé — désactivé, quota dépassé ou en échec — TwiCC génère le titre avec un autre modèle, lorsqu'il y en a un de disponible.",
     "settings.titles.model.followProvider": "Suivre le fournisseur de la session",

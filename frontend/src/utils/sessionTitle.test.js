@@ -43,7 +43,11 @@ function runNeedsTitle(_session, settings = enabled) {
     const code = draftTitle.slice(start, draftTitle.indexOf('\n// ', start)).replace('export function', 'function')
     new Function('useSettingsStore', 'openDialog',
         `${code}; handleDraftNeedsTitle(() => openDialog({ showHint: true }))`)(
-        () => ({ isTitleAutoApply: settings.titleAutoApply, isTitleGenerationEnabled: settings.titleGenerationEnabled }),
+        () => ({
+            isTitleAutoApply: settings.titleAutoApply,
+            isTitleGenerationEnabled: settings.titleGenerationEnabled,
+            isTitleAskAfterFirstMessage: settings.titleAskAfterFirstMessage,
+        }),
         options => calls.push(['dialog', options]),
     )
     return calls
@@ -65,6 +69,21 @@ test('a draft opens the rename dialog with automatic titles off and returns with
     }
     // The backend titles the session once it exists: nothing to do in the browser.
     assert.deepEqual(runNeedsTitle({ draft: true }, enabled), [])
+})
+
+test('the first-message prompt setting skips only the rename dialog', () => {
+    const manual = { titleAutoApply: false, titleGenerationEnabled: false }
+    // Default (true) and not yet loaded (null) keep the upstream dialog.
+    for (const ask of [true, null]) {
+        assert.deepEqual(runNeedsTitle({ draft: true }, { ...manual, titleAskAfterFirstMessage: ask }), [
+            ['dialog', { showHint: true }],
+        ])
+    }
+    assert.deepEqual(runNeedsTitle({ draft: true }, { ...manual, titleAskAfterFirstMessage: false }), [])
+    // Automatic titles never open the dialog, whatever this setting says.
+    assert.deepEqual(runNeedsTitle({ draft: true }, { ...enabled, titleAskAfterFirstMessage: true }), [])
+    assert.match(read('../components/app/SettingsPopover.vue'),
+        /:checked="titleAskAfterFirstMessage"[\s\S]*?>\{\{ \$t\('settings\.titles\.askAfterFirstMessage'\) \}\}<\/wa-switch>/)
 })
 
 test('either disabled setting keeps the contextual rename dialog', () => {

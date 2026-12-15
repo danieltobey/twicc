@@ -3661,6 +3661,8 @@
     "settings.titles.automaticTitlesHint": "Applies a title from the first message, without opening the rename dialog.",
     "settings.titles.automaticUpdates": "Keep automatic titles up to date",
     "settings.titles.automaticUpdatesHint": "Adapts titles as the conversation evolves. Manually saved titles stay unchanged.",
+    "settings.titles.askAfterFirstMessage": "Ask for a title after the first message",
+    "settings.titles.askAfterFirstMessageHint": "Opens the rename dialog when you send the first message of a new session. Off: the session keeps a title taken from its first message, and you can rename it at any time. Not used while new sessions are titled automatically.",
     "settings.titles.model.disabledProviderHint": "Your choice is kept, and comes back as soon as you enable its provider again.",
     "settings.titles.model.fallbackHint": "If the selected model cannot be used — disabled, over quota, or failing — TwiCC generates the title with another model, when one is available.",
     "settings.titles.model.followProvider": "Follow session provider",

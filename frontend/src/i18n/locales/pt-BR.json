@@ -3661,6 +3661,8 @@
     "settings.titles.automaticTitlesHint": "Aplica um título a partir da primeira mensagem, sem abrir o diálogo de renomeação.",
     "settings.titles.automaticUpdates": "Manter os títulos automáticos atualizados",
     "settings.titles.automaticUpdatesHint": "Adapta os títulos à evolução da conversa. Os títulos salvos manualmente permanecem inalterados.",
+    "settings.titles.askAfterFirstMessage": "Pedir um título após a primeira mensagem",
+    "settings.titles.askAfterFirstMessageHint": "Abre o diálogo de renomeação ao enviar a primeira mensagem de uma nova sessão. Desativado: a sessão mantém um título tirado da primeira mensagem, e você pode renomeá-la a qualquer momento. Não é usado enquanto novas sessões são intituladas automaticamente.",
     "settings.titles.model.disabledProviderHint": "Sua escolha é mantida e volta a ser usada assim que você reativar o provedor.",
     "settings.titles.model.fallbackHint": "Se o modelo selecionado não puder ser usado — desativado, sem cota ou com falha — o TwiCC gera o título com outro modelo, quando disponível.",
     "settings.titles.model.followProvider": "Seguir o provedor da sessão",

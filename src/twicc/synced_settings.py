@@ -64,6 +64,9 @@ _GENERIC_SYNCED_SETTINGS_DEFAULTS: dict = {
     "titleGenerationEnabled": True,
     "titleAutoApply": True,
     "titleAutoUpdate": True,
+    # Open the rename dialog after the first message of a new session when
+    # automatic titles are off (frontend only; no effect on the backend).
+    "titleAskAfterFirstMessage": True,
     "titleSuggestionModel": "provider",
     "titleSystemPrompt": (
         "Write a title for a coding-agent session, from the user messages below.\n"

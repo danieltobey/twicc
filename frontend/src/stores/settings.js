@@ -110,6 +110,7 @@ export const SETTINGS_SCHEMA = {
     titleGenerationEnabled: null,
     titleAutoApply: null,
     titleAutoUpdate: null,
+    titleAskAfterFirstMessage: null,
     titleSuggestionModel: null,
     summaryModel: null,
     timelineSummaryEnabled: null,
@@ -172,6 +173,7 @@ const SETTINGS_VALIDATORS = {
     titleGenerationEnabled: (v) => typeof v === 'boolean',
     titleAutoApply: (v) => typeof v === 'boolean',
     titleAutoUpdate: (v) => typeof v === 'boolean',
+    titleAskAfterFirstMessage: (v) => typeof v === 'boolean',
     titleSuggestionModel: (v) => resolveTitleSuggestionModel(v) === v,
     summaryModel: (v) => ['auto', 'haiku', 'luna', 'openrouter'].includes(v),
     timelineSummaryEnabled: (v) => typeof v === 'boolean',
@@ -382,6 +384,7 @@ export const useSettingsStore = defineStore('settings', {
         isTitleGenerationEnabled: (state) => state.titleGenerationEnabled,
         isTitleAutoApply: (state) => state.titleAutoApply,
         isTitleAutoUpdate: (state) => state.titleAutoUpdate,
+        isTitleAskAfterFirstMessage: (state) => state.titleAskAfterFirstMessage,
         getTitleSuggestionModel: (state) => resolveTitleSuggestionModel(state.titleSuggestionModel),
         /**
          * The title model actually in use: the stored one, unless its provider
@@ -597,6 +600,16 @@ export const useSettingsStore = defineStore('settings', {
         setTitleAutoUpdate(enabled) {
             if (SETTINGS_VALIDATORS.titleAutoUpdate(enabled)) {
                 this.titleAutoUpdate = enabled
+            }
+        },
+
+        /**
+         * Toggle the rename dialog opened after the first message of a new session.
+         * @param {boolean} enabled
+         */
+        setTitleAskAfterFirstMessage(enabled) {
+            if (SETTINGS_VALIDATORS.titleAskAfterFirstMessage(enabled)) {
+                this.titleAskAfterFirstMessage = enabled
             }
         },
 
@@ -1387,6 +1400,7 @@ export function initSettings() {
             titleGenerationEnabled: store.titleGenerationEnabled,
             titleAutoApply: store.titleAutoApply,
             titleAutoUpdate: store.titleAutoUpdate,
+            titleAskAfterFirstMessage: store.titleAskAfterFirstMessage,
             titleSuggestionModel: store.getTitleSuggestionModel,
             summaryModel: store.summaryModel,
             timelineSummaryEnabled: store.timelineSummaryEnabled,
