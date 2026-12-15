@@ -68,9 +68,8 @@ export const SETTINGS_SCHEMA = {
     showRowArchiveButton: false,
     // Local: show the latest message under the title of the sidebar session rows (normal view).
     showLatestMessagePreview: false,
-    // Local: scroll the chat when the user sends a message (the sent message goes to the upper half of the view). Off = the view stays put.
-    // Fork (F23): off by default in the `daniel` branch (Daniel's install); the feature branch keeps true.
-    scrollOnSend: false,
+    // Local: new messages (sent or arriving) scroll the chat only when the end of the chat is visible. Off = upstream (a send always scrolls).
+    scrollOnlyAtEnd: true,
     sidebarRailVisibleWhenClosed: true,
     // Local: list the recently used projects and workspaces in the icon bar.
     sidebarRailShowRecents: false,
@@ -229,7 +228,7 @@ const SETTINGS_VALIDATORS = {
     showProviderIcons: (v) => typeof v === 'boolean',
     showRowArchiveButton: (v) => typeof v === 'boolean',
     showLatestMessagePreview: (v) => typeof v === 'boolean',
-    scrollOnSend: (v) => typeof v === 'boolean',
+    scrollOnlyAtEnd: (v) => typeof v === 'boolean',
     sidebarRailVisibleWhenClosed: (v) => typeof v === 'boolean',
     sidebarRailShowRecents: (v) => typeof v === 'boolean',
     reduceEffects: (v) => typeof v === 'boolean',
@@ -464,7 +463,7 @@ export const useSettingsStore = defineStore('settings', {
         isShowProviderIcons: (state) => state.showProviderIcons,
         isShowRowArchiveButton: (state) => state.showRowArchiveButton,
         isShowLatestMessagePreview: (state) => state.showLatestMessagePreview,
-        isScrollOnSend: (state) => state.scrollOnSend,
+        isScrollOnlyAtEnd: (state) => state.scrollOnlyAtEnd,
         isSidebarRailVisibleWhenClosed: (state) => state.sidebarRailVisibleWhenClosed,
         isSidebarRailShowRecents: (state) => state.sidebarRailShowRecents,
         isReduceEffects: (state) => state.reduceEffects,
@@ -989,12 +988,12 @@ export const useSettingsStore = defineStore('settings', {
         },
 
         /**
-         * Scroll the chat when the user sends a message. Local-only; on by default.
+         * Scroll for new messages only when the end of the chat is visible. Local-only; on by default.
          * @param {boolean} enabled
          */
-        setScrollOnSend(enabled) {
-            if (SETTINGS_VALIDATORS.scrollOnSend(enabled)) {
-                this.scrollOnSend = enabled
+        setScrollOnlyAtEnd(enabled) {
+            if (SETTINGS_VALIDATORS.scrollOnlyAtEnd(enabled)) {
+                this.scrollOnlyAtEnd = enabled
             }
         },
 
@@ -1574,7 +1573,7 @@ export function initSettings() {
             showProviderIcons: store.showProviderIcons,
             showRowArchiveButton: store.showRowArchiveButton,
             showLatestMessagePreview: store.showLatestMessagePreview,
-            scrollOnSend: store.scrollOnSend,
+            scrollOnlyAtEnd: store.scrollOnlyAtEnd,
             sidebarRailVisibleWhenClosed: store.sidebarRailVisibleWhenClosed,
             sidebarRailShowRecents: store.sidebarRailShowRecents,
             reduceEffects: store.reduceEffects,

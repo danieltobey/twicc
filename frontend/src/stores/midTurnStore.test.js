@@ -57,7 +57,7 @@ function getter(name) {
 
 let serial = 0
 function fixture({ state = PROCESS_STATE.ASSISTANT_TURN, itemsLength = 7, lastLine = 9, stubFailure = false,
-    realAnchor = false, records = new Map(), scrollOnSend = true } = {}) {
+    realAnchor = false, records = new Map(), scrollOnlyAtEnd = true, endVisible = true } = {}) {
     const calls = { follow: [], anchor: [], optimistic: [], recompute: 0, clearedOptimistic: 0, failures: [], saved: [], inflightAtFailure: [] }
     const helpers = { buildOptimisticUserMessageContent: text => ({ text }), extractUserMessageText: parsed => parsed?.text }
     const inflightSends = new Map()
@@ -78,7 +78,8 @@ function fixture({ state = PROCESS_STATE.ASSISTANT_TURN, itemsLength = 7, lastLi
             return records.get(id)
         },
         followSendAnchor, createSendAnchor, moveSessionKeyed, shouldAnchorSend,
-        useSettingsStore: () => ({ isScrollOnSend: scrollOnSend }),
+        useSettingsStore: () => ({ isScrollOnlyAtEnd: scrollOnlyAtEnd }),
+        isEndVisible: () => endVisible,
         hasContent, debugAppendSafeSessions: new Set(), failedSendHealsWith, retainsAsyncQuestionSend,
         inflightSendMatchKey: entry => entry?.text ? 't:' + entry.text : null,
         deleteInflightSend: async id => { records.delete(id) },
@@ -118,7 +119,7 @@ function fixture({ state = PROCESS_STATE.ASSISTANT_TURN, itemsLength = 7, lastLi
             sessions: { s: { id: 's', provider: 'codex', last_line: lastLine } },
             sessionItems: { s: Array.from({ length: itemsLength }, (_, i) => ({ line_num: i + 1 })) },
             processStates: { s: { state } },
-            localState: { midTurnMessages: {}, optimisticMessages: {}, failedSends: {}, draftAliases: {}, sendAnchors: {}, sendPins: {} },
+            localState: { midTurnMessages: {}, optimisticMessages: {}, failedSends: {}, draftAliases: {}, sendAnchors: {} },
         }),
         actions: {
             ...actions,
@@ -533,18 +534,17 @@ test('registerOutgoingSend sets the anchor for every visible outgoing bubble', (
     assert.deepEqual(idleCommand.calls.anchor, [['s', SYNTHETIC_ITEM.OPTIMISTIC_USER_MESSAGE.lineNum, 'r1']], 'an idle / command shows the idle bubble')
 })
 
-test('registerOutgoingSend with "scroll on send" off sets no anchor, only a send pin (F23)', () => {
-    const idle = fixture({ state: PROCESS_STATE.USER_TURN, scrollOnSend: false })
-    idle.store.registerOutgoingSend('s', 'p', 'r1', { text: 'hello' })
-    assert.deepEqual(idle.calls.anchor, [])
-    assert.equal(typeof idle.store.localState.sendPins.s, 'number')
-    const midTurn = fixture({ scrollOnSend: false })
-    midTurn.store.registerOutgoingSend('s', 'p', 'r1', { text: 'hello' })
-    assert.deepEqual(midTurn.calls.anchor, [])
-    assert.equal(typeof midTurn.store.localState.sendPins.s, 'number')
-    const command = fixture({ scrollOnSend: false })
-    command.store.registerOutgoingSend('s', 'p', 'r1', { text: '/x' })
-    assert.equal(command.store.localState.sendPins.s, undefined, 'a send without a bubble pins nothing')
+test('registerOutgoingSend anchors only when the end was visible, or with the setting off (F23)', () => {
+    const away = fixture({ state: PROCESS_STATE.USER_TURN, endVisible: false })
+    away.store.registerOutgoingSend('s', 'p', 'r1', { text: 'hello' })
+    assert.deepEqual(away.calls.anchor, [], 'a reader higher up gets no anchor')
+    assert.equal(away.calls.optimistic.length, 1, 'the bubble still appears')
+    const awayMidTurn = fixture({ endVisible: false })
+    awayMidTurn.store.registerOutgoingSend('s', 'p', 'r1', { text: 'hello' })
+    assert.deepEqual(awayMidTurn.calls.anchor, [])
+    const upstream = fixture({ state: PROCESS_STATE.USER_TURN, endVisible: false, scrollOnlyAtEnd: false })
+    upstream.store.registerOutgoingSend('s', 'p', 'r1', { text: 'hello' })
+    assert.equal(upstream.calls.anchor.length, 1, 'setting off = upstream: always anchors')
 })
 
 // The real recomputeVisualItems, sliced like sessionEvents.integration.test.js.
