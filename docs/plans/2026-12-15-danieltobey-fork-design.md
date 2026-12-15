@@ -354,7 +354,7 @@ message. this should be a setting. it should display in the hint text of the edi
   a `/ $ ! @` picker is open.
 - "The agent's latest message": the last assistant text block of the main chat (not tool
   calls, not the user's own message). If there is none, End behaves as usual.
-- The placeholder (hint text) of the message box gains the hint (e.g. "End: latest reply"),
+- The placeholder (hint text) of the message box, also while the agent is working (the key still works then), gains the hint (e.g. "End: latest reply"),
   shown only when the setting is on, in the same style as the existing hints, in all 6
   locales. Not on touch devices (no End key).
 - Open question 2 (default chosen: the key press is consumed only when it jumps).
