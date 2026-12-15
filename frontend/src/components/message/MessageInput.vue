@@ -46,17 +46,12 @@ import FilePickerPopup from '../files/FilePickerPopup.vue'
 import CommandPickerPopup from './CommandPickerPopup.vue'
 import MessageHistoryPickerPopup from './MessageHistoryPickerPopup.vue'
 import MessageSnippetsBar from './MessageSnippetsBar.vue'
-import MessageSnippetsDialog from './MessageSnippetsDialog.vue'
 import AgentSettingsSummary from './AgentSettingsSummary.vue'
 import ContextUsageRing from './ContextUsageRing.vue'
 import AgentSettingsPopover from './AgentSettingsPopover.vue'
 import CollapsedBar from './CollapsedBar.vue'
 import AsyncQuestions from './AsyncQuestions.vue'
 import { ASYNC_QUESTION_RECOVERY_NOTICE_KEY, ASYNC_QUESTION_RECOVERY_NOTICE, classifyAsyncQuestionSend, prepareAsyncQuestionSend } from '../../utils/asyncQuestions.js'
-import { useMessageSnippetsStore } from '../../stores/messageSnippets'
-import { useWorkspacesStore } from '../../stores/workspaces'
-import { mapGroupedEntries } from '../../utils/snippetGroups'
-import { getUnavailablePlaceholders, resolveSnippetText } from '../../utils/snippetPlaceholders'
 import { padInsertion } from '../../utils/sessionLink.js'
 import { SHORTCUT, commandActivationShortcutId, isGoPendingChord } from '../../utils/shortcutRegistry.js'
 import { isShortcutEnabled } from '../../utils/shortcutGate.js'
@@ -162,7 +157,6 @@ const {
     isStarting,
     processState,
     isContextMaxForced,
-    hasDropdownsChanged,
     hasSettingsChanged,
 } = settings
 
@@ -260,6 +254,7 @@ const commandActivationChars = computed(() => {
     const helpers = getProviderHelpers(session.value?.provider)
     return helpers?.getCommandActivationChars() ?? []
 })
+const footerActivationChars = computed(() => commandActivationChars.value.filter(char => char !== '/' && char !== '$'))
 
 // Local state for the textarea
 const messageText = ref('')
@@ -287,9 +282,6 @@ const COLLAPSE_THRESHOLD_RATIO = 0.25
 const collapseButtonId = useId()
 const sendingLockedId = useId()
 let collapseResizeObserver = null
-
-// Message snippets dialog
-const messageSnippetsDialogRef = ref(null)
 
 // File picker popup state (@ mention)
 const filePickerRef = ref(null)
@@ -1788,84 +1780,6 @@ function handleCancel() {
     }
 }
 
-/** Clear the textarea text and its stored draft message. */
-async function clearText() {
-    if (!messageText.value) return
-    messageText.value = ''
-    store.clearDraftMessage(props.sessionId)
-    if (textareaRef.value) {
-        textareaRef.value.value = ''
-        const inner = textareaRef.value.shadowRoot?.querySelector('textarea')
-        if (inner) inner.value = ''
-        await nextTick()
-        adjustTextareaHeight()
-    }
-}
-
-/** Clear the attachments: the composer's staged refs are released. */
-function clearAttachments() {
-    if (attachmentCount.value > 0) {
-        store.releaseComposerAttachments(props.sessionId)
-    }
-}
-
-/** Restore dropdowns to their reference values (active process or DB, including null). */
-function resetSettings() {
-    if (hasDropdownsChanged.value) {
-        settings.restoreSettings()
-    }
-}
-
-/**
- * On a touch device the tap leaves focus on the button and the keyboard stays
- * closed, so the user has to tap the textarea again to keep writing. Put the
- * caret back in the emptied textarea. Callers use it only when text or
- * attachments were actually cleared: a settings-only reset must not pop the
- * keyboard. Pointer devices keep the current focus (the caret is one click away).
- */
-function refocusAfterClear() {
-    if (settingsStore.isTouchDevice) {
-        requestFocus()
-    }
-}
-
-/**
- * Reset the form to its initial state: clear textarea text and attachments,
- * and restore dropdowns to their active (server-side) values.
- */
-async function handleReset() {
-    const hadComposerContent = Boolean(messageText.value) || attachmentCount.value > 0
-    await clearText()
-    clearAttachments()
-    resetSettings()
-    if (hadComposerContent) refocusAfterClear()
-}
-
-// Entries of the clear menu (the arrow next to the Cancel/Clear/Reset button).
-// Each entry exists only when it has an effect.
-const canClearText = computed(() => Boolean(messageText.value))
-const canClearAttachments = computed(() => attachmentCount.value > 0)
-const canResetSettings = computed(() => hasDropdownsChanged.value)
-const clearMenuEntryCount = computed(() =>
-    Number(canClearText.value) + Number(canClearAttachments.value) + Number(canResetSettings.value)
-)
-// A draft's main button leaves the draft, so a single entry is already a
-// different action. Otherwise one entry would duplicate the main button.
-const showClearMenu = computed(() => clearMenuEntryCount.value >= (isDraft.value ? 1 : 2))
-const showClearButtons = computed(() =>
-    (isDraft.value && !isVirtualDraft.value) || Boolean(messageText.value.trim()) || attachmentCount.value > 0 || hasDropdownsChanged.value
-)
-
-async function handleClearTextFromMenu() {
-    await clearText()
-    refocusAfterClear()
-}
-
-function handleClearAttachmentsFromMenu() {
-    clearAttachments()
-    refocusAfterClear()
-}
-
 /**
  * Insert text at the current cursor position in the textarea.
  * If no cursor position is available, appends to the end.
@@ -1932,92 +1846,6 @@ function addAllCommentsToMessage() {
     if (comments.length === 0) return
     insertTextAtCursor(formatAllComments(comments) + '\n')
     codeCommentsStore.removeAllSessionComments(props.projectId, props.sessionId)
-}
-
-// ── Message snippets ────────────────────────────────────────────────
-const messageSnippetsStore = useMessageSnippetsStore()
-
-const snippetGroupContext = computed(() => [
-    props.sessionId, props.projectId, session.value?.provider, route.query.workspace, collapsed.value,
-])
-
-/** Placeholder resolution context (same shape as terminal uses). */
-const placeholderContext = computed(() => {
-    const s = session.value
-    const pid = props.projectId
-    const project = pid ? store.getProject(pid) : null
-    const projectName = pid ? store.getProjectDisplayName(pid) : null
-    return { session: s, project, projectName }
-})
-
-/**
- * Project id used to SELECT which snippet lists to show: in a worktree session
- * we borrow the main repository's workspaces and project-scoped snippets (a
- * worktree has none of its own). Placeholders are still resolved against the
- * real session project (see `placeholderContext`), not this one.
- */
-const snippetListProjectId = computed(() => store.getMainRepoProjectId(props.projectId))
-
-/** Workspace IDs for snippet display: active workspace, or all workspaces containing the (main repo) project. */
-const snippetWorkspaceIds = computed(() => {
-    const wsId = route.query.workspace
-    if (wsId) return [wsId]
-    if (!snippetListProjectId.value) return []
-    const workspacesStore = useWorkspacesStore()
-    return workspacesStore.getWorkspacesForProject(snippetListProjectId.value).map(ws => ws.id)
-})
-
-/** Snippets for this project, enriched with _disabled / _disabledReason for unresolvable placeholders. */
-const snippetsForProject = computed(() => {
-    const raw = snippetListProjectId.value ? messageSnippetsStore.getSnippetsForProject(snippetListProjectId.value, snippetWorkspaceIds.value) : []
-    const ctx = placeholderContext.value
-
-    return mapGroupedEntries(raw, snippet => {
-        const placeholders = snippet.placeholders || []
-        if (placeholders.length === 0) return snippet
-        const unavailable = getUnavailablePlaceholders(placeholders, ctx)
-        if (unavailable.length === 0) return snippet
-        return {
-            ...snippet,
-            _disabled: true,
-            _disabledReason: t('composer.snippets.unavailablePlaceholders', { placeholders: new Intl.ListFormat(locale.value, { style: 'long', type: 'conjunction' }).format(unavailable.map(p => t(p.labelKey))) }),
-        }
-    })
-})
-
-function handleSnippetPress(snippet) {
-    const placeholders = snippet.placeholders || []
-    const resolved = resolveSnippetText(snippet.text, placeholders, placeholderContext.value)
-    insertTextAtCursor(resolved)
-}
-
-/**
- * Touch long-press on a snippet: insert and send in one gesture, without ever
- * focusing the textarea (no on-screen keyboard, no layout resize). When the
- * send is not available the gesture degrades to a plain press, so the text
- * still lands in the composer and the user sees why nothing was sent.
- */
-function handleSnippetLongPress(snippet) {
-    const placeholders = snippet.placeholders || []
-    const resolved = resolveSnippetText(snippet.text, placeholders, placeholderContext.value)
-    // Mirrors the Send button's own disabled condition; the empty-text part of
-    // it is satisfied by the insertion below, hence the `resolved` check here.
-    if (props.sendingLocked || isDisabled.value || !attachmentsReady.value || !resolved.trim()) {
-        insertTextAtCursor(resolved)
-        return
-    }
-    // `updateTextareaContent` writes `messageText` synchronously, so `handleSend`
-    // already sees the inserted text.
-    insertTextAtCursor(resolved, { focus: false })
-    handleSend('queue')
-}
-
-function handleSnippetDisabledPress(snippet) {
-    toast(snippet._disabledReason || t('composer.snippets.placeholdersUnavailable'), { variant: 'warning' })
-}
-
-function openMessageSnippetsDialog() {
-    messageSnippetsDialogRef.value?.open()
 }
 
 function getSessionSetting(key) {
@@ -2174,28 +2002,15 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
 
         <!-- Message snippets bar -->
         <MessageSnippetsBar
-            :snippets="snippetsForProject"
-            :context="snippetGroupContext"
+            hide-snippets
             :show-history-button="!isDraft"
-            :activation-chars="commandActivationChars"
+            :activation-chars="footerActivationChars"
             :can-open-command="messageText.length === 0"
-            :show-at-button="filePathsAvailable"
-            @snippet-press="handleSnippetPress"
-            @snippet-long-press="handleSnippetLongPress"
-            @snippet-disabled-press="handleSnippetDisabledPress"
-            @manage-snippets="openMessageSnippetsDialog"
+            :show-at-button="false"
             @open-history="openHistoryFromButton"
             @open-command="openCommandFromButton"
             @open-at="openAtFromButton"
         />
-
-        <!-- Message snippets dialog (teleported out of the flex container) -->
-        <Teleport to="body">
-            <MessageSnippetsDialog
-                ref="messageSnippetsDialogRef"
-                :current-project-id="snippetListProjectId"
-            />
-        </Teleport>
 
         <div class="message-input-toolbar">
             <!-- Attachments row: button on left, thumbnails on right -->
@@ -2301,10 +2116,6 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                     :sending-locked="sendingLocked"
                 />
 
-                <!-- Cancel (draft) / Reset / Clear button, with an arrow menu to clear
-                     only the text, only the attachments or only the settings. The main
-                     button keeps its action: Cancel leaves the draft; "Reset" (settings
-                     changed) or "Clear" (only text/attachments) clears everything. -->
                 <wa-button
                     v-if="keepDraftAction && isDraft && !isVirtualDraft"
                     variant="neutral"
@@ -2316,53 +2127,17 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                     <wa-icon name="floppy-disk" variant="regular"></wa-icon>
                     <span>{{ $t('composer.actions.keepDraft') }}</span>
                 </wa-button>
-                <wa-button-group v-if="showClearButtons" :label="$t('composer.actions.clear')" class="clear-group">
-                    <wa-button
-                        v-if="isDraft && !isVirtualDraft"
-                        variant="neutral"
-                        appearance="outlined"
-                        @click="handleCancel"
-                        size="small"
-                        class="cancel-button"
-                    >
-                        <wa-icon name="xmark" variant="classic"></wa-icon>
-                        <span>{{ $t('common.actions.cancel') }}</span>
-                    </wa-button>
-                    <wa-button
-                        v-else
-                        variant="neutral"
-                        appearance="outlined"
-                        @click="handleReset"
-                        size="small"
-                        class="reset-button"
-                    >
-                        <wa-icon name="xmark" variant="classic"></wa-icon>
-                        <span>{{ hasDropdownsChanged ? $t('composer.actions.reset') : $t('composer.actions.clear') }}</span>
-                    </wa-button>
-                    <wa-dropdown v-if="showClearMenu" placement="top-end">
-                        <wa-button
-                            slot="trigger"
-                            variant="neutral"
-                            appearance="outlined"
-                            size="small"
-                            class="clear-menu-button"
-                        >
-                            <wa-icon name="chevron-up" :label="$t('composer.actions.clearMenu')" variant="classic"></wa-icon>
-                        </wa-button>
-                        <wa-dropdown-item v-if="canClearText" @click="handleClearTextFromMenu">
-                            <wa-icon slot="icon" name="xmark" variant="classic"></wa-icon>
-                            {{ $t('composer.actions.clearText') }}
-                        </wa-dropdown-item>
-                        <wa-dropdown-item v-if="canClearAttachments" @click="handleClearAttachmentsFromMenu">
-                            <wa-icon slot="icon" name="xmark" variant="classic"></wa-icon>
-                            {{ $t('composer.actions.clearAttachments') }}
-                        </wa-dropdown-item>
-                        <wa-dropdown-item v-if="canResetSettings" @click="resetSettings">
-                            <wa-icon slot="icon" name="arrow-rotate-left" variant="classic"></wa-icon>
-                            {{ $t('composer.actions.resetSettings') }}
-                        </wa-dropdown-item>
-                    </wa-dropdown>
-                </wa-button-group>
+                <wa-button
+                    v-if="isDraft && !isVirtualDraft"
+                    variant="neutral"
+                    appearance="outlined"
+                    @click="handleCancel"
+                    size="small"
+                    class="cancel-button"
+                >
+                    <wa-icon name="xmark" variant="classic"></wa-icon>
+                    <span>{{ $t('common.actions.cancel') }}</span>
+                </wa-button>
                 <wa-button-group
                     v-if="canChooseSendMode && !sendingLocked"
                     :label="$t('composer.actions.sendModeGroup')"
@@ -2651,7 +2426,7 @@ body.sidebar-toggle-floating .message-input-toolbar {
     align-items: center;
     justify-content: flex-end;
 
-    .keep-draft-button, .cancel-button, .reset-button, .send-button, .send-mode-button {
+    .keep-draft-button, .cancel-button, .send-button, .send-mode-button {
         flex-shrink: 0;
         wa-icon {
             display: none;
@@ -2664,7 +2439,7 @@ body.sidebar-toggle-floating .message-input-toolbar {
     /* The group must not shrink below its content: wa-button-group wraps its
        buttons (flex-wrap) and would split the arrow from the main button. The
        arrow button always shows its icon (it has no label). */
-    .clear-group, .send-mode-group {
+    .send-mode-group {
         flex-shrink: 0;
     }
 
@@ -2697,7 +2472,7 @@ body.sidebar-toggle-floating .message-input-toolbar {
     .message-input-actions {
         gap: var(--wa-space-2xs);
 
-        .keep-draft-button, .cancel-button, .reset-button, .send-button, .send-mode-button {
+        .keep-draft-button, .cancel-button, .send-button, .send-mode-button {
             &::part(base) {
                 padding-inline: var(--wa-space-s);
             }

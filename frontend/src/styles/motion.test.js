@@ -504,7 +504,7 @@ test('10. session rows, Send icon, settings gear', () => {
     assert.equal(findRule(hoverMedia[0].children, ['.send-button:not([disabled]):hover > wa-icon']).decls.translate,
         '0 calc(-0.125rem * var(--motion-amount))')
     const group = findRule(actions.children.filter((n) => n.type === 'rule'), [
-        '.keep-draft-button', '.cancel-button', '.reset-button', '.send-button', '.send-mode-button',
+        '.keep-draft-button', '.cancel-button', '.send-button', '.send-mode-button',
     ])
     assert.ok(!JSON.stringify(group.children).includes('translate'), 'no Send rule inside the action-button group')
 

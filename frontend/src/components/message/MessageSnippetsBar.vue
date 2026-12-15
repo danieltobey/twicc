@@ -12,6 +12,7 @@ import ProjectMark from '../project/ProjectMark.vue'
 
 defineProps({
     context: { default: null },
+    hideSnippets: { type: Boolean, default: false },
     /** Pre-enriched snippets (with _disabled / _disabledReason from parent). */
     snippets: {
         type: Array,
@@ -140,7 +141,7 @@ onBeforeUnmount(() => clearTimeout(longPressTimer))
 </script>
 
 <template>
-    <div v-if="snippets.length > 0 || messageSnippetsStore._initialized" class="message-snippets-bar">
+    <div v-if="showHistoryButton || activationChars.length || showAtButton || (!hideSnippets && (snippets.length > 0 || messageSnippetsStore._initialized))" class="message-snippets-bar">
         <button
             v-if="showHistoryButton"
             class="snippet-btn history-btn"
@@ -173,65 +174,67 @@ onBeforeUnmount(() => clearTimeout(longPressTimer))
         >
             <wa-icon name="at"></wa-icon>
         </button>
-        <wa-divider orientation="vertical" class="history-divider"></wa-divider>
-        <template v-if="snippets.length > 0">
-            <GroupedSnippetEntries ref="groupedEntries" :entries="snippets" :context="context">
-                <template #group="{ entry, triggerId, expanded }">
-                    <button :id="triggerId" class="snippet-btn" :aria-expanded="expanded" aria-haspopup="dialog">
-                        <ProjectMark
-                            v-if="snippetScopeInfo(entry)?.type === 'project'"
-                            class="snippet-scope-mark"
-                            :icon-url="dataStore.resolvedProjectIcons[snippetScopeInfo(entry).projectId] || null"
-                            :color="snippetScopeInfo(entry).color"
-                        />
-                        <wa-icon
-                            v-else-if="snippetScopeInfo(entry)?.type === 'workspace'"
-                            name="layer-group"
-                            class="snippet-scope-icon"
-                            :style="snippetScopeInfo(entry).color ? { color: snippetScopeInfo(entry).color } : null"
-                        ></wa-icon>
-                        {{ entry.label }}
-                        <wa-icon name="chevron-up"></wa-icon>
-                    </button>
-                </template>
-                <template #default="{ entry: snippet, itemId }">
-                    <button
-                        :id="snippet._disabled ? `disabled-msg-snippet-${itemId}` : undefined"
-                        class="snippet-btn"
-                        :class="{ 'snippet-disabled': snippet._disabled }"
-                        :title="snippet.text"
-                        @click="handleSnippetClick(snippet)"
-                        @touchstart.passive="onSnippetTouchStart(snippet, $event)"
-                        @touchmove.passive="onSnippetTouchMove"
-                        @touchend="onSnippetTouchEnd"
-                    >
-                        <template v-if="snippetScopeInfo(snippet)?.type === 'project'">
+        <template v-if="!hideSnippets">
+            <wa-divider orientation="vertical" class="history-divider"></wa-divider>
+            <template v-if="snippets.length > 0">
+                <GroupedSnippetEntries ref="groupedEntries" :entries="snippets" :context="context">
+                    <template #group="{ entry, triggerId, expanded }">
+                        <button :id="triggerId" class="snippet-btn" :aria-expanded="expanded" aria-haspopup="dialog">
                             <ProjectMark
+                                v-if="snippetScopeInfo(entry)?.type === 'project'"
                                 class="snippet-scope-mark"
-                                :icon-url="dataStore.resolvedProjectIcons[snippetScopeInfo(snippet).projectId] || null"
-                                :color="snippetScopeInfo(snippet).color"
+                                :icon-url="dataStore.resolvedProjectIcons[snippetScopeInfo(entry).projectId] || null"
+                                :color="snippetScopeInfo(entry).color"
                             />
-                        </template>
-                        <template v-else-if="snippetScopeInfo(snippet)?.type === 'workspace'">
                             <wa-icon
+                                v-else-if="snippetScopeInfo(entry)?.type === 'workspace'"
                                 name="layer-group"
                                 class="snippet-scope-icon"
-                                :style="snippetScopeInfo(snippet).color ? { color: snippetScopeInfo(snippet).color } : null"
+                                :style="snippetScopeInfo(entry).color ? { color: snippetScopeInfo(entry).color } : null"
                             ></wa-icon>
-                        </template>
-                        {{ snippetDisplayText(snippet) }}
-                    </button>
-                    <AppTooltip v-if="snippet._disabled" :for="`disabled-msg-snippet-${itemId}`">
-                        {{ snippet._disabledReason }}
-                    </AppTooltip>
-                </template>
-            </GroupedSnippetEntries>
+                            {{ entry.label }}
+                            <wa-icon name="chevron-up"></wa-icon>
+                        </button>
+                    </template>
+                    <template #default="{ entry: snippet, itemId }">
+                        <button
+                            :id="snippet._disabled ? `disabled-msg-snippet-${itemId}` : undefined"
+                            class="snippet-btn"
+                            :class="{ 'snippet-disabled': snippet._disabled }"
+                            :title="snippet.text"
+                            @click="handleSnippetClick(snippet)"
+                            @touchstart.passive="onSnippetTouchStart(snippet, $event)"
+                            @touchmove.passive="onSnippetTouchMove"
+                            @touchend="onSnippetTouchEnd"
+                        >
+                            <template v-if="snippetScopeInfo(snippet)?.type === 'project'">
+                                <ProjectMark
+                                    class="snippet-scope-mark"
+                                    :icon-url="dataStore.resolvedProjectIcons[snippetScopeInfo(snippet).projectId] || null"
+                                    :color="snippetScopeInfo(snippet).color"
+                                />
+                            </template>
+                            <template v-else-if="snippetScopeInfo(snippet)?.type === 'workspace'">
+                                <wa-icon
+                                    name="layer-group"
+                                    class="snippet-scope-icon"
+                                    :style="snippetScopeInfo(snippet).color ? { color: snippetScopeInfo(snippet).color } : null"
+                                ></wa-icon>
+                            </template>
+                            {{ snippetDisplayText(snippet) }}
+                        </button>
+                        <AppTooltip v-if="snippet._disabled" :for="`disabled-msg-snippet-${itemId}`">
+                            {{ snippet._disabledReason }}
+                        </AppTooltip>
+                    </template>
+                </GroupedSnippetEntries>
+            </template>
+            <span v-else class="empty-text">{{ $t('composer.snippets.emptyBar') }}</span>
+            <button
+                class="snippet-btn manage-btn"
+                @click="emit('manage-snippets')"
+            >{{ $t('composer.snippets.manage') }}</button>
         </template>
-        <span v-else class="empty-text">{{ $t('composer.snippets.emptyBar') }}</span>
-        <button
-            class="snippet-btn manage-btn"
-            @click="emit('manage-snippets')"
-        >{{ $t('composer.snippets.manage') }}</button>
     </div>
 </template>
 

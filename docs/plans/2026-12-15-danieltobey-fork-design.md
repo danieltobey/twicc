@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 16. F1–F4, F6 and F8–F30 are approved and built on `daniel`.**
+Status: **revision 17. F1–F4, F6 and F8–F31 are approved and built on `daniel`.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -356,9 +356,9 @@ message. this should be a setting. it should display in the hint text of the edi
   a `/ $ ! @` picker is open.
 - "The agent's latest message": the last assistant text block of the main chat (not tool
   calls, not the user's own message). If there is none, End behaves as usual.
-- The placeholder (hint text) of the message box, worded "At end: End = latest reply" (after "At start" and "Anywhere"), also while the agent is working (the key still works then), gains the hint (e.g. "End: latest reply"),
-  shown only when the setting is on, in the same style as the existing hints, in all 6
-  locales. Not on touch devices (no End key).
+- With the setting on, the keyboard placeholder includes "At end: End = latest reply"
+  when idle and "End, End to scroll to latest message." while the agent is working
+  (both in all 6 locales).
 - Open question 2 (default chosen: the key press is consumed only when it jumps).
 
 ### F23. Scroll on new messages only when the end of the chat is visible *(fork)* — approved 2026-12-15
@@ -504,8 +504,9 @@ them lets you choose what you're doing."
   disabled, Ctrl/Cmd+Enter is the only send shortcut and uses the chosen mode (Q10).
 - When the agent is **not working** (idle, starting, a draft) there is nothing to queue or interrupt: the
   toggle is hidden, the button is the plain Send as today.
-- The placeholder hint (composer hints) names the keys only as far as it does today; the working-state
-  hint says which mode Enter uses. No change to what is sent (attachments, commands, drafts).
+- The working-state placeholder names the keys and their actions directly, with the platform's
+  primary modifier. The default on PC is "Enter queues a message, Ctrl+Enter interrupts the
+  agent first." With the End setting on, append the F22 hint.
 - Failure: if the interrupt cannot be delivered, the message is **not** sent and the draft is kept,
   with the same error display as a failed send. The composer waits up to 10 seconds for the agent
   to return to its ready state before sending.
@@ -544,6 +545,14 @@ near the column edge, where the width adjuster can intercept the pointer.
 - When no chat is open, or the current provider has no quota row, show no outline.
 - Keep the outline visible in light and dark. It must not move the rows, change
   the pace colors, or interfere with opening the quota details.
+- Settings: no new settings.
+
+### F31. Simplify the chat composer footer *(fork)* — approved 2026-12-15
+
+- Remove the `/`, `$`, and `@` buttons, the snippets controls, and the
+  Clear/Reset control and its dropdown from below the chat.
+- Keep typing triggers for commands and file paths, the message history
+  button, draft Cancel, attachment access, settings and Send.
 - Settings: no new settings.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
@@ -653,6 +662,8 @@ and `~/.twicc/.env`). Untouched.
   at full column width.
 - F30: Chromium verified switching between Claude and Codex chats, leaving the chat,
   both themes, a provider with no quota row, and opening the quota details.
+- F31: Chromium verified the footer controls, the retained `/`, `$`, and `@`
+  typing triggers, draft Cancel, and the working hint.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
