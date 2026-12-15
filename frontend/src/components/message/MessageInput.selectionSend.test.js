@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import { parse, babelParse } from '@vue/compiler-sfc'
 import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { createSelectionCommentSendController } from '../../utils/selectionCommentSend.js'
+import { effectiveSendMode } from '../../utils/sendMode.js'
 import { composerAttachmentsReady, sendComposerMessage, setAttachmentPayloadFields, snapshotAttachments } from '../../utils/composerAttachments.js'
 
 // Execute the actual composer methods with real Vue reactivity and a stubbed transport.
@@ -44,6 +45,7 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
         ref, computed, watch, nextTick, props, store, createSelectionCommentSendController, t: createAppI18n().global.t,
         composerAttachmentsReady, sendComposerMessage, setAttachmentPayloadFields, snapshotAttachments,
         messageText, collapsed: ref(collapsed), textareaRef,
+        effectiveSendMode, canChooseSendMode: ref(false), settingsStore: { getSendMode: 'queue' },
         session: ref({ provider: 'codex', title: 'Test' }),
         getProviderHelpers: () => ({ canSendMessage: () => true }),
         composerRecords: records, legacyAttachmentCount: ref(0), canSendAttachmentsOnly: ref(false),
