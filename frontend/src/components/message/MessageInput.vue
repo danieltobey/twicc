@@ -2373,7 +2373,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                         :key="option.value"
                         size="small"
                         :variant="settingsStore.getSendMode === option.value ? 'brand' : 'neutral'"
-                        :appearance="settingsStore.getSendMode === option.value ? 'filled' : 'outlined'"
+                        appearance="outlined"
                         :aria-pressed="settingsStore.getSendMode === option.value"
                         :aria-label="$t(option.label)"
                         :title="$t(option.label)"
@@ -2666,6 +2666,10 @@ body.sidebar-toggle-floating .message-input-toolbar {
        arrow button always shows its icon (it has no label). */
     .clear-group, .send-mode-group {
         flex-shrink: 0;
+    }
+
+    .send-mode-button[aria-pressed='true']::part(base) {
+        background-color: var(--wa-color-brand-fill-quiet);
     }
 }
 
