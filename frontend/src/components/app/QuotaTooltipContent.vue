@@ -399,6 +399,8 @@ const costItems = computed(() => {
 }
 .quota-tip-pace-box {
     appearance: none;
+    height: auto;
+    min-height: 0;
     background: transparent;
     color: inherit;
     font: inherit;
