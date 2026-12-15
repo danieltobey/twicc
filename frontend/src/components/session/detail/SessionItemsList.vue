@@ -2911,9 +2911,11 @@ defineExpose({
     margin-inline: auto;
 }
 
-/* The jump buttons follow the column's right edge instead of the panel's. */
+/* The jump buttons follow the column's right edge instead of the panel's, above the drag
+   handle that sits there when the column fills the panel. */
 .chat-column-centered :deep(.chat-nav-toolbar) {
     right: max(0px, calc((100% - var(--chat-column-max-width)) / 2));
+    z-index: 4;
 }
 
 /* Drop zone visual feedback */

@@ -1032,7 +1032,7 @@ export const useSettingsStore = defineStore('settings', {
 
         /**
          * Set the maximum width of the centered chat column.
-         * @param {number|string} width - characters (40-120)
+         * @param {number|string} width - characters (40-600)
          */
         setChatColumnWidth(width) {
             const numWidth = Number(width)

@@ -1,10 +1,12 @@
 <script setup>
-// Drag handles on both edges of the centered chat column (Settings › Display, F6). Each
-// handle sits in the gap just outside one edge, over the whole conversation area, and
-// shows a thin grip line only when hovered, dragged or focused. Dragging resizes the
-// column symmetrically, live through the `live-width` event (the chat list binds the
-// width it emits on its root while a drag runs: no store write per pixel), and saves the synced width once on release. Esc cancels a
-// drag, a double-click resets the default width, Left/Right arrows step by 5.
+// Drag handles on both edges of the centered chat column (Settings › Display). Each
+// handle sits in the gap just outside one edge, or just inside the panel's edge when the
+// column leaves no gap, over the whole conversation area. It shows a thin grip line only
+// when hovered, dragged or focused. Dragging resizes the column symmetrically, up to the
+// panel's width, live through the `live-width` event (the chat list binds the width it
+// emits on its root while a drag runs: no store write per pixel), and saves the synced
+// width once on release. Esc cancels a drag, a double-click resets the default width,
+// Left/Right arrows step by 5.
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResizeObserver } from '@vueuse/core'
@@ -31,16 +33,18 @@ const props = defineProps({
 const emit = defineEmits(['live-width'])
 
 const PROPERTY = '--chat-column-max-width'
-// Width of each handle's hover zone, in pixels (see .chat-column-handle). The handles
-// show only when the gap beside the column can hold them.
-const HANDLE_ZONE_PX = 10
+// Room left for a scrollbar drawn over the content (no gutter, e.g. Firefox on Linux), so
+// that the right handle never covers it.
+const OVERLAY_SCROLLBAR_PX = 12
 
 const { t } = useI18n()
 const settingsStore = useSettingsStore()
 
 const wrapperRef = ref(null)
 const gutterPx = ref(0)
-const hasRoom = ref(false)
+const overlayScrollbarPx = computed(() => gutterPx.value > 0 ? 0 : OVERLAY_SCROLLBAR_PX)
+// False when the panel is not wider than the narrowest column: no width would show.
+const canResize = ref(false)
 // Width shown while dragging (aria-valuenow); null when idle.
 const dragChars = ref(null)
 const dragSide = ref(null)
@@ -54,13 +58,27 @@ function columnPx() {
     return parseFloat(getComputedStyle(root).getPropertyValue(PROPERTY)) || 0
 }
 
+/**
+ * The panel around the idle column (outside a drag, the root carries the saved width).
+ * @returns {import('../../../utils/chatColumn.js').ChatColumnGeometry & { leftX: number }}
+ */
+function readGeometry() {
+    const panel = wrapperRef.value?.parentElement?.getBoundingClientRect()
+    const panelPx = panel?.width ?? 0
+    return {
+        chPx: columnPx() / settingsStore.getChatColumnWidth,
+        roomPx: panelPx - gutterPx.value,
+        panelPx,
+        leftX: panel?.left ?? 0,
+    }
+}
+
 function measure() {
-    const wrapper = wrapperRef.value
-    if (!wrapper || dragChars.value !== null) return
+    if (!wrapperRef.value || dragChars.value !== null) return
     const scroller = props.scrollerEl
     gutterPx.value = scroller ? Math.max(0, scroller.offsetWidth - scroller.clientWidth) : 0
-    const room = wrapper.parentElement ? wrapper.parentElement.clientWidth - gutterPx.value : 0
-    hasRoom.value = (room - columnPx()) / 2 >= HANDLE_ZONE_PX
+    const { chPx, roomPx } = readGeometry()
+    canResize.value = chPx > 0 && roomPx > CHAT_COLUMN_WIDTH_MIN * chPx
 }
 
 // The stage's width, the column's width and the font size (the width is in `ch`) are the
@@ -91,7 +109,7 @@ function onPointerDown(event, side) {
         pointerId: event.pointerId,
         startX: event.clientX,
         startChars,
-        chPx: columnPx() / startChars,
+        geometry: readGeometry(),
     }
     dragChars.value = startChars
     dragSide.value = side
@@ -101,7 +119,12 @@ function onPointerDown(event, side) {
 
 function onPointerMove(event) {
     if (!drag || event.pointerId !== drag.pointerId) return
-    const chars = chatColumnDragWidth(drag.startChars, event.clientX - drag.startX, drag.chPx, drag.side)
+    const { side, startX, startChars, geometry } = drag
+    const atPanelEdge = side === 'left'
+        ? event.clientX <= geometry.leftX
+        // The last pixel inside: the pointer cannot go further when the panel ends the screen.
+        : event.clientX >= geometry.leftX + geometry.roomPx - 1
+    const chars = chatColumnDragWidth(startChars, event.clientX - startX, side, geometry, atPanelEdge)
     if (chars === dragChars.value) return
     dragChars.value = chars
     setLiveWidth(chars)
@@ -148,7 +171,7 @@ function onDoubleClick() {
 
 function onKeyDown(event, side) {
     if (drag || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    const chars = chatColumnKeyWidth(settingsStore.getChatColumnWidth, event.key, side)
+    const chars = chatColumnKeyWidth(settingsStore.getChatColumnWidth, event.key, side, readGeometry())
     if (chars === null) return
     event.preventDefault()
     settingsStore.setChatColumnWidth(chars)
@@ -177,9 +200,9 @@ const handles = computed(() => [
     <div
         ref="wrapperRef"
         class="chat-column-handles"
-        :style="{ right: `${gutterPx}px` }"
+        :style="{ right: `${gutterPx}px`, '--overlay-scrollbar': `${overlayScrollbarPx}px` }"
     >
-        <template v-if="hasRoom || dragSide">
+        <template v-if="canResize || dragSide">
             <div
                 v-for="handle in handles"
                 :key="handle.side"
@@ -218,12 +241,14 @@ const handles = computed(() => [
     z-index: 3;
 }
 
-/* A hover zone just outside each column edge (10px, HANDLE_ZONE_PX in the script). */
+/* A hover zone just outside each column edge. Without room for it there (the column fills
+   the panel, or nearly), it stays against the panel's edge, over the column. */
 .chat-column-handle {
+    --handle-zone: 10px;
     position: absolute;
     top: 0;
     bottom: 0;
-    width: 10px;
+    width: var(--handle-zone);
     pointer-events: auto;
     cursor: ew-resize;
     touch-action: none;
@@ -232,11 +257,11 @@ const handles = computed(() => [
 }
 
 .chat-column-handle-left {
-    right: calc(50% + var(--chat-column-max-width) / 2);
+    right: min(50% + var(--chat-column-max-width) / 2, 100% - var(--handle-zone));
 }
 
 .chat-column-handle-right {
-    left: calc(50% + var(--chat-column-max-width) / 2);
+    left: min(50% + var(--chat-column-max-width) / 2, 100% - var(--handle-zone) - var(--overlay-scrollbar));
 }
 
 /* The grip line, on the column's side of the zone: hidden while just reading. */
