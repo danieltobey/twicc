@@ -2,7 +2,7 @@
 
 Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
 `b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18, F19 and F20
-approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F26 approved, in progress.** F5 merged into F2; F7 dropped (the existing
+approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F27 approved, in progress.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -436,6 +436,40 @@ chat window".
   feature itself is untouched.
 - Suggestion (not built): a setting to always hide it — say if wanted.
 
+### F27. Session header cleanup *(fork, supersedes parts of F24)* — approved 2026-12-15
+
+Daniel, 2026-12-15 (screenshot of the header: title, project / folder / branch chips, action buttons,
+stats chips, process row with Interrupt / Stop / Archive): "Let's clean up the header above the chat.
+First, we should always try to show as much of the chat title as possible - fill available space. The
+folder icon should open the git working directory in the system file explorer. Hovering over the git
+branch should hint the full branch name in addition to the existing text. View in timeline, pin, mute,
+archive, rename, and share can all be moved into an overflow menu - these are actions you do not use
+frequently. Search should remain a first-class action. Message count, last activity, and model name can
+all be removed. Context window should move to the bottom, near the model selector below the chat message
+box. The entire claude state window can be removed. Remove the redundant Archive button."
+
+- **Title:** takes all the width the row leaves (ellipsis only when it truly does not fit); the
+  other items on the row keep their natural size.
+- **Folder icon** (the one before the directory path): a click opens the session's working
+  directory (the git working directory; the session's directory when it is not a git one) in the
+  system file explorer, **on the machine running TwiCC**. New small backend endpoint; the path comes
+  from the session, never from the request.
+- **Branch chip:** the hover text keeps what it says today and adds the **full branch name**
+  (the chip itself may still show it shortened).
+- **Actions row:** only **Search** stays visible. View in timeline, Pin, Mute, Archive, Rename and
+  Share move into an **overflow (⋮) menu** at the end of that row, same behaviour, labels and icons
+  as today; Pin/Mute show their current state in the menu.
+- **Removed:** the message count, the last-activity time and the model name chips; the process
+  "state" chip (turn duration and memory); the second **Archive** button on the right of the process row
+  (Archive is in the overflow menu).
+- **Kept:** the **Interrupt** and **Stop** buttons while a process runs (open question 1).
+- **Context window ring:** moves to the composer, to the right of / beside the model-settings chip below
+  the message box, same information and tooltip as today. It must not disturb that chip's own collapsing
+  (F-composer chip) nor the F19 gaps.
+- F24's header collapsing now applies to what is left (title, chips, Search + ⋮, Interrupt/Stop); parts of
+  it that no longer have anything to collapse (stats chips, process stats) are removed with them.
+- Project header: unchanged.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -534,4 +568,6 @@ and `~/.twicc/.env`). Untouched.
 
 ## Open questions
 
-None. (Answered 2026-12-15: pace selection drives the mini panel too; End key only on a bare End with nothing after the caret, normal editing otherwise; scroll-on-send off keeps following the bottom; pegged strip as a marker block; title PR to be opened; header collapse order as proposed.)
+1. **Interrupt / Stop (F27):** I read "the entire claude state window" as the duration + memory chip and kept Interrupt and Stop (you need them while the agent runs). Suggestion: keep them. Say if you meant to remove those too.
+2. **Open folder (F27):** it opens on the PC running TwiCC, also when you click from the phone or another device. Suggestion: allow from any device (it only ever opens the session's own folder).
+3. **Arriving messages:** should arriving agent messages follow when the end of the chat is visible (new behaviour beyond upstream)? Suggestion: no, not built.
