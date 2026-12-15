@@ -2,7 +2,7 @@
 
 Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
 `b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18, F19 and F20
-approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F24 approved, in progress.** F5 merged into F2; F7 dropped (the existing
+approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F25 approved, in progress.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -240,7 +240,7 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
     window continues: 100% × (1 − pace), rounded.
   - "Empty" time = the cutoff TwiCC already computes.
 - **Quota bar:** labels above it, "Quota **97%** used" left and "**3%** left" right. Bar in
-  the existing severity colour (green below 0.9×, amber below 1.15×, red from there or
+  the existing severity colour (by pace band, see F25: yellow, green or red, or
   when used up).
 - **Time bar:** labels above it, "Time **4h 33m** gone" left and "**27m** left" right, in
   time, never a percentage. Neutral colour, nothing drawn on top (no red stripes). Keeps
@@ -392,6 +392,25 @@ process stats and Interrupt / Stop / Archive).
   breakpoints beyond the collapse itself; no hard-coded widths for translated text: the
   decision uses the measured width of the content, so every locale works.
 - Nothing is removed from the header at normal widths; wide windows look exactly as now.
+
+### F25. Pace bands: Low / On / High *(fork, changes F13, F14, F18, F20)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "Everywhere applicable, when pace is below 0.5, we should say "Low pace" and
+turn yellow. "On pace" is for 0.5 to 1.2. "High pace" is for above 1.2."
+
+- Bands of a pace (burn rate; 1× = using quota exactly as fast as time passes):
+  below 0.5 = **Low pace**, yellow; 0.5 to 1.2 (inclusive) = **On pace**, green; above 1.2 =
+  **High pace**, red.
+- **Colours everywhere** follow the bands: the quota bars (mini panel, popover, home cards), the usage
+  rings, the pace figures in the popover boxes, the gauge markers. This replaces the old
+  green < 0.9× / amber < 1.15× / red rule, so amber from 0.9× to 1.15× is gone. A used-up quota is
+  still red whatever the pace.
+- **Status strip** (when the quota lasts until the reset): its words and fill follow the band of the
+  pace the strip's gauge shows (the selected pace box, default Quota Window):
+  "Low pace · ~N% to spare" (yellow fill, dark text), "On pace · ~N% to spare" (green),
+  "High pace" (red). The "to spare" part shows only for the Quota Window pace, and never for High
+  pace. "Empty in …" and "Quota empty" stay as they are (red).
+- New texts in 6 locales: low pace, low pace with spare, high pace.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 

@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test'
 import { setLocale } from '../i18n/index.js'
 import {
     computeUsageData, formatPace, formatQuotaDuration, formatQuotaMoment, formatRecentDelta,
-    getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsageRingColor, getUsedPct,
+    getPaceBand, getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsageRingColor, getUsedPct,
 } from './usage.js'
 
 afterEach(() => setLocale('en'))
@@ -18,7 +18,7 @@ test('status: used up, not started, runs out, lasts', () => {
     assert.deepEqual(getQuotaStatus({ utilization: 100, resetsAt, burnRate: 1.2 }, cutoffAt), { state: 'empty' })
     assert.deepEqual(getQuotaStatus({ utilization: 0, resetsAt: null, burnRate: null }), { state: 'not-started' })
     assert.deepEqual(getQuotaStatus({ utilization: 97, resetsAt, burnRate: 1.06 }, cutoffAt), { state: 'runs-out', cutoffAt, gapMs: 18 * MIN })
-    assert.deepEqual(getQuotaStatus({ utilization: 41, resetsAt, burnRate: 0.82 }), { state: 'on-pace', sparePct: 18 })
+    assert.deepEqual(getQuotaStatus({ utilization: 41, resetsAt, burnRate: 0.82 }), { state: 'on-pace', band: 'on', sparePct: 18 })
 })
 
 test('status: the spare share is never negative, and unknown without a measurable pace', () => {
@@ -28,11 +28,18 @@ test('status: the spare share is never negative, and unknown without a measurabl
     assert.equal(getQuotaStatus({ utilization: 3, resetsAt, burnRate: null }).sparePct, null)
 })
 
+test('pace bands: low below 0.5, on 0.5 to 1.2, high above 1.2', () => {
+    assert.deepEqual([null, 0, 0.49, 0.5, 1.2, 1.21].map(getPaceBand), [null, 'low', 'low', 'on', 'on', 'high'])
+    assert.equal(getQuotaStatus({ utilization: 5, resetsAt: new Date(Date.now() + 3600e3).toISOString(), burnRate: 0.3 }).band, 'low')
+})
+
 test('severity thresholds', () => {
-    assert.deepEqual([null, 0.89, 0.9, 1.14, 1.15].map(getPaceSeverity), ['success', 'success', 'warning', 'warning', 'danger'])
+    assert.deepEqual([null, 0.49, 0.5, 1.2, 1.21].map(getPaceSeverity), ['success', 'warning', 'success', 'success', 'danger'])
     assert.equal(getQuotaSeverity({ utilization: 100, burnRate: 1 }), 'danger')
     assert.equal(getQuotaSeverity({ utilization: null }), 'neutral')
-    assert.equal(getUsageRingColor({ utilization: 50, burnRate: 1 }), 'var(--wa-color-warning)')
+    assert.equal(getUsageRingColor({ utilization: 50, burnRate: 1 }), 'var(--wa-color-success)')
+    assert.equal(getUsageRingColor({ utilization: 5, burnRate: 0.3 }), 'var(--wa-color-warning)')
+    assert.equal(getUsageRingColor({ utilization: 50, burnRate: 1.5 }), 'var(--wa-color-danger)')
 })
 
 test('time gone and left follow the clock, add up to the window and stay inside it', () => {

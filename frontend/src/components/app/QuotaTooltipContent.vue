@@ -14,7 +14,7 @@ const { t, locale } = useI18n()
 import { computed, ref } from 'vue'
 import {
     formatPace, formatQuotaDuration, formatQuotaMoment, formatRecentDelta, formatResetTimePrecise,
-    getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsedPct, paceGaugeState,
+    getPaceBand, getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsedPct, paceGaugeState,
 } from '../../utils/usage'
 import { selectedPace } from '../../composables/useSelectedPace'
 import CostDisplay from '../ui/CostDisplay.vue'
@@ -68,14 +68,20 @@ const status = computed(() => {
                     duration: formatQuotaDuration(result.gapMs),
                 }),
             }
-        default:
+        default: {
+            // The strip follows the pace the gauge shows (the selected box), in its band.
+            const band = shownPace.value ? getPaceBand(shownPace.value.rate) : result.band
+            const spare = shownPace.value?.key === 'window' || !shownPace.value ? result.sparePct : null
+            const keys = { low: ['lowPace', 'lowPaceSpare', 'warning', 'gauge'], on: ['onPace', 'onPaceSpare', 'success', 'check'], high: ['highPace', 'highPace', 'danger', 'triangle-exclamation'] }
+            const [plain, withSpare, tone, icon] = keys[band ?? 'on']
             return {
-                tone: 'success',
-                icon: 'check',
-                text: result.sparePct == null
-                    ? t('usage.quota.status.onPace')
-                    : t('usage.quota.status.onPaceSpare', { percent: formatPercent(result.sparePct) }),
+                tone,
+                icon: icon === 'gauge' ? 'check' : icon,
+                text: spare == null || band === 'high'
+                    ? t(`usage.quota.status.${plain}`)
+                    : t(`usage.quota.status.${withSpare}`, { percent: formatPercent(spare) }),
             }
+        }
     }
 })
 
@@ -306,6 +312,10 @@ const costItems = computed(() => {
 }
 .quota-tip-status-danger {
     background: var(--wa-color-danger-50);
+}
+.quota-tip-status-warning {
+    background: var(--wa-color-warning-60);
+    color: black;
 }
 .quota-tip-status-success {
     background: var(--wa-color-success-50);

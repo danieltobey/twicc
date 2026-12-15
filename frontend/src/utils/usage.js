@@ -23,25 +23,38 @@ export const USAGE_LEVELS = {
 }
 
 /**
- * Burn rate thresholds for ring color.
- *   < 0.9  → green (comfortable pace)
- *   < 1.15 → orange (slightly above sustainable)
- *   >= 1.15 → red (will exceed quota well before reset)
+ * Pace bands (fork F25), by burn rate (1 = using quota exactly as fast as time passes):
+ *   below 0.5   → low pace  (yellow)
+ *   0.5 to 1.2  → on pace   (green)
+ *   above 1.2   → high pace (red)
  *
  * Always red when utilization >= 100% regardless of burn rate.
  */
-const BURN_RATE_GREEN_MAX = 0.9
-const BURN_RATE_ORANGE_MAX = 1.15
+const PACE_LOW_BELOW = 0.5
+const PACE_HIGH_ABOVE = 1.2
 
 /**
- * The severity of a pace: 1 uses the quota exactly as fast as time passes.
+ * The band of a pace.
+ *
+ * @param {number|null} rate - A burn rate
+ * @returns {'low'|'on'|'high'|null} null when there is no measurable pace
+ */
+export function getPaceBand(rate) {
+    if (rate == null) return null
+    if (rate < PACE_LOW_BELOW) return 'low'
+    return rate > PACE_HIGH_ABOVE ? 'high' : 'on'
+}
+
+const PACE_BAND_SEVERITY = { low: 'warning', on: 'success', high: 'danger' }
+
+/**
+ * The severity of a pace: its band's colour.
  *
  * @param {number|null} rate - A burn rate
  * @returns {'success'|'warning'|'danger'}
  */
 export function getPaceSeverity(rate) {
-    if (rate == null || rate < BURN_RATE_GREEN_MAX) return 'success'
-    return rate < BURN_RATE_ORANGE_MAX ? 'warning' : 'danger'
+    return PACE_BAND_SEVERITY[getPaceBand(rate)] ?? 'success'
 }
 
 /**
@@ -108,7 +121,7 @@ export function getQuotaStatus(quota, cutoffAt = null) {
     if (!quota.resetsAt) return { state: 'not-started' }
     if (cutoffAt) return { state: 'runs-out', cutoffAt, gapMs: Math.max(MINUTE_MS, new Date(quota.resetsAt) - new Date(cutoffAt)) }
     const pace = quota.burnRate ?? (used > 0 ? null : 0)
-    return { state: 'on-pace', sparePct: pace == null ? null : Math.max(0, Math.round(100 * (1 - pace))) }
+    return { state: 'on-pace', band: getPaceBand(quota.burnRate) ?? 'on', sparePct: pace == null ? null : Math.max(0, Math.round(100 * (1 - pace))) }
 }
 
 /**
