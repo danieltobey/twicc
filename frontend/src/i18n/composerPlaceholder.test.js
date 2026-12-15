@@ -158,3 +158,40 @@ test('the End key hint also shows while the agent is working', () => {
         assert.equal(placeholder(locale, { state: 'assistant_turn', endKeyJump: true, isTouchDevice: true }), placeholder(locale, { state: 'assistant_turn', isTouchDevice: true }))
     }
 })
+
+test('the working hint names the mode the send keys use', () => {
+    const working = { state: 'assistant_turn', provider: 'Codex' }
+    assert.equal(
+        placeholder('en', { ...working, sendMode: 'queue', sendWithEnter: true }),
+        'You can send a message now. Codex will receive it as soon as possible (while working or after). ↵ queues it; Ctrl↵ or Meta↵ interrupts the agent first.',
+    )
+    assert.equal(
+        placeholder('en', { ...working, sendMode: 'interrupt', sendWithEnter: true }),
+        'You can send a message now. Codex will answer it next. ↵ interrupts the agent and sends it; Ctrl↵ or Meta↵ queues it.',
+    )
+    assert.equal(
+        placeholder('en', { ...working, sendMode: 'queue', isMac: true }),
+        'You can send a message now. Codex will receive it as soon as possible (while working or after). ⌘↵ or Ctrl↵ queues it.',
+    )
+    assert.equal(
+        placeholder('en', { ...working, sendMode: 'interrupt' }),
+        'You can send a message now. Codex will answer it next. Ctrl↵ or Meta↵ interrupts the agent and sends it.',
+    )
+    // No keys to name (touch, send shortcut off) or no mode given: the plain hint.
+    const plain = placeholder('en', working)
+    assert.equal(placeholder('en', { ...working, sendMode: 'interrupt', isTouchDevice: true }), plain)
+    assert.equal(placeholder('en', { ...working, sendMode: 'interrupt', sendEnabled: false }), plain)
+})
+
+test('every locale has the four mode hints, with the End hint still appended', () => {
+    for (const locale of ['en', 'fr', 'de', 'es', 'pt-BR', 'ko']) {
+        for (const sendMode of ['queue', 'interrupt']) {
+            for (const sendWithEnter of [true, false]) {
+                const hint = placeholder(locale, { state: 'assistant_turn', sendMode, sendWithEnter })
+                assert.match(hint, /↵/)
+                assert.doesNotMatch(hint, /composer\.|\{/)
+                assert.notEqual(placeholder(locale, { state: 'assistant_turn', sendMode, sendWithEnter, endKeyJump: true }), hint)
+            }
+        }
+    }
+})
