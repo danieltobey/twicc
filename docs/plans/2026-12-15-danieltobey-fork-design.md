@@ -2,7 +2,7 @@
 
 Status: **revision 12. F1–F4, F6 and F8–F17 approved, built and installed (build
 `b543ecbfc`, 2026-12-15); the closer F10 handles are built, not installed. F18, F19 and F20
-approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F27 approved, in progress.** F5 merged into F2; F7 dropped (the existing
+approved 2026-12-15 (F18 and F19 installed in `0c7cb2a33`, F20 in `2c805b28b`); F20 amended, F21–F28 approved, in progress.** F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
 ## Goal
@@ -476,6 +476,30 @@ box. The entire claude state window can be removed. Remove the redundant Archive
   it that no longer have anything to collapse (stats chips, process stats) are removed with them.
 - Project header: unchanged.
 
+### F28. Queue Send and Interrupt Send *(fork)* — approved 2026-12-15
+
+Daniel, 2026-12-15: "Let's add queued send and interrupt send as options. By default, pressing enter
+will queue a message. There will be two Send buttons - Queue Send and Interrupt Send. A toggle between
+them lets you choose what you're doing."
+
+- While the agent is **working** (a turn is running), sending has two modes:
+  - **Queue Send:** today's behaviour. The message is handed to the agent and reaches it as soon as
+    possible (between its steps); the running turn is not interrupted.
+  - **Interrupt Send:** first interrupts the running turn (exactly what the Interrupt button does),
+    then sends the message so the agent answers it next.
+- **The toggle:** a two-position switch next to the Send button, "Queue" | "Interrupt". The
+  Send button is labelled with the chosen mode ("Queue Send" / "Interrupt Send") and does that mode.
+  The choice is remembered per device (a local setting); **Queue is the default**.
+- **Enter** (and the existing send shortcuts, F1) send in the chosen mode, so by default
+  Enter queues. Ctrl/Cmd+Enter always sends in the **other** mode (Q10).
+- When the agent is **not working** (idle, starting, a draft) there is nothing to queue or interrupt: the
+  toggle is hidden, the button is the plain Send as today.
+- The placeholder hint (composer hints) names the keys only as far as it does today; the working-state
+  hint says which mode Enter uses. No change to what is sent (attachments, commands, drafts).
+- Failure: if the interrupt cannot be delivered, the message is **not** sent and the draft is kept,
+  with the same error display as a failed send.
+- New texts in 6 locales.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -586,3 +610,5 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - **Q7** Arriving agent messages: should they follow when the end of the chat is visible (new behaviour beyond upstream)? Suggestion: no, not built.
 - **Q8** Interrupt / Stop (F27): I read "the entire claude state window" as the duration + memory chip and kept Interrupt and Stop. Suggestion: keep them.
 - **Q9** Open folder (F27): opens on the PC running TwiCC, also when clicked from another device. Suggestion: allow from any device.
+- **Q10** Keys (F28): Enter sends in the chosen mode; Ctrl/Cmd+Enter sends in the other mode. Suggestion: yes.
+- **Q11** Memory of the choice (F28): per device, default Queue. Suggestion: yes (not per chat).
