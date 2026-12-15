@@ -459,7 +459,11 @@ box. The entire claude state window can be removed. Remove the redundant Archive
 - **Folder icon** (the one before the directory path): a click opens the session's working
   directory (the git working directory; the session's directory when it is not a git one) in the
   system file explorer, **on the machine running TwiCC**. New small backend endpoint; the path comes
-  from the session, never from the request.
+  from the session, never from the request. **Works only from the same machine** (Daniel,
+  2026-12-15): the server refuses unless the request really comes from the local machine (loopback
+  address and no proxy/Tailscale forwarding headers: a Tailscale or LAN connection is not local, even
+  when a proxy forwards it from 127.0.0.1), and the folder icon is inert (no click action, no
+  pointer) when the page is not opened via localhost / 127.0.0.1.
 - **Branch chip:** the hover text keeps what it says today and adds the **full branch name**
   (the chip itself may still show it shortened).
 - **Actions row:** only **Search** stays visible. View in timeline, Pin, Mute, Archive, Rename and
@@ -607,8 +611,8 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q4~~ pegged strip as a marker block: yes (F20).
 - ~~Q5~~ title PR: yes, opened as twidi/twicc#28.
 - ~~Q6~~ header collapse order: yes (F24).
-- **Q7** Arriving agent messages: should they follow when the end of the chat is visible (new behaviour beyond upstream)? Suggestion: no, not built.
-- **Q8** Interrupt / Stop (F27): I read "the entire claude state window" as the duration + memory chip and kept Interrupt and Stop. Suggestion: keep them.
-- **Q9** Open folder (F27): opens on the PC running TwiCC, also when clicked from another device. Suggestion: allow from any device.
+- **Q7** Arriving agent messages (explained in plain words 2026-12-15, awaiting his answer): when the agent writes new messages and he is already looking at the very bottom of the chat, the view does not follow them today (upstream choice). Should it follow in that case? Suggestion: no, not built.
+- ~~Q8~~ Interrupt / Stop kept (F27): yes, keep them.
+- ~~Q9~~ Open folder (F27): **only when connected from the same machine** (Daniel, 2026-12-15).
 - **Q10** Keys (F28): Enter sends in the chosen mode; Ctrl/Cmd+Enter sends in the other mode. Suggestion: yes.
 - **Q11** Memory of the choice (F28): per device, default Queue. Suggestion: yes (not per chat).
