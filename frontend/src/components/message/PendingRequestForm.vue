@@ -44,7 +44,9 @@ const props = defineProps({
 
 // `expand` fires when the request is opened (restored, or a new request takes the
 // slot), so the parent can reduce the composer (at most one footer panel expanded).
-const emit = defineEmits(['request-open', 'request-collapse'])
+// `request-dismiss` asks the parent to hide this request's popup entirely
+// (Dismiss button): nothing is sent to the agent, which keeps waiting.
+const emit = defineEmits(['request-open', 'request-collapse', 'request-dismiss'])
 
 // Number of additional pending requests waiting behind this one (>= 0).
 const extraPendingCount = computed(() => Math.max(0, props.pendingCount - 1))
@@ -74,6 +76,7 @@ const isMaximized = computed(() => viewState.value === 'maximized')
 // Unique IDs for tooltip anchoring on the size toggle buttons
 const minimizeToggleId = useId()
 const maximizeToggleId = useId()
+const dismissButtonId = useId()
 
 /**
  * Reduce the form to its single-line bar (the conversation/composer get the room).
@@ -263,7 +266,7 @@ watch(() => props.pendingRequest?.request_id, (newId, oldId) => {
 </script>
 
 <template>
-    <div ref="wrapperRef" class="footer-block">
+    <div ref="wrapperRef" class="footer-block pending-request-block">
     <!--
         Shell-only component. Per-provider rendering lives in the
         ``bodyComponent`` resolved by ``session.provider`` (Claude vs
@@ -353,6 +356,17 @@ watch(() => props.pendingRequest?.request_id, (newId, oldId) => {
                 <wa-icon :name="isMaximized ? 'compress' : 'expand'" variant="classic"></wa-icon>
             </wa-button>
             <AppTooltip :for="maximizeToggleId">{{ isMaximized ? $t('session.pending.restore') : $t('session.pending.maximize') }}</AppTooltip>
+            <wa-button
+                variant="neutral"
+                appearance="plain"
+                size="small"
+                class="size-toggle-btn"
+                :id="dismissButtonId"
+                @click="$emit('request-dismiss')"
+            >
+                <wa-icon name="xmark" variant="classic"></wa-icon>
+            </wa-button>
+            <AppTooltip :for="dismissButtonId">{{ $t('session.pending.dismiss') }}</AppTooltip>
         </div>
 
         <!-- Provider-routed body. Always mounted (hidden by CSS while minimized) so

@@ -143,7 +143,7 @@ test('1. .footer-block { display: flow-root } pinned whole in each block\'s scop
 test('2. one root div.footer-block holding the divider; the root comments moved inside (§4.2, §4.3)', () => {
     const expectations = [
         [GOAL, { 'v-if': 'goal', ref: 'wrapperRef', class: 'footer-block' }, 'goal-block'],
-        [PENDING, { ref: 'wrapperRef', class: 'footer-block' }, 'pending-request-form'],
+        [PENDING, { ref: 'wrapperRef', class: 'footer-block pending-request-block' }, 'pending-request-form'],
     ]
     for (const [file, rootAttrs, blockClass] of expectations) {
         const roots = templateRoots(read(file))
@@ -219,12 +219,16 @@ test('5. SessionItemsList: Transition wrappers, explicit notice v-if, banners (�
     const transitions = all.filter((n) => n.tag === 'Transition' && attrsOf(n)['@enter'] === 'footerEnter')
     assert.deepEqual(
         transitions.map((n) => n.children.filter((c) => c.type === 1).map((c) => c.tag)),
-        [['PendingRequestForm'], ['GoalBlock'], ['PendingRequestForm']],
-        'the three instances, each alone in its Transition',
+        [['PendingRequestForm'], ['div'], ['GoalBlock'], ['PendingRequestForm'], ['div']],
+        'the three instances and the two dismissed-request markers, each alone in its Transition',
     )
     for (const t of transitions) {
         assert.deepEqual(attrsOf(t), { ':css': 'false', '@enter': 'footerEnter', '@leave': 'footerLeave' })
         const [child] = t.children.filter((c) => c.type === 1)
+        if (child.tag === 'div') {
+            assert.deepEqual(attrsOf(child), { 'v-if': 'pendingDismissed', class: 'pending-dismissed-marker', role: 'status' })
+            continue
+        }
         assert.ok('v-if' in attrsOf(child) && 'ref' in attrsOf(child), `${child.tag}: v-if and ref stay on the component`)
     }
     for (const cls of ['stale-banner', 'provider-disabled-banner']) {

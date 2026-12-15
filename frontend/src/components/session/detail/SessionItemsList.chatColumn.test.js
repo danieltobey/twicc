@@ -17,9 +17,14 @@ test('rows, activity, skeleton, footer and jump buttons follow the column', () =
     assert.match(list, /\.chat-column-centered \.session-items :deep\(\.virtual-scroller-item\),/)
     assert.match(list, /\.chat-column-centered \.chat-activity,/)
     assert.match(list, /\.chat-column-centered \.chat-skeleton-overlay \{/)
-    assert.match(list, /\.chat-column-centered \.session-footer > :deep\(\*\) \{/)
+    assert.match(list, /\.chat-column-centered \.session-footer > :deep\(\*:not\(\.pending-request-block\)\) \{/)
     assert.match(list, /\.chat-column-centered :deep\(\.chat-nav-toolbar\) \{\s*right: max\(0px, calc\(\(100% - var\(--chat-column-max-width\)\) \/ 2\)\);/)
     assert.match(list, /<style>[\s\S]*?@property --chat-column-max-width \{\s*syntax: '<length>';\s*inherits: true;/)
+})
+
+test('the pending request form spans the whole panel, outside the column', () => {
+    const form = readFileSync(new URL('../../message/PendingRequestForm.vue', import.meta.url), 'utf8')
+    assert.match(form, /<div ref="wrapperRef" class="footer-block pending-request-block">/)
 })
 
 test('the width slider shows only when the column is on', () => {
