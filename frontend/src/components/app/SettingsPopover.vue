@@ -62,6 +62,7 @@ import { toast } from '../../composables/useToast'
 import { useProviderActivation } from '../../composables/useProviderActivation'
 import { vPopoverFocusFix } from '../../directives/vPopoverFocusFix'
 import { useGlideInk } from '../../composables/useGlideInk'
+import { STYLE_LAYERS } from '../../utils/styleLayers'
 import { originFromElement, setNextSchemeOrigin } from '../../utils/colorSchemeTransition'
 import {
     SETTINGS_POPOVER_WIDTH_RATIO,
@@ -548,6 +549,7 @@ const showActiveAcrossFilters = computed(() => store.isShowActiveAcrossFilters)
 const sidebarRailVisibleWhenClosed = computed(() => store.isSidebarRailVisibleWhenClosed)
 const sidebarRailShowRecents = computed(() => store.isSidebarRailShowRecents)
 const reduceEffects = computed(() => store.isReduceEffects)
+const enabledStyleLayers = computed(() => new Set(store.getStyleLayers))
 const showMessageTimestamps = computed(() => store.areMessageTimestampsShown)
 const showDiffs = computed(() => store.isShowDiffs)
 const toolDiffWordWrap = computed(() => store.isToolDiffWordWrap)
@@ -1206,6 +1208,10 @@ function onReduceEffectsChange(event) {
     store.setReduceEffects(event.target.checked)
 }
 
+function onStyleLayerChange(id, event) {
+    store.setStyleLayerEnabled(id, event.target.checked)
+}
+
 function onSidebarRailVisibleWhenClosedChange(event) {
     store.setSidebarRailVisibleWhenClosed(event.target.checked)
 }
@@ -1555,7 +1561,7 @@ function onChangelogClose() {
                             >{{ $t('common.status.enabled') }}</wa-switch>
                         </div>
                         <wa-divider></wa-divider>
-                        <div class="setting-group">
+                        <div class="setting-group settings-before-divider">
                             <label class="setting-group-label">{{ $t('settings.general.reduceEffects.label') }}</label>
                             <wa-switch
                                 :checked="reduceEffects"
@@ -1564,6 +1570,20 @@ function onChangelogClose() {
                                 class="setting-after-label"
                             >{{ $t('common.status.enabled') }}</wa-switch>
                             <span class="setting-group-hint setting-after-label">{{ $t('settings.general.reduceEffects.hint') }}</span>
+                        </div>
+                        <wa-divider></wa-divider>
+                        <div class="setting-group">
+                            <label class="setting-group-label">{{ $t('settings.styleLayers.label') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
+                            <span class="setting-group-hint setting-after-label">{{ $t('settings.styleLayers.hint') }}</span>
+                            <template v-for="layer in STYLE_LAYERS" :key="layer.id">
+                                <wa-switch
+                                    :checked="enabledStyleLayers.has(layer.id)"
+                                    @change="onStyleLayerChange(layer.id, $event)"
+                                    size="small"
+                                    class="setting-after-label"
+                                >{{ $t(layer.labelKey) }}</wa-switch>
+                                <span class="setting-group-hint setting-after-label">{{ $t(layer.hintKey) }}</span>
+                            </template>
                         </div>
                     </section>
 

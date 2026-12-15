@@ -189,6 +189,8 @@ export const SYNCED_SETTINGS_KEYS = new Set([
     'sortProjectsAlphabetically',
     // Send with a bare Enter: hardware keyboard / on-screen (touch) keyboard.
     'sendWithEnterKeyboard', 'sendWithEnterTouch',
+    // Enabled style layers (utils/styleLayers.js): the same look on every device.
+    'styleLayers',
     'allowAgentSessionShares', 'allowAgentArtifactShares',
     // Anonymous telemetry opt-in/out, and whether the user has seen the
     // telemetry notice (gates a one-time explainer). Shown in the General section.

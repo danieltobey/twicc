@@ -1,0 +1,211 @@
+/* Style layer "flat" (utils/styleLayers.js): square corners, flat fills, no drop shadows,
+   glows, glass blur, fade masks or scroll shadows; gradient and shimmer text become plain
+   text. Kept: functional patterns (colour picker, hatched cells, dashed rails), the circular
+   SVG rings, every colour and spacing.
+
+   Each gradient becomes a flat fill of about the same lightness, so its text keeps its
+   contrast (the light user bubble stays a solid accent under white text).
+
+   Every rule is scoped under :root.style-layer-flat. Tokens first (no !important needed:
+   (0,2,0) on <html> beats the theme's layered tokens and the unlayered :root / .wa-dark
+   declarations); the !important resets below reach the components' own scoped rules and the
+   shadow parts. */
+
+:root.style-layer-flat {
+    --wa-border-radius-scale: 0;
+    --wa-border-radius-s: 0;
+    --wa-border-radius-m: 0;
+    --wa-border-radius-l: 0;
+    --wa-border-radius-pill: 0;
+    --wa-border-radius-circle: 0;
+    --wa-border-radius-square: 0;
+    --wa-panel-border-radius: 0;
+    --wa-form-control-border-radius: 0;
+    --wa-shadow-s: none;
+    --wa-shadow-m: none;
+    --wa-shadow-l: none;
+    /* surfaces.css: the auras go, the canvas is its flat colour. */
+    --canvas-background: var(--canvas-color);
+    --panel-solid: var(--canvas-color);
+    --panel-shadow: none;
+    --panel-overlay-shadow: none;
+    --block-card-shadow: none;
+    /* glow.css */
+    --glow-button: none;
+    --glow-button-hover: none;
+    --glow-button-shading: none;
+    /* glass.css: no blur, opaque surfaces (the same tokens as "Reduce effects"). */
+    --glass-bg: var(--glass-tint);
+    --glass-sticky-bg: var(--glass-tint);
+    --glass-field-bg: var(--wa-color-surface-default);
+    --glass-filter: none;
+    --glass-veil-filter: none;
+}
+
+/* Corners and shadows everywhere, shadow parts included (the blur goes through the glass
+   tokens above). */
+:root.style-layer-flat *,
+:root.style-layer-flat *::before,
+:root.style-layer-flat *::after,
+:root.style-layer-flat ::part(base),
+:root.style-layer-flat ::part(control),
+:root.style-layer-flat ::part(indicator),
+:root.style-layer-flat ::part(panel),
+:root.style-layer-flat ::part(body),
+:root.style-layer-flat ::part(header),
+:root.style-layer-flat ::part(footer),
+:root.style-layer-flat ::part(dialog),
+:root.style-layer-flat ::part(popup),
+:root.style-layer-flat ::part(input),
+:root.style-layer-flat ::part(combobox),
+:root.style-layer-flat ::part(listbox),
+:root.style-layer-flat ::part(track),
+:root.style-layer-flat ::part(thumb),
+:root.style-layer-flat ::part(tab),
+:root.style-layer-flat ::part(tabs),
+:root.style-layer-flat ::part(divider),
+:root.style-layer-flat ::part(content),
+:root.style-layer-flat ::part(summary),
+:root.style-layer-flat ::part(overlay),
+:root.style-layer-flat ::part(form-control-input),
+:root.style-layer-flat ::part(label),
+:root.style-layer-flat ::part(icon),
+:root.style-layer-flat ::part(menu),
+:root.style-layer-flat ::part(submenu),
+:root.style-layer-flat ::part(checkbox),
+:root.style-layer-flat ::part(chevron),
+:root.style-layer-flat ::part(prefix),
+:root.style-layer-flat ::part(suffix),
+:root.style-layer-flat ::part(display-input),
+:root.style-layer-flat ::part(tag),
+:root.style-layer-flat ::part(remove-button),
+:root.style-layer-flat ::part(button),
+:root.style-layer-flat ::part(trigger),
+:root.style-layer-flat ::part(image) {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+}
+:root.style-layer-flat ::part(base)::after,
+:root.style-layer-flat ::part(body)::after {
+    background: none !important;
+}
+
+/* User message bubble (SessionItem.vue). Light: the solid accent the gradient averaged, white
+   text kept. Dark: the accent tint the gradient ran through (38% → 26%). */
+:root.style-layer-flat .session-items .session-item[data-kind="user_message"] {
+    background-image: none;
+}
+:root.style-layer-flat:not(.wa-dark) .session-items .session-item[data-kind="user_message"] {
+    background-color: oklch(from var(--wa-color-brand-60) calc(l - 0.03) c h);
+}
+:root.style-layer-flat.wa-dark .session-items .session-item[data-kind="user_message"] {
+    background-color: color-mix(in oklab, var(--wa-color-brand-60) 30%, var(--user-card-solid));
+}
+
+/* Code blocks, quotes, tool cards, callouts: their hue mixed into the solid surface. */
+:root.style-layer-flat .quote-card,
+:root.style-layer-flat .markdown-body blockquote,
+:root.style-layer-flat .markdown-body .md-container,
+:root.style-layer-flat .markdown-body .md-line,
+:root.style-layer-flat .markdown-body pre,
+:root.style-layer-flat .jhv-pre,
+:root.style-layer-flat .jhv-markdown .markdown-body {
+    background-image: none !important;
+    background-color: color-mix(in oklab, var(--quote-c, var(--wa-color-neutral-60)) 8%, var(--quote-solid, var(--surface-solid))) !important;
+}
+:root.style-layer-flat wa-details.item-details::part(base) {
+    background-image: none !important;
+    background-color: color-mix(in oklab, var(--tool-c, var(--wa-color-neutral-60)) 10%, var(--surface-solid)) !important;
+}
+:root.style-layer-flat wa-callout {
+    background-image: none !important;
+    background-color: color-mix(in oklab, var(--callout-c) 12%, var(--surface-solid)) !important;
+}
+
+/* Lit rows and gliding inks (sidebar-rows.css, SettingsPopover.vue): one flat fill. */
+:root.style-layer-flat .sidebar-row-list,
+:root.style-layer-flat .settings-nav {
+    --glide-ink-bg: var(--wa-color-brand-fill-normal);
+}
+:root.style-layer-flat.wa-dark .sidebar-row-list {
+    --glide-ink-bg: oklch(from var(--wa-color-brand-60) 0.40 0.09 h);
+}
+:root.style-layer-flat .sidebar-row--active::part(base) {
+    background-image: none !important;
+    background-color: var(--wa-color-brand-fill-normal) !important;
+}
+:root.style-layer-flat.wa-dark .sidebar-row--active::part(base) {
+    background-color: oklch(from var(--wa-color-brand-60) 0.40 0.09 h) !important;
+}
+
+/* Switches */
+:root.style-layer-flat wa-switch::part(control) {
+    background-image: none !important;
+}
+:root.style-layer-flat wa-switch:state(checked)::part(control) {
+    background-color: var(--wa-form-control-activated-color) !important;
+}
+
+/* Pending-question card (PendingRequestForm.vue): a flat box with a plain accent border. */
+:root.style-layer-flat .pending-request-form:not(.minimized) {
+    background: var(--surface-solid) !important;
+    border: 1px solid var(--glow-accent, var(--wa-color-brand-60)) !important;
+}
+
+/* Progress and usage bars: solid fills. */
+:root.style-layer-flat .usage-lane-fill:not(.usage-lane-time),
+:root.style-layer-flat .quota-tip-fill {
+    background: var(--usage-fill) !important;
+}
+:root.style-layer-flat .task-progress-fill {
+    background: var(--wa-color-success-60) !important;
+}
+:root.style-layer-flat .otime-fill.is-live {
+    background: var(--wa-color-brand-60) !important;
+}
+:root.style-layer-flat .upload-progress::part(indicator) {
+    background: var(--wa-color-brand-60) !important;
+}
+
+/* Gradient and shimmer text: plain text. */
+:root.style-layer-flat .stat-number,
+:root.style-layer-flat .working-assistant-message__phrase,
+:root.style-layer-flat .background-work-status__phrase--live {
+    background: none !important;
+    color: var(--wa-color-text-quiet) !important;
+    -webkit-text-fill-color: currentColor !important;
+    animation: none !important;
+}
+:root.style-layer-flat .stat-number {
+    color: var(--wa-color-text-normal) !important;
+}
+
+/* Fades and scroll shadows: hard edges. */
+:root.style-layer-flat [data-scroll-shadow]::before,
+:root.style-layer-flat [data-scroll-shadow]::after,
+:root.style-layer-flat [data-scroll-shadow-edge],
+:root.style-layer-flat .message-snippets-bar::before,
+:root.style-layer-flat .message-snippets-bar::after {
+    background: none !important;
+}
+:root.style-layer-flat wa-dialog::part(body)::before,
+:root.style-layer-flat wa-dialog::part(body)::after,
+:root.style-layer-flat wa-drawer::part(body)::before,
+:root.style-layer-flat wa-drawer::part(body)::after,
+:root.style-layer-flat .tab-bar::part(tabs)::after,
+:root.style-layer-flat .tree-row::before,
+:root.style-layer-flat .home-module-skeleton-box::after,
+:root.style-layer-flat .diff-editor .cm-content .cm-mergeSpacer,
+:root.style-layer-flat .git-meta {
+    background-image: none !important;
+}
+:root.style-layer-flat .scrollable-text,
+:root.style-layer-flat .session-list,
+:root.style-layer-flat .bookmark-list,
+:root.style-layer-flat .detail-sparkline-backdrop,
+:root.style-layer-flat .session-items .session-item .anchored-clamp.is-overflowing,
+:root.style-layer-flat wa-popover::part(body)::after {
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+}

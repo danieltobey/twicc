@@ -1,0 +1,11 @@
+/* Style layer "tight-bubbles" (utils/styleLayers.js): the user message bubble
+   (SessionItem.vue) gets a 12px padding (--wa-space-s at the default font size) instead of
+   the card spacing; its timestamp sinks into that smaller padding by the same half. */
+
+:root.style-layer-tight-bubbles .session-items .session-item[data-kind="user_message"] {
+    --user-message-padding: var(--wa-space-s);
+    padding: var(--user-message-padding);
+}
+:root.style-layer-tight-bubbles .session-items .session-item[data-kind="user_message"] .message-timestamp {
+    --offset: calc(-0.5 * var(--user-message-padding));
+}

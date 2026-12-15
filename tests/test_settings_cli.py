@@ -52,6 +52,8 @@ def test_generic_allowlist_excludes_visual_and_special():
     from twicc.cli.settings._keys import classify_key
     assert classify_key("autoUnpinOnArchive") == "generic"
     assert classify_key("defaultLayoutId") == "excluded"
+    # Style layers are a list of ids picked in the settings UI: not a CLI value.
+    assert classify_key("styleLayers") == "excluded"
     # Theme and accent are fixed since the visual refresh: no longer a setting at all.
     assert classify_key("waTheme") == "unknown"
     assert classify_key("disabledProviders") == "provider"

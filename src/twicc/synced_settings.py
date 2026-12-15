@@ -170,6 +170,11 @@ _GENERIC_SYNCED_SETTINGS_DEFAULTS: dict = {
     # sends and Enter inserts a new line.
     "sendWithEnterKeyboard": False,
     "sendWithEnterTouch": False,
+    # Ids of the enabled style layers: optional looks and layout tweaks applied
+    # as root classes by the frontend (registry: frontend/src/utils/styleLayers.js,
+    # which ignores ids it does not know). Empty = the stock look. Visual only:
+    # not settable from the settings CLI (EXCLUDED_KEYS).
+    "styleLayers": [],
     # Anonymous usage telemetry (no content, ever) — see
     # docs/archives/plans/2026-07-18-telemetry-design.md. `telemetryEnabled` is the
     # user-facing opt-out; `telemetryNoticeSeen` tracks whether the one-time

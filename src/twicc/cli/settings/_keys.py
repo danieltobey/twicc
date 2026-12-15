@@ -4,7 +4,7 @@ from __future__ import annotations
 from twicc.approval_timeout import ACTION_KEY, SECONDS_KEY
 
 # Keys excluded from CLI mutation (visual-only or internal).
-EXCLUDED_KEYS = frozenset({"defaultLayoutId", "_version"})
+EXCLUDED_KEYS = frozenset({"defaultLayoutId", "styleLayers", "_version"})
 # Keys only a human may change, in the settings UI: an agent must not change
 # the rule applied to its own approval requests, nor a trust decision.
 # Refused by `get`/`set`/`unset`.

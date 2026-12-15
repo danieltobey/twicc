@@ -5,6 +5,9 @@ import { initTheme } from './utils/theme'
 initTheme()
 import { initReducedMotion } from './utils/reducedMotion'
 initReducedMotion()
+// Style layers (Settings › Display): their root classes, from the cached settings, before the first paint.
+import { initStyleLayers } from './utils/styleLayers'
+initStyleLayers()
 import { initStaticBrowserToolbar } from './utils/staticBrowserToolbar'
 initStaticBrowserToolbar()
 
@@ -139,6 +142,8 @@ import './styles/toast-motion.css'
 // CodeMirror search panel overrides (Web Awesome themed)
 import './styles/codemirror-search.css'
 import './styles/robot-working.css'
+// Style layers: last of the global styles (each file only matches under its own root class).
+import './styles/style-layers/index.js'
 
 const app = createApp(App)
 app.use(i18n)

@@ -28,6 +28,7 @@ import { usablePublicOrigin } from '../utils/publicOrigin'
 import { ORIGIN_SETTING_KEYS } from '../utils/originSettingsForm'
 import { updateCompactHeight, watchCompactHeight } from '../utils/compactHeight'
 import { applyReduceEffects } from '../utils/reducedMotion'
+import { applyStyleLayers, isStyleLayerList, normalizeStyleLayers, withStyleLayer } from '../utils/styleLayers'
 import { DEFAULT_LOCALE, isSupportedLocale, setLocale } from '../i18n'
 import { interfaceLocaleState } from '../i18n/androidLocale.js'
 
@@ -137,6 +138,8 @@ export const SETTINGS_SCHEMA = {
     // one applies (backend default: false for both).
     sendWithEnterKeyboard: null,
     sendWithEnterTouch: null,
+    // Synced: ids of the enabled style layers (utils/styleLayers.js; backend default: none).
+    styleLayers: [],
     // Agent-created shares (design 2026-08-10): opt-in gates, default off.
     allowAgentSessionShares: null,
     allowAgentArtifactShares: null,
@@ -218,6 +221,8 @@ const SETTINGS_VALIDATORS = {
     sortProjectsAlphabetically: (v) => typeof v === 'boolean',
     sendWithEnterKeyboard: (v) => typeof v === 'boolean',
     sendWithEnterTouch: (v) => typeof v === 'boolean',
+    // Any list of ids passes: ids this build does not know are ignored (getStyleLayers) and dropped on the next change.
+    styleLayers: isStyleLayerList,
     showArchivedWorkspaces: (v) => typeof v === 'boolean',
     showActiveAcrossFilters: (v) => typeof v === 'boolean',
     showSessionsAsTree: (v) => typeof v === 'boolean',
@@ -452,6 +457,8 @@ export const useSettingsStore = defineStore('settings', {
         isSendWithEnterActive: (state) => (state._isTouchDevice
             ? state.sendWithEnterTouch === true
             : state.sendWithEnterKeyboard === true),
+        /** Enabled style layer ids known to this build, in registry order. */
+        getStyleLayers: (state) => normalizeStyleLayers(state.styleLayers),
         isShowArchivedWorkspaces: (state) => state.showArchivedWorkspaces,
         isShowActiveAcrossFilters: (state) => state.showActiveAcrossFilters,
         isShowSessionsAsTree: (state) => state.showSessionsAsTree,
@@ -1044,6 +1051,16 @@ export const useSettingsStore = defineStore('settings', {
             if (SETTINGS_VALIDATORS.sendWithEnterTouch(enabled)) {
                 this.sendWithEnterTouch = enabled
             }
+         * Turn one style layer on or off (synced). Unknown ids change nothing.
+         * @param {string} id
+         * @param {boolean} enabled
+         */
+        setStyleLayerEnabled(id, enabled) {
+            if (typeof enabled !== 'boolean') return
+            const next = withStyleLayer(this.styleLayers, id, enabled)
+            const current = Array.isArray(this.styleLayers) ? this.styleLayers : []
+            if (next.length === current.length && next.every((value, index) => value === current[index])) return
+            this.styleLayers = next
         },
 
         /**
@@ -1404,6 +1421,8 @@ export function initSettings() {
     watchCompactHeight()
     // The classes on <html> follow the setting (and the system preference, in reducedMotion.js).
     watch(() => store.reduceEffects, applyReduceEffects, { immediate: true })
+    // Style layers: the root classes follow the synced setting (main.js applied the cached value before the first paint).
+    watch(() => store.getStyleLayers.join(' '), () => applyStyleLayers(store.styleLayers), { immediate: true })
     // One-way: the speech store reads the device-local full download option from here.
     watch(() => store.speechFullDownload, value => useTextToSpeechStore().setFullDownload(value), { immediate: true })
 
@@ -1459,6 +1478,7 @@ export function initSettings() {
             sortProjectsAlphabetically: store.sortProjectsAlphabetically,
             sendWithEnterKeyboard: store.sendWithEnterKeyboard,
             sendWithEnterTouch: store.sendWithEnterTouch,
+            styleLayers: store.styleLayers,
             showArchivedWorkspaces: store.showArchivedWorkspaces,
             showActiveAcrossFilters: store.showActiveAcrossFilters,
             showSessionsAsTree: store.showSessionsAsTree,
