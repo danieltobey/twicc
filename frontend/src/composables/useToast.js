@@ -40,6 +40,13 @@ import { resolveUiMessage } from '../i18n/uiMessages.js'
 // (useToast → SessionToastContent → data.js → useWebSocket → useToast)
 const SessionToastContent = defineAsyncComponent(() => import('../components/session/SessionToastContent.vue'))
 
+// The notification component owns the timer so hovering can cancel it for that
+// notification without affecting other notifications in the stack.
+function setDismissTimeout(options, duration) {
+    options.props.dismissAfter = duration
+    options.duration = Infinity
+}
+
 /**
  * Show a success toast
  * @param {string} message - The message to display
@@ -57,9 +64,7 @@ function success(message, options = {}) {
         },
     }
     // Only set duration if explicitly provided, otherwise use Notivue's default
-    if (options.duration !== undefined) {
-        pushOptions.duration = options.duration
-    }
+    setDismissTimeout(pushOptions, options.duration ?? 5000)
     return push.success(pushOptions)
 }
 
@@ -78,9 +83,7 @@ function error(message, options = {}) {
         },
     }
     // Only set duration if explicitly provided, otherwise use Notivue's default
-    if (options.duration !== undefined) {
-        pushOptions.duration = options.duration
-    }
+    setDismissTimeout(pushOptions, options.duration ?? 20000)
     return push.error(pushOptions)
 }
 
@@ -99,9 +102,7 @@ function warning(message, options = {}) {
         },
     }
     // Only set duration if explicitly provided, otherwise use Notivue's default
-    if (options.duration !== undefined) {
-        pushOptions.duration = options.duration
-    }
+    setDismissTimeout(pushOptions, options.duration ?? 15000)
     return push.warning(pushOptions)
 }
 
@@ -120,9 +121,7 @@ function info(message, options = {}) {
         },
     }
     // Only set duration if explicitly provided, otherwise use Notivue's default
-    if (options.duration !== undefined) {
-        pushOptions.duration = options.duration
-    }
+    setDismissTimeout(pushOptions, options.duration ?? 5000)
     return push.info(pushOptions)
 }
 
@@ -166,13 +165,17 @@ function custom(componentOrOptions, options = {}) {
         return push.info({ message: '', title: opts.title })
     }
 
+    let autoClearing = false
     const pushOptions = {
         message: '',
         title: resolveUiMessage(opts.title),
-        ...(opts.onManualClear ? { onManualClear: opts.onManualClear } : {}),
+        ...(opts.onManualClear ? { onManualClear: opts.duration === Infinity
+            ? opts.onManualClear
+            : item => { if (!autoClearing) opts.onManualClear(item) } } : {}),
         props: {
             custom: true,
             persistent: opts.persistent === true,
+            markAutoClear: () => { autoClearing = true },
             ...(opts.titleKey ? { titleKey: opts.titleKey, titleParams: opts.titleParams || {} } : {}),
             ...(opts.title?.type === 'local-ui-message' ? { titleMessage: opts.title } : {}),
             ...(component ? { content: markRaw(component), contentProps: opts.props || {} } : {}),
@@ -181,9 +184,9 @@ function custom(componentOrOptions, options = {}) {
         },
     }
 
-    if (opts.duration !== undefined) {
-        pushOptions.duration = opts.duration
-    }
+    const defaults = { success: 5000, info: 5000, warning: 15000, error: 20000 }
+    pushOptions.props.dismissAfter = opts.duration ?? defaults[type] ?? Infinity
+    pushOptions.duration = Infinity
 
     return pushFn(pushOptions)
 }

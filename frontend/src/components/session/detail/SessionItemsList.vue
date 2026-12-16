@@ -2419,6 +2419,7 @@ async function handleForwardedDrop({ files, text, sessionLink = false, input = n
 // =============================================================================
 
 const rootRef = ref(null)
+const notificationAnchorRef = ref(null)
 let toastResizeObserver = null
 const toastPositionOwner = Symbol('chat toast position')
 
@@ -2426,7 +2427,8 @@ function positionChatNotifications() {
     const root = rootRef.value
     const host = document.getElementById('twicc-toasts')
     if (!root || !host) return
-    const rect = root.getBoundingClientRect()
+    const rect = notificationAnchorRef.value?.getBoundingClientRect()
+    if (!rect) return
     if (!rect.width || !rect.height) return
     host._chatPositionOwner = toastPositionOwner
     host.classList.add('chat-notifications')
@@ -2437,6 +2439,7 @@ function positionChatNotifications() {
 
 onMounted(() => {
     toastResizeObserver = new ResizeObserver(positionChatNotifications)
+    if (notificationAnchorRef.value) toastResizeObserver.observe(notificationAnchorRef.value)
     for (let el = rootRef.value; el && el !== document.body; el = el.parentElement) {
         toastResizeObserver.observe(el)
     }
@@ -2606,6 +2609,7 @@ defineExpose({
         @dragover="onDragOver"
         @drop="onDrop"
     >
+        <div ref="notificationAnchorRef" class="chat-notification-anchor" aria-hidden="true"></div>
         <!-- In-session search bar (Ctrl+F): it slides down from the top edge of this list, which
              clips what is above it (overflow: hidden), and back up when it closes. -->
         <Transition name="session-search">
@@ -3086,6 +3090,25 @@ defineExpose({
     /* The maximized pending request card's corners follow the host card's clip: in a
        panel card, under a tab bar or a header, the list reaches its bottom corners only. */
     --pending-maximized-radius: 0 0 var(--panel-inner-radius) var(--panel-inner-radius);
+}
+
+.chat-notification-anchor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: 1px;
+    margin-inline: auto;
+    pointer-events: none;
+}
+.chat-column-centered .chat-notification-anchor {
+    max-width: var(--chat-column-max-width);
+}
+@container session-items-list (min-width: 40rem) {
+    .chat-column-centered .chat-notification-anchor {
+        width: calc(100% - 18rem);
+    }
 }
 
 /* Centered chat column (Settings › Display, utils/chatColumn.js). The root carries

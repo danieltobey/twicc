@@ -14,8 +14,8 @@
  * Or with raw HTML:
  *   toast.custom(null, { title: 'Done', type: 'success', html: '<strong>Bold</strong> text' })
  */
-import { shallowRef, watch, computed } from 'vue'
-import { filledIcons, NotificationProgress, useNotivue } from 'notivue'
+import { shallowRef, ref, watch, computed, onBeforeUnmount } from 'vue'
+import { filledIcons, NotificationProgress } from 'notivue'
 
 const props = defineProps({
     item: {
@@ -66,6 +66,39 @@ const mergedStyle = computed(() => ({
     ...props.theme,
     ...props.item.props?.style,
 }))
+
+const secondsRemaining = ref(null)
+let dismissalTimer = null
+let countdownTimer = null
+
+function cancelDismissal() {
+    clearTimeout(dismissalTimer)
+    clearInterval(countdownTimer)
+    dismissalTimer = null
+    countdownTimer = null
+    secondsRemaining.value = null
+}
+
+function startDismissal() {
+    cancelDismissal()
+    const duration = props.item.props?.dismissAfter
+    if (!Number.isFinite(duration) || duration <= 0) return
+    const deadline = Date.now() + duration
+    const updateCountdown = () => { secondsRemaining.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) }
+    updateCountdown()
+    countdownTimer = setInterval(updateCountdown, 250)
+    dismissalTimer = setTimeout(() => {
+        props.item.props?.markAutoClear?.()
+        props.item.clear()
+    }, duration)
+}
+
+watch(() => [props.item.id, props.item.createdAt], startDismissal, { immediate: true })
+onBeforeUnmount(cancelDismissal)
+
+function onPointerEnter(event) {
+    if (event.pointerType !== 'touch') cancelDismissal()
+}
 </script>
 
 <template>
@@ -74,6 +107,7 @@ const mergedStyle = computed(() => ({
         :data-notivue="item.type"
         :data-notivue-has-title="hasTitle"
         :style="mergedStyle"
+        @pointerenter="onPointerEnter"
     >
         <!-- Icon -->
         <template v-if="Icon">
@@ -113,7 +147,7 @@ const mergedStyle = computed(() => ({
             </div>
             <wa-button v-if="!hideClose && !item.props?.persistent && CloseIcon && item.type !== 'promise'"
                 size="small" appearance="outlined" class="notification-dismiss" @click="item.clear">
-                {{ $t('session.questions.dismiss') }}
+                {{ $t('session.questions.dismiss') }}<template v-if="secondsRemaining !== null"> ({{ secondsRemaining }})</template>
             </wa-button>
         </div>
 

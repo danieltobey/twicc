@@ -582,9 +582,12 @@ near the column edge, where the width adjuster can intercept the pointer.
 
 ### F35. Notification layout — requested 2026-12-15
 
-- Align notifications with the top and full width of the active chat panel.
+- Align notifications with the top and full width of the centered messages and
+  input column in the active chat panel.
   Outside a chat, keep the existing application-wide placement.
 - Add a Dismiss button alongside the existing close control on dismissible notifications.
+- Timed notifications show the remaining seconds on Dismiss. Hovering a notification
+  cancels its automatic dismissal and removes the countdown.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
