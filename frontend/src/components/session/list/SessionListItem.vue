@@ -19,6 +19,7 @@ import { useSettingsStore } from '../../../stores/settings'
 import { formatDate } from '../../../utils/date'
 import { getSessionDisplayName } from '../../../utils/sessionTitle'
 import { getLatestMessageAuthor, getLatestMessagePreview } from '../../../utils/latestMessage.js'
+import { sessionMessageTime } from '../../../utils/sessionSort.js'
 import { sessionRouteLocation } from '../../../utils/sessionRoute'
 import { projectPathTitle } from '../../../utils/projectName'
 import { isProjectlessSession } from '../../../utils/projectless.js'
@@ -1010,10 +1011,10 @@ function handleMenuSelect(event) {
                 </template>
 
                 <span :id="rowId('session-mtime')" class="session-mtime">
-                    <wa-relative-time v-if="useRelativeTime" :date.prop="timestampToDate(session.mtime)" :format="relativeTimeFormat" numeric="always" sync></wa-relative-time>
-                    <template v-else>{{ formatDate(session.mtime, { smart: true }) }}</template>
+                    <wa-relative-time v-if="useRelativeTime" :date.prop="timestampToDate(sessionMessageTime(session))" :format="relativeTimeFormat" numeric="always" sync></wa-relative-time>
+                    <template v-else>{{ formatDate(sessionMessageTime(session), { smart: true }) }}</template>
                 </span>
-                <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('session-mtime')">{{ useRelativeTime ? $t('session.list.activityAt', { date: formatDate(session.mtime, { smart: true }) }) : $t('session.stats.activity.tooltip') }}</AppTooltip>
+                <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('session-mtime')">{{ useRelativeTime ? $t('session.list.activityAt', { date: formatDate(sessionMessageTime(session), { smart: true }) }) : $t('session.stats.activity.tooltip') }}</AppTooltip>
             </div>
         </wa-button>
         <!-- Row tooltip: the latest message with its author, else the title (no message yet) -->

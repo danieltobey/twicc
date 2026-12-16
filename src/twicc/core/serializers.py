@@ -253,6 +253,7 @@ def serialize_session(session, *, artifacts_root=None):
         # "assistant"); both None when there is none. The session list's preview line and row tooltip.
         "latest_message_preview": session.latest_message_preview,
         "latest_message_role": session.latest_message_role,
+        "latest_message_at": session.latest_message_at.isoformat() if session.latest_message_at else None,
         # Boolean indicating if session metadata is up-to-date for the owning provider
         "compute_version_up_to_date": session_compute_ready(session),
         # Why the history cannot be shown (Codex rollout gone or refused by

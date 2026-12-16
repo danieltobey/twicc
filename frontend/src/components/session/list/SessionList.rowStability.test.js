@@ -268,6 +268,9 @@ const unreadViewedAt = (session) => new Date(Date.parse(session.last_new_content
 test('tree mode: an active child tick and a user_turn tick without flip rebuild no tree', async t => {
     for (const projectId of ['p0', 'ws:w']) {
         const state = fixture()
+        for (const session of Object.values(state.sessions)) {
+            session.latest_message_at = new Date(session.mtime * 1000).toISOString()
+        }
         // Own setup, before mount: `proc-assistant` (assistant_turn) is a child of `p0-recent`, the most
         // recent regular p0 root (no process) a child of `proc-assistant`, and `proc-shell` (user_turn)
         // a child of `p0-second`; the leaf and `proc-shell` are unread, so their ticks do not flip them.
@@ -296,8 +299,8 @@ test('tree mode: an active child tick and a user_turn tick without flip rebuild 
         // user_turn child, already unread (own setup): the tick keeps it unread.
         assert.equal(isSessionUnread(state.sessions[ID.processShell], state.processStates[ID.processShell]), true)
         assert.equal(await measure(() => tick(state, ID.processShell)), 0, `${projectId}: user_turn tick without flip`)
-        // Positive control: the inactive leaf (already unread) is ticked; its mtime is a tree input.
-        assert.ok(await measure(() => tick(state, leaf.id)) >= 1, `${projectId}: inactive tick rebuilds`)
+        // Positive control: a new message changes the subtree's order key.
+        assert.ok(await measure(() => { leaf.latest_message_at = new Date(Date.now()).toISOString() }) >= 1, `${projectId}: new message rebuilds`)
         // Positive control: the user_turn child flips to read.
         assert.ok(await measure(() => {
             state.sessions[ID.processShell].last_viewed_at = state.sessions[ID.processShell].last_new_content_at

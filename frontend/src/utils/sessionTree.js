@@ -3,7 +3,7 @@
  * No Vue or Pinia import: this module must load under plain `node --test`.
  */
 
-import { sessionSortComparator } from './sessionSort.js'
+import { compareSessionsByMessage, sessionMessageTime, sessionSortComparator } from './sessionSort.js'
 import { summarizeProcessActivity } from './processActivity.js'
 import { unreadBackgroundKind } from './backgroundWork.js'
 
@@ -31,10 +31,7 @@ export const isBlocking = (session) =>
  *   processStates?: Object,
  *   viewedId?: ?string,
  *   isUnread?: (session: Object, processState: ?Object) => boolean,
- *   rootKey?: ?(id: string) => (number|undefined),
- * }} opts - `rootKey(id)` is the order key of an active root (its window key,
- *   `utils/treeRootWindows.js`); it is read for active roots only and replaces their
- *   `activeKey` in the root order alone. Undefined (or no `rootKey`): `activeKey`.
+ * }} opts
  * @returns {{ nodes: Map<string, Object>, rootIds: string[] }}
  */
 export function buildSessionTree(candidates, {
@@ -43,6 +40,7 @@ export function buildSessionTree(candidates, {
     viewedId = null,
     isUnread = () => false,
     rootKey = null,
+    messageOrder = false,
 }) {
     const byId = new Map(candidates.map((session) => [session.id, session]))
     const isParticipantCandidate = (id) => {
@@ -112,11 +110,9 @@ export function buildSessionTree(candidates, {
     }
 
     // Post-order pass: effective state, triggers, descendants, then ordering.
-    // Ordering reuses sessionSortComparator through proxy sessions that carry
-    // the effective values, so the flat and tree orders can never diverge.
     const proxyStates = {}
     const proxies = new Map()
-    const compare = sessionSortComparator(proxyStates)
+    const compare = messageOrder ? compareSessionsByMessage : sessionSortComparator(proxyStates)
     const byEffective = (aId, bId) => compare(proxies.get(aId), proxies.get(bId))
 
     const compute = (id) => {
@@ -133,13 +129,9 @@ export function buildSessionTree(candidates, {
             active = active || child.effective.active
             activeKey = Math.max(activeKey, child.effective.activeKey)
         }
-        // Only an inactive subtree is ordered and bucketed by date: an active one sorts by
-        // activeKey and sits in the "Active" section. Its mtime is not read, so a write to an
-        // active session does not rebuild the tree; its dateKey is null. Every child of an
-        // inactive node is inactive, so its dateKey is a number.
         let dateKey = null
-        if (!active) {
-            dateKey = session.mtime
+        if (messageOrder || !active) {
+            dateKey = messageOrder ? sessionMessageTime(session) : session.mtime
             for (const childId of node.childIds) dateKey = Math.max(dateKey, nodes.get(childId).effective.dateKey)
         }
         node.childIds.sort(byEffective)
@@ -176,11 +168,7 @@ export function buildSessionTree(candidates, {
         return node
     }
     for (const id of rootIds) compute(id)
-    // An active root keeps its place while its tree stays active: it sorts by its
-    // window key, not by the highest start below it (design:
-    // docs/plans/2026-10-28-tree-root-active-order-design.md). Only the keys of the
-    // active roots of this tree are read.
-    if (rootKey) {
+    if (!messageOrder && rootKey) {
         for (const id of rootIds) {
             if (!nodes.get(id).effective.active) continue
             const key = rootKey(id)

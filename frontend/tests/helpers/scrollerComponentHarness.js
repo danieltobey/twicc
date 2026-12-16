@@ -7,11 +7,12 @@ import { useVirtualScroll } from '../../src/composables/useVirtualScroll.js'
 import { createRowVisibilityObserver } from '../../src/utils/rowVisibilityObserver.js'
 import * as rangeUpdates from '../../src/utils/virtualScrollRangeUpdates.js'
 import * as keys from '../../src/components/virtual-scroller/virtualScrollerKeys.js'
+import * as sessionSort from '../../src/utils/sessionSort.js'
 
 export function compileComponent(url, dependencies = {}) {
     const { descriptor } = parse(readFileSync(url, 'utf8'), { templateParseOptions: { isCustomElement: tag => tag.startsWith('wa-') } })
     let code = compileScript(descriptor, { id: 'loading-test', inlineTemplate: true, templateOptions: { compilerOptions: { isCustomElement: tag => tag.startsWith('wa-') } } }).content
-    const modules = { vue: Vue, 'vue-i18n': VueI18n, ...dependencies }
+    const modules = { vue: Vue, 'vue-i18n': VueI18n, '../../../utils/sessionSort.js': sessionSort, ...dependencies }
     code = code.replace(/import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"];?/g, (_, names, path) => {
         if (!modules[path]) throw new Error(`Missing dependency ${path}`)
         if (names.startsWith('{')) return `const ${names.replace(/\bas\b/g, ':')} = modules[${JSON.stringify(path)}];`

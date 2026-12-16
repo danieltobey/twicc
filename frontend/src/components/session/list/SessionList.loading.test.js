@@ -13,11 +13,12 @@ import { mergeSidebarPlacement, sidebarDropEligibility } from '../../../utils/si
 import { localUiMessage } from '../../../i18n/uiMessages.js'
 import * as workspaceIds from '../../../utils/workspaceIds.js'
 import * as treeRootWindows from '../../../utils/treeRootWindows.js'
+import { sessionMessageTime } from '../../../utils/sessionSort.js'
 // Execute the production request registration, merge, loading flag, and finally ordering.
 const storeSource = readFileSync(new URL('../../../stores/data.js', import.meta.url), 'utf8')
 const storeStart = storeSource.indexOf('        async loadSessions(')
 const storeEnd = storeSource.indexOf('        /**\n         * Load all "sticky"', storeStart)
-const createStoreActions = new Function('sessionsLoadInFlight', 'syncBaseline', 'isWorkspaceProjectId', 'FIRST_SESSIONS_PAGE_SIZE',
+const createStoreActions = new Function('sessionsLoadInFlight', 'syncBaseline', 'isWorkspaceProjectId', 'FIRST_SESSIONS_PAGE_SIZE', 'sessionMessageTime',
     `return { ${storeSource.slice(storeStart, storeEnd)} }`)
 const updateStart = storeSource.indexOf('        updateSession(session)')
 const updateEnd = storeSource.indexOf('        /**', updateStart)
@@ -81,7 +82,7 @@ function mount(t, { initialLoading = false, height = 140, more = true, initialSe
             const request = deferred(); requests.push(request)
             return request.promise
         },
-        ...createStoreActions(new Map(), { sessionMtime: (_, local) => local }, workspaceIds.isWorkspaceProjectId, 30),
+        ...createStoreActions(new Map(), { sessionMtime: (_, local) => local }, workspaceIds.isWorkspaceProjectId, 30, sessionMessageTime),
 
     }
     const noMotion = { itemClass() {}, itemStyle() {}, noteLive() {}, dropLive() {}, hold() {}, release() {}, clear() {} }

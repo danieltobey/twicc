@@ -164,7 +164,7 @@ const VARIANTS = [
 
 const back = p => { p.projectId = 'ws:w'; p.searchQuery = ''; p.showAsTree = true }
 
-test('6. hidden hand-off: back in the workspace tree, the leader keeps the start of W1, in the sidebar and the rail', async t => {
+test('6. hidden hand-off keeps message order in the sidebar and process order in the rail', async t => {
     stubAnimationFrames(t)
     for (const variant of [{ name: 'control: the user never leaves', leave: () => {} }, ...VARIANTS]) {
         const state = handOffFixture({ grandLeader: variant.grandLeader })
@@ -176,8 +176,8 @@ test('6. hidden hand-off: back in the workspace tree, the leader keeps the start
         const railFlags = Vue.reactive({ tree: true })
         const rail = mountRail(t, state, railFlags)
         await flush()
-        assert.deepEqual(activeRoots(view.tree), EXPECTED, `${variant.name}: initial order`)
-        assert.ok(view.reads.get(LEADER) > 0, `${variant.name}: the workspace tree reads the leader key (probe)`)
+        const initialSidebarOrder = activeRoots(view.tree)
+        assert.equal(view.reads.get(LEADER) ?? 0, 0, `${variant.name}: the sidebar does not read process-order keys`)
 
         variant.leave(props)
         railFlags.tree = variant.name.startsWith('control')
@@ -203,7 +203,7 @@ test('6. hidden hand-off: back in the workspace tree, the leader keeps the start
         railFlags.tree = true
         await flush()
         assert.equal(tracker.rootKey(LEADER), W1_START, `${variant.name}: leader key`)
-        assert.deepEqual(activeRoots(view.tree), EXPECTED, `${variant.name}: sidebar order`)
+        assert.deepEqual(activeRoots(view.tree), initialSidebarOrder, `${variant.name}: sidebar order`)
         // The rail tree agrees with the sidebar. The rail is not scoped: its root of the leader's
         // tree is the grand leader when there is one (it holds the same windows). proc-cron (cron
         // only) has no rail row.

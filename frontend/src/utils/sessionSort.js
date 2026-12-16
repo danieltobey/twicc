@@ -35,3 +35,14 @@ export function sessionSortComparator(processStates) {
         return b.mtime - a.mtime
     }
 }
+
+// The sidebar's cursor and date sections use the same timestamp as its order.
+export function sessionMessageTime(session) {
+    const timestamp = Date.parse(session.latest_message_at || session.created_at)
+    return Number.isFinite(timestamp) ? timestamp / 1000 : (session.mtime || 0)
+}
+
+export function compareSessionsByMessage(a, b) {
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1
+    return sessionMessageTime(b) - sessionMessageTime(a)
+}

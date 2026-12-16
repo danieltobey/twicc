@@ -11,6 +11,8 @@ import threading
 from unittest.mock import patch
 
 import pytest
+from datetime import timedelta
+
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -30,7 +32,8 @@ def _make_sessions(count, *, first=0):
         Session.objects.create(
             id=f"page-cost-{index}", file_path=f"/tmp/sessions-page-cost/{index}.jsonl", project=project,
             provider=Provider.CLAUDE_CODE.value, type=SessionType.SESSION, created_at=now,
-            user_message_count=1, mtime=now.timestamp() - index, system_prompt_addendum="x" * 10_000,
+            user_message_count=1, mtime=now.timestamp() - index,
+            latest_message_at=now - timedelta(seconds=index), system_prompt_addendum="x" * 10_000,
         )
 
 
@@ -40,7 +43,7 @@ def _visible():
 
 def _page_queries(limit):
     with CaptureQueriesContext(connection) as captured:
-        page = _load_sessions_page(_visible(), limit)
+        page = _load_sessions_page(_visible(), limit, sort_by_message=True)
     return page, [query["sql"] for query in captured.captured_queries if query["sql"].startswith("SELECT")]
 
 
@@ -51,10 +54,10 @@ def test_the_sorted_statement_reads_only_the_ids():
     assert [session["id"] for session in page["sessions"]] == ["page-cost-0", "page-cost-1", "page-cost-2"]
     assert page["has_more"] is True
     sorted_selects = [sql for sql in selects if "ORDER BY" in sql]
-    assert len(sorted_selects) == 1
-    assert sorted_selects[0].startswith('SELECT "core_session"."id" AS "pk" FROM')
+    assert len(sorted_selects) == 2
+    assert sorted_selects[0].startswith('SELECT "core_session"."id" AS "pk",')
     # Only the page's rows are read whole, and nothing sorts them again.
-    assert len(selects) == 2
+    assert len(selects) == 4
 
 
 @pytest.mark.django_db
@@ -107,7 +110,7 @@ def test_the_page_is_serialized_off_the_event_loop():
 
 @pytest.mark.django_db(transaction=True)
 def test_the_ids_and_the_rows_are_read_in_one_snapshot():
-    # Two statements: a session deleted or changed between them would be missing
+    # A session deleted or changed between statements would be missing
     # from the rows (a 500) or out of step with the page. One atomic block keeps
     # both in the same read snapshot.
     _make_sessions(4)
@@ -123,8 +126,43 @@ def test_the_ids_and_the_rows_are_read_in_one_snapshot():
 
     assert not connection.in_atomic_block
     with connection.execute_wrapper(record):
-        page = _load_sessions_page(_visible(), 2)
+        page = _load_sessions_page(_visible(), 2, sort_by_message=True)
     assert [session["id"] for session in page["sessions"]] == ["page-cost-0", "page-cost-1"]
-    assert len(seen) == 2
+    assert len(seen) == 4
     assert all(in_block for in_block, _ in seen)
     assert seen[0][1] is not None and seen[0][1] is seen[1][1]
+
+@pytest.mark.django_db(transaction=True)
+def test_message_order_and_equal_timestamp_page_boundary():
+    _make_sessions(4)
+    sessions = list(_visible().order_by('id'))
+    first, second, third, fourth = sessions
+    first.latest_message_at, second.latest_message_at = third.latest_message_at, fourth.latest_message_at
+    first.mtime, second.mtime = 9999999999, 9999999998
+    first.save(update_fields=['latest_message_at', 'mtime'])
+    second.save(update_fields=['latest_message_at', 'mtime'])
+    page = _load_sessions_page(_visible(), 1, sort_by_message=True)
+    assert {s['id'] for s in page['sessions']} == {third.id, first.id}
+    assert page['has_more'] is True
+
+    async def next_page():
+        return await _get_sessions_page(PROJECT_ID, third.latest_message_at.timestamp(), limit=1, sort_by_message=True)
+    next_result = asyncio.run(next_page())
+    assert {s['id'] for s in next_result['sessions']} == {second.id, fourth.id}
+    assert next_result['has_more'] is False
+
+@pytest.mark.django_db(transaction=True)
+def test_message_order_is_opt_in_for_session_api_pages():
+    _make_sessions(2)
+    first, second = list(_visible().order_by('id'))
+    first.latest_message_at = second.latest_message_at - timedelta(days=1)
+    first.save(update_fields=['latest_message_at'])
+
+    async def pages():
+        legacy = await _get_sessions_page(PROJECT_ID, None, limit=10)
+        message_order = await _get_sessions_page(PROJECT_ID, None, limit=10, sort_by_message=True)
+        return legacy, message_order
+
+    legacy, message_order = asyncio.run(pages())
+    assert [row['id'] for row in legacy['sessions']] == [first.id, second.id]
+    assert [row['id'] for row in message_order['sessions']] == [second.id, first.id]

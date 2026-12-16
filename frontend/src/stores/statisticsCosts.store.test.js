@@ -16,6 +16,7 @@ import { remoteUiError } from '../i18n/remoteMessages.js'
 import { noteUnavailableReasonUpdate } from '../utils/sessionAvailability.js'
 import * as statisticsCosts from '../utils/statisticsCosts.js'
 import { agentLinkState, patchAgentCosts, setAgentLink } from '../utils/agentLinkIndex.js'
+import { sessionMessageTime } from '../utils/sessionSort.js'
 
 const source = readFileSync(new URL('./data.js', import.meta.url), 'utf8')
 const action = name => {
@@ -172,7 +173,7 @@ test('each request of a split first page uses its own start: a payload between t
         recordStatisticsCosts: statisticsCosts.recordStatisticsCosts, recordedCostsFor: statisticsCosts.recordedCostsFor,
         rowCosts: statisticsCosts.rowCosts, metricsCosts: statisticsCosts.metricsCosts, patchAgentCosts, apiFetch, localUiError: key => new Error(key),
         ALL_PROJECTS_ID: '__all__', isWorkspaceProjectId: () => false, extractWorkspaceId: () => null,
-        sessionsLoadInFlight: new Map(), syncBaseline: { sessionMtime: (_, local) => local }, FIRST_SESSIONS_PAGE_SIZE: 30 }
+        sessionsLoadInFlight: new Map(), syncBaseline: { sessionMtime: (_, local) => local }, FIRST_SESSIONS_PAGE_SIZE: 30, sessionMessageTime }
     // `loadSessions` runs to the next JSDoc: its slice holds `_doLoadSessions` (and `mergePage`).
     const names = ['addSession', 'applyStatisticsCosts', 'async _fetchSessionsPage', 'async loadSessions']
     const actions = new Function(...Object.keys(deps), `return { ${names.map(action).join('')} }`)(...Object.values(deps))
@@ -195,7 +196,7 @@ test('each request of a split first page uses its own start: a payload between t
 
     const loading = store.loadSessions('p')
     await new Promise(resolve => setTimeout(resolve, 0))
-    assert.deepEqual(urls, ['/api/projects/p/sessions/?limit=30'])
+    assert.deepEqual(urls, ['/api/projects/p/sessions/?sort=message&limit=30'])
     // The payload lands while the first request is in flight, before the second starts.
     store.applyStatisticsCosts([
         { id: 'a', self_cost: 5, subagents_cost: 0, total_cost: 5 },
@@ -207,7 +208,7 @@ test('each request of a split first page uses its own start: a payload between t
     ], has_more: true }) })
     await loading
 
-    assert.deepEqual(urls, ['/api/projects/p/sessions/?limit=30', '/api/projects/p/sessions/?before_mtime=20'])
+    assert.deepEqual(urls, ['/api/projects/p/sessions/?sort=message&limit=30', '/api/projects/p/sessions/?sort=message&before_mtime=20'])
     assert.deepEqual(starts.map(([id]) => id), ['a', 'b'])
     assert.ok(starts.every(([, at]) => typeof at === 'number'))
     assert.ok(starts[0][1] < starts[1][1], 'the second page has its own, later start')

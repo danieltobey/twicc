@@ -3600,6 +3600,7 @@ class BaseSessionCompute:
         first_timestamp: datetime | None = None
         last_started_at: datetime | None = None
         last_updated_at: datetime | None = None
+        latest_message_at: datetime | None = None
         cwd_state = CwdState(None, None, None)
         last_cwd_git_branch: str | None = None
         last_model: str | None = None
@@ -3761,6 +3762,8 @@ class BaseSessionCompute:
                 affected_days.add(first_timestamp.date().isoformat())
             if item.timestamp is not None:
                 last_updated_at = item.timestamp
+            if item.timestamp is not None and item.kind in (ItemKind.USER_MESSAGE, ItemKind.ASSISTANT_MESSAGE):
+                latest_message_at = item.timestamp
             if item.timestamp is not None and self.is_session_start_marker(parsed):
                 last_started_at = item.timestamp
 
@@ -4222,6 +4225,7 @@ class BaseSessionCompute:
                 'compacted': found_compact_summary,
                 'created_at': first_timestamp.isoformat() if first_timestamp else None,
                 'last_started_at': last_started_at.isoformat() if last_started_at else None,
+                'latest_message_at': latest_message_at.isoformat() if latest_message_at else None,
                 'last_updated_at': (
                     datetime.fromtimestamp(session.mtime, tz=UTC).isoformat()
                     if session.mtime
@@ -4678,7 +4682,7 @@ class BaseSessionCompute:
             # 5. Update session fields (always includes compute_version)
             session_fields = dict(msg.get('session_fields', {}))
             if session_fields:
-                for dt_field in ('created_at', 'last_started_at', 'last_updated_at', 'last_stopped_at'):
+                for dt_field in ('created_at', 'last_started_at', 'last_updated_at', 'last_stopped_at', 'latest_message_at'):
                     if dt_field in session_fields and isinstance(session_fields[dt_field], str):
                         session_fields[dt_field] = datetime.fromisoformat(session_fields[dt_field])
                 # The recompute folded ``goals`` from scratch, so a UI-set
@@ -5018,6 +5022,7 @@ class BaseSessionCompute:
         last_started_at_update: datetime | None = None
         last_updated_at: datetime | None = None
         last_new_content_at: datetime | None = None
+        latest_message_at: datetime | None = None
         # Latest subagent turn boundary seen in this batch (see
         # :meth:`subagent_turn_boundary`): ``True`` = went idle, ``False`` =
         # started working again, ``None`` = no boundary, leave the stored
@@ -5192,6 +5197,8 @@ class BaseSessionCompute:
                 last_updated_at = item.timestamp
             if item.timestamp is not None and item.kind == ItemKind.ASSISTANT_MESSAGE:
                 last_new_content_at = item.timestamp
+            if item.timestamp is not None and item.kind in (ItemKind.USER_MESSAGE, ItemKind.ASSISTANT_MESSAGE):
+                latest_message_at = item.timestamp
             if item.timestamp is not None and self.is_session_start_marker(parsed):
                 last_started_at_update = item.timestamp
             if not is_main_session:
@@ -5574,6 +5581,8 @@ class BaseSessionCompute:
             session.last_updated_at = last_updated_at
         if last_new_content_at is not None:
             session.last_new_content_at = last_new_content_at
+        if latest_message_at is not None:
+            session.latest_message_at = latest_message_at
         # A subagent has no process of its own, so nothing but its file says
         # whether it is still working. When the provider recognises a turn
         # boundary in it (:meth:`subagent_turn_boundary`), that is the
@@ -5593,7 +5602,7 @@ class BaseSessionCompute:
             "last_offset", "last_line", "mtime", "context_usage",
             "cwd", "cwd_git_branch",
             "git_directory", "git_branch", "model", "slug", "created_at",
-            "last_started_at", "last_updated_at", "last_new_content_at", "compacted",
+            "last_started_at", "last_updated_at", "last_new_content_at", "latest_message_at", "compacted",
         ]
         if stated_changed:
             session.stated_cwd = cwd_state.stated

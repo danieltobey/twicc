@@ -9,11 +9,11 @@ const template = source.slice(source.indexOf('<template>'), source.indexOf('</te
 const indicatorBlock = id => template.match(new RegExp(`<ProcessIndicator\\b(?:(?!/>)[\\s\\S])*?rowId\\('${id}'\\)[\\s\\S]*?/>`))?.[0]
 const tooltipLine = id => template.split('\n').find(line => line.includes('<AppTooltip') && line.includes(`:for="rowId('${id}')"`))
 
-test('process-line ProcessIndicator always renders and carries the unread state', () => {
+test('message-row ProcessIndicator renders for a process and carries the unread state', () => {
     const block = indicatorBlock('process-indicator')
     assert.ok(block, 'process-line indicator found')
     assert.match(block, /:unread="hasUnread"/)
-    assert.doesNotMatch(block, /v-else|v-if/)
+    assert.match(block, /v-if="processState"/)
     const tooltip = tooltipLine('process-indicator')
     assert.ok(tooltip.includes("{{ hasUnread ? $t('session.list.unreadProcess', { status: processTooltip }) : processTooltip }}"))
     assert.ok(!/v-if="!hasUnread"/.test(tooltip))

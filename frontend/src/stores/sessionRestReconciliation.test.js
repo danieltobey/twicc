@@ -9,6 +9,7 @@ import { applyNewerSidebarPlacement, mergeSidebarPlacement } from '../utils/side
 import { remoteUiError } from '../i18n/remoteMessages.js'
 import { applyUnavailableRefusal, captureRefusalTarget, noteUnavailableReasonUpdate } from '../utils/sessionAvailability.js'
 import { recordedCostsFor, rowCosts } from '../utils/statisticsCosts.js'
+import { sessionMessageTime } from '../utils/sessionSort.js'
 
 const source = readFileSync(new URL('./data.js', import.meta.url), 'utf8')
 const action = name => {
@@ -29,7 +30,7 @@ function fixture({ projectState = { sessionsFetched: true, hasMoreSessions: true
         applyNewerSidebarPlacement, jsonValuesEqual, noteUnavailableReasonUpdate, remoteUiError,
         apiFetch: fetchRow ?? response, fetch: response, sessionsLoadInFlight: new Map(), sessionDetailReadsInFlight: new Map(),
         syncBaseline: { sessionMtime: (_, local) => local }, isWorkspaceProjectId: () => false,
-        FIRST_SESSIONS_PAGE_SIZE: 30, recordedCostsFor, rowCosts }
+        FIRST_SESSIONS_PAGE_SIZE: 30, recordedCostsFor, rowCosts, sessionMessageTime }
     const names = ['applySessionRehomed', 'updateSession', 'async loadSessions', 'async loadStickySessions', 'async loadSessionById',
         'async refreshSessionRecord', 'async renameSession']
     const actions = new Function(...Object.keys(deps), `return { ${names.map(action).join('')} }`)(...Object.values(deps))

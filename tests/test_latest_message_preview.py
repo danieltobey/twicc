@@ -106,7 +106,7 @@ def test_subagents_have_no_preview(tmp_path):
 @pytest.mark.parametrize("provider", list(Provider))
 def test_full_compute_finds_the_same_latest_message(tmp_path, provider):
     session, _ = run_slice(tmp_path, provider)
-    Session.objects.filter(pk=session.pk).update(latest_message_preview=None, latest_message_role=None)
+    Session.objects.filter(pk=session.pk).update(latest_message_preview=None, latest_message_role=None, latest_message_at=None)
     compute = compute_for(provider)
     queue = Queue()
     compute.compute_session_metadata(session.id, queue, "latest-message-test")
@@ -114,3 +114,28 @@ def test_full_compute_finds_the_same_latest_message(tmp_path, provider):
     msg = next(m for m in messages if m["type"] == "session_complete")
     assert compute.apply_session_complete(msg).outcome == "applied"
     assert _stored(session) == EXPECTED[provider]
+    session.refresh_from_db()
+    assert session.latest_message_at.isoformat() == '2026-10-04T12:00:00+00:00'
+
+@pytest.mark.parametrize('provider', list(Provider))
+def test_message_time_ignores_later_tool_events_and_updates_on_new_user_message(tmp_path, provider):
+    session, _ = run_slice(tmp_path, provider)
+    path = tmp_path / 'search-session.jsonl'
+    newer = '2026-10-04T12:05:00Z'
+    later_tool = '2026-10-04T12:06:00Z'
+    if provider == Provider.CLAUDE_CODE:
+        message = {'type': 'user', 'uuid': 'u-later', 'timestamp': newer,
+                   'message': {'role': 'user', 'content': 'A follow-up'}}
+        tool = {'type': 'assistant', 'uuid': 'a-later', 'timestamp': later_tool,
+                'message': {'id': 'tool-later', 'role': 'assistant', 'model': 'claude-sonnet-4-5',
+                            'content': [{'type': 'tool_use', 'id': 'tool', 'name': 'Bash', 'input': {'command': 'ls'}}]}}
+    else:
+        message = {'type': 'event_msg', 'timestamp': newer, 'payload': {'type': 'item_completed', 'turn_id': 'later',
+                   'item': {'type': 'UserMessage', 'id': 'u-later', 'content': [{'type': 'text', 'text': 'A follow-up'}]}}}
+        tool = {'type': 'response_item', 'timestamp': later_tool, 'payload': {'type': 'function_call',
+                'call_id': 'tool', 'name': 'shell', 'arguments': '{}'}}
+    with path.open('ab') as stream:
+        stream.write(orjson.dumps(message) + b'\n' + orjson.dumps(tool) + b'\n')
+    compute_for(provider).sync_session_slice(session.id, path, limits=LiveSyncLimits())
+    session.refresh_from_db()
+    assert session.latest_message_at.isoformat() == '2026-10-04T12:05:00+00:00'

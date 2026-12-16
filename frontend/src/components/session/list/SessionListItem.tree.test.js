@@ -61,10 +61,9 @@ test('a collapsed parent shows the cumulative indicator instead of its own indic
         assert.ok(own.every(line => line.includes('!cumulativeMode')), id)
     }
     assert.match(source, /v-if="compactView && cumulativeMode"\s*:summary="treeRow\.activity"[^>]*class="compact-process-indicator"/)
-    // normal view: standalone unread eye hidden, process cell swaps in the cumulative indicator
-    assert.match(source, /hasUnread && !processState && !cumulativeMode/)
-    assert.match(source, /<ProcessActivityIndicator\s+v-if="cumulativeMode"\s+:summary="treeRow\.activity"/)
-    assert.match(source, /!compactView && \(processState \|\| cumulativeMode\)/)
+    // Normal view: cumulative activity replaces the own indicators in the message row.
+    assert.match(source, /<ProcessActivityIndicator v-if="cumulativeMode" :summary="treeRow\.activity"/)
+    assert.match(source, /class="session-latest-message"/)
     assert.match(source, /import ProcessActivityIndicator from '..\/..\/ui\/ProcessActivityIndicator\.vue'/)
 })
 
@@ -94,7 +93,7 @@ test('template compiles', () => {
 test('a child in its parent project hides the project marker, the dot, its tooltip and the project line when empty', () => {
     assert.match(source, /effectiveShowProjectName = computed\(\(\) => \{\s*\/\/[^\n]*\n\s*if \(props\.treeRow\?\.sameProjectAsParent\) return false/)
     assert.match(source, /v-if="compactView && effectiveShowProjectName"\s+:id="rowId\('compact-project-dot'\)"/)
-    assert.match(source, /v-if="!compactView && \(effectiveShowProjectName \|\| hasCodeComments \|\| \(hasUnread/)
+    assert.match(source, /v-if="!compactView && \(effectiveShowProjectName \|\| hasCodeComments\)"/)
     // The worktree marker does not depend on the project name flag.
     assert.match(source, /v-if="showWorktreeIcon"/)
     assert.doesNotMatch(source, /showWorktreeIcon = computed\([^)]*effectiveShowProjectName/)

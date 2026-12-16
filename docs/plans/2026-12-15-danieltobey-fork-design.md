@@ -606,6 +606,16 @@ near the column edge, where the width adjuster can intercept the pointer.
 - In the in-app notification for an agent finishing its turn, show the latest
   assistant message preview from the session. Update it when session data arrives.
 
+### F38. Sidebar order by latest message — requested 2026-12-16
+
+- Sort and group sidebar chats by the time of their latest sent or received
+  message, including chats with running agents. Pinned and cross-filter groups
+  retain their explicit placement, with message-time order within each group.
+- Tree roots use the most recent message in their subtree. Chats without a
+  message timestamp use creation time. Recompute existing data from stored items.
+- Page the session list by the same time, including all chats tied at a page
+  boundary, and update the order when a new message is ingested.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.

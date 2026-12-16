@@ -8,7 +8,7 @@ import os
 import re
 import time
 from bisect import bisect_left
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import islice
 from urllib.parse import unquote
 
@@ -112,12 +112,13 @@ async def _get_sessions_page(
     unread_only: bool = False,
     active_session_ids: list[str] | None = None,
     limit: int = SESSIONS_PAGE_SIZE,
+    sort_by_message: bool = False,
 ) -> dict:
     """Get a page of sessions with pagination support.
 
     Args:
         project_id: Project ID to filter by, or None for all projects.
-        before_mtime: Cursor for pagination - only return sessions with mtime < this value.
+        before_mtime: Epoch-seconds cursor in the selected ordering.
         limit: Page size, 1..SESSIONS_PAGE_SIZE (the caller validates it).
         project_id_list: List of project IDs to filter by (used when project_id is None).
         pinned_only: If True, include pinned sessions (any pin mode) in the union.
@@ -126,6 +127,7 @@ async def _get_sessions_page(
             last_viewed_at null — in the union.
         active_session_ids: If not None, include sessions whose id is in this list
             (typically the agent manager's active session ids) in the union.
+        sort_by_message: Order by the latest message time, falling back to creation time.
 
     When more than one "sticky" flag (pinned_only / unread_only / active_session_ids)
     is set, the results are the UNION of the matching sessions — callers passing
@@ -135,6 +137,7 @@ async def _get_sessions_page(
         Dict with "sessions" (list) and "has_more" (bool).
     """
     from django.db.models import F, Q
+    from django.db.models.functions import Coalesce
 
     sessions = Session.objects.filter(
         type=SessionType.SESSION,
@@ -142,6 +145,8 @@ async def _get_sessions_page(
         user_message_count__gt=0,
         hidden=False,
     )
+    if sort_by_message:
+        sessions = sessions.annotate(_message_order_at=Coalesce('latest_message_at', 'created_at'))
 
     if project_id is not None:
         sessions = sessions.filter(project_id=project_id)
@@ -170,12 +175,15 @@ async def _get_sessions_page(
         sessions = sessions.filter(sticky)
 
     if before_mtime:
-        sessions = sessions.filter(mtime__lt=float(before_mtime))
+        if sort_by_message:
+            sessions = sessions.filter(_message_order_at__lt=datetime.fromtimestamp(float(before_mtime), tz=UTC))
+        else:
+            sessions = sessions.filter(mtime__lt=float(before_mtime))
 
-    return await sync_to_async(_load_sessions_page)(sessions, limit)
+    return await sync_to_async(_load_sessions_page)(sessions, limit, sort_by_message=sort_by_message)
 
 
-def _load_sessions_page(sessions, limit: int) -> dict:
+def _load_sessions_page(sessions, limit: int, *, sort_by_message: bool = False) -> dict:
     """Read and serialize one page of ``sessions`` (sync, off the event loop).
 
     The page is chosen on the ids alone, then only its rows are read, in one
@@ -186,11 +194,27 @@ def _load_sessions_page(sessions, limit: int) -> dict:
     ids, ties included. Serializing a thousand sessions takes tens of
     milliseconds, so it runs here rather than on the event loop.
     """
+    from django.db.models.functions import Coalesce
+
+    if sort_by_message:
+        sessions = sessions.annotate(_message_order_at=Coalesce('latest_message_at', 'created_at'))
     with transaction.atomic():
-        # Fetch one extra to detect if there are more
-        ids = list(sessions.order_by("-mtime").values_list("pk", flat=True)[: limit + 1])
-        has_more = len(ids) > limit
-        ids = ids[:limit]
+        # Keep every session at the message-time boundary on this page so a
+        # timestamp-only cursor cannot skip ties.
+        if sort_by_message:
+            page = list(sessions.order_by('-_message_order_at', 'pk').values_list('pk', '_message_order_at')[:limit])
+            if page:
+                boundary = page[-1][1]
+                boundary_ids = list(sessions.filter(_message_order_at=boundary).order_by('pk').values_list('pk', flat=True))
+                ids = [pk for pk, stamp in page if stamp != boundary] + boundary_ids
+                has_more = sessions.filter(_message_order_at__lt=boundary).exists()
+            else:
+                ids = []
+                has_more = False
+        else:
+            ids = list(sessions.order_by('-mtime').values_list('pk', flat=True)[:limit + 1])
+            has_more = len(ids) > limit
+            ids = ids[:limit]
         rows = {session.pk: session for session in Session.objects.filter(pk__in=ids).order_by()}
 
     return {
@@ -229,6 +253,7 @@ async def all_sessions(request):
 
     Query params (optional):
         before_mtime: Cursor for pagination - only return sessions older than this mtime.
+        sort: "message" selects latest-message order and changes the cursor to that time.
         limit: Page size, 1..SESSIONS_PAGE_SIZE (default SESSIONS_PAGE_SIZE); anything else: 400.
         project_ids: Comma-separated list of project IDs to filter by.
         pinned: When "1"/"true", include pinned sessions (any pin mode) in the result.
@@ -265,6 +290,7 @@ async def all_sessions(request):
         unread_only=unread_only,
         active_session_ids=active_session_ids,
         limit=limit,
+        sort_by_message=request.GET.get('sort') == 'message',
     ))
 
 
@@ -1376,6 +1402,7 @@ async def project_sessions(request, project_id):
 
     Query params (optional):
         before_mtime: Cursor for pagination - only return sessions older than this mtime.
+        sort: "message" selects latest-message order and changes the cursor to that time.
         limit: Page size, 1..SESSIONS_PAGE_SIZE (default SESSIONS_PAGE_SIZE); anything else: 400.
     """
     limit = _parse_sessions_limit(request)
@@ -1394,7 +1421,8 @@ async def project_sessions(request, project_id):
     scope_ids = [project_id, *worktree_ids]
 
     before_mtime = request.GET.get("before_mtime")
-    result = await _get_sessions_page(None, before_mtime, project_id_list=scope_ids, limit=limit)
+    result = await _get_sessions_page(None, before_mtime, project_id_list=scope_ids, limit=limit,
+                                      sort_by_message=request.GET.get('sort') == 'message')
     result["scope_project_ids"] = scope_ids
     return JsonResponse(_with_ui_message(result))
 

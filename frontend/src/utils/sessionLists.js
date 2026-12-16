@@ -1,6 +1,6 @@
 import { computed, reactive, toRaw } from 'vue'
 import { ALL_PROJECTS_ID } from '../constants.js'
-import { sessionSortComparator } from './sessionSort.js'
+import { sessionSortComparator, sessionMessageTime } from './sessionSort.js'
 import { retainSessionArray } from './retain.js'
 import { getRootSessions } from './rootSessions.js'
 import { hasActiveStartupPhase } from './startupPhase.js'
@@ -76,7 +76,7 @@ function createScopeList(state, { projectIds, cursorId }) {
         const oldestMtime = cursor?.hasMoreSessions ? cursor.oldestSessionMtime : null
         const list = candidates.value
         const next = oldestMtime == null ? list : list.filter(session =>
-            read(session).mtime >= oldestMtime || state.processStates[read(session).id] != null)
+            sessionMessageTime(read(session)) >= oldestMtime || state.processStates[read(session).id] != null)
         return retainSessionArray(previous, next)
     })
 

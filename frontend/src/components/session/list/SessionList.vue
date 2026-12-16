@@ -19,12 +19,12 @@ import { isWorkspaceProjectId, extractWorkspaceId } from '../../../utils/workspa
 import { useSidebarSessionBlocks } from '../../../utils/sidebarSessions'
 import { buildSessionTree, flattenTree, treeActivity, sharesProjectWithParent, treeParentId } from '../../../utils/sessionTree.js'
 import { sidebarDropEligibility } from '../../../utils/sidebarPlacement.js'
-import { getTreeRootWindows } from '../../../utils/treeRootWindows.js'
 import { getUnreadMemos } from '../../../utils/unreadMemos.js'
 import { retainSessionArray, resolveSessionScope } from '../../../utils/sessionLists.js'
 import { retainIds } from '../../../utils/retain.js'
 import { matchQuery } from '../../../utils/textFilter'
 import { dateBucketSeparator } from '../../../utils/datePresets'
+import { compareSessionsByMessage, sessionMessageTime } from '../../../utils/sessionSort.js'
 import { useSessionTreeAncestors } from '../../../composables/useSessionTreeAncestors'
 import { useListCascade } from '../../../composables/useListCascade'
 import { useListExit } from '../../../composables/useListExit'
@@ -188,30 +188,25 @@ const extraSessionId = computed(() => sessionBlocks.value.extra?.id ?? null)
 // Flat list consumed by the virtual scroller:
 //   [extra?, ...crossFilterPinned, ...crossFilterActive, ...natural]
 // Section separators live in the template, keyed off `separatorBeforeIds`.
-const natural = computed(previous => props.sessionFilter
-    ? retainSessionArray(previous, props.sessionFilter(sessionBlocks.value.natural))
-    : sessionBlocks.value.natural)
+const naturalBlock = computed(() => sessionBlocks.value.natural)
+const natural = computed(previous => {
+    const candidates = props.sessionFilter ? props.sessionFilter(naturalBlock.value) : naturalBlock.value
+    return retainSessionArray(previous, [...candidates].sort(compareSessionsByMessage))
+})
 
 // Unread state of a tree session, through the per-session memo of the data store (the
 // memo reads the process state itself). A timestamp write that does not flip the unread
 // state stops at the memo, so it rebuilds neither the tree nor the row metadata.
 const isTreeSessionUnread = session => getUnreadMemos(store).unread(session)
 
-// Window keys of the tree roots (one tracker per store, shared with the rail): an active
-// root keeps its place while its tree stays active.
-const treeRootWindows = getTreeRootWindows(store)
-
-// The session tree (null in flat mode). It reads the `mtime` of inactive subtrees only
-// and the unread state through the memo, so a write to an active session, or to a
-// `user_turn` session that stays unread, does not rebuild it. It reads the window keys
-// of its own active roots only. On a rebuild, `treeRowMeta` retains the unchanged row metadata.
+// The session tree orders each root by the latest message in its subtree.
 const tree = computed(() => treeActive.value
     ? buildSessionTree(natural.value, {
         lookup: id => store.sessions[id] ?? null,
         processStates: store.processStates,
         viewedId: props.sessionId,
         isUnread: isTreeSessionUnread,
-        rootKey: treeRootWindows.rootKey,
+        messageOrder: true,
     })
     : null)
 
@@ -267,12 +262,19 @@ const treeRowMeta = computed(previous => {
     return meta
 })
 
+const crossFilterPinned = computed(() => sessionBlocks.value.crossFilterPinned)
+const crossFilterActive = computed(() => sessionBlocks.value.crossFilterActive)
+const sortedCrossFilterPinned = computed(previous => retainSessionArray(previous,
+    [...crossFilterPinned.value].sort(compareSessionsByMessage)))
+const sortedCrossFilterActive = computed(previous => retainSessionArray(previous,
+    [...crossFilterActive.value].sort(compareSessionsByMessage)))
+
 const allSessions = computed(previous => {
-    const { extra, crossFilterPinned, crossFilterActive } = sessionBlocks.value
+    const { extra } = sessionBlocks.value
     const result = []
     if (extra) result.push(extra)
-    result.push(...crossFilterPinned)
-    result.push(...crossFilterActive)
+    result.push(...sortedCrossFilterPinned.value)
+    result.push(...sortedCrossFilterActive.value)
     if (treeRows.value) result.push(...treeRows.value.map(row => store.sessions[row.id]))
     else result.push(...natural.value)
     return retainSessionArray(previous, result)
@@ -305,7 +307,6 @@ const sessions = computed(previous => {
 const separatorBeforeIds = computed(() => {
     const { extra, crossFilterPinned, crossFilterActive } = sessionBlocks.value
     const rootIds = tree.value ? new Set(tree.value.rootIds) : null
-    const processStates = store.processStates
     const nowMs = Date.now()
 
     // id -> { sectionKey, entry } — entry is the separator to render before the
@@ -326,11 +327,8 @@ const separatorBeforeIds = computed(() => {
         if (effective ? effective.pinned : s.pinned) {
             sectionKey = 'n-pinned'
             entry = { label: t('session.list.sections.pinned') }
-        } else if (effective ? effective.active : processStates[s.id] != null) {
-            sectionKey = 'n-active'
-            entry = { label: t('session.list.sections.active') }
         } else {
-            const bucket = dateBucketSeparator(effective ? effective.dateKey : s.mtime, nowMs)
+            const bucket = dateBucketSeparator(effective ? effective.dateKey : sessionMessageTime(s), nowMs)
             sectionKey = `n-${bucket.key}`
             entry = bucket.entry
         }

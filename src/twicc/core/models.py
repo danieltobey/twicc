@@ -461,6 +461,7 @@ class Session(models.Model):
     # when the session has none. Shown in the session list (``twicc.providers.latest_message``).
     latest_message_preview = models.TextField(null=True, blank=True)
     latest_message_role = models.CharField(max_length=10, null=True, blank=True)
+    latest_message_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     # Cost and context usage fields (computed from items)
     context_usage = models.PositiveIntegerField(null=True, blank=True)  # Current context usage (last known value in tokens)

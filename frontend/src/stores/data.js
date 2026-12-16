@@ -18,6 +18,7 @@ import {
     createProjectListComparator,
 } from '../utils/projectActivity.js'
 import { getScopeSessionList, getStableSessionList } from '../utils/sessionLists.js'
+import { sessionMessageTime } from '../utils/sessionSort.js'
 import { getRootSessions } from '../utils/rootSessions.js'
 import { getUnreadMemos } from '../utils/unreadMemos.js'
 import { getTreeRootWindows } from '../utils/treeRootWindows.js'
@@ -2999,6 +3000,7 @@ export const useDataStore = defineStore('data', {
 
             // Add cursor if we have one (for pagination)
             const params = new URLSearchParams()
+            params.set('sort', 'message')
             if (beforeMtime != null) {
                 params.set('before_mtime', beforeMtime)
             }
@@ -3127,7 +3129,7 @@ export const useDataStore = defineStore('data', {
                 }
 
                 // Oldest mtime received, the cursor of the next page
-                return data.sessions.length > 0 ? Math.min(...data.sessions.map(s => s.mtime)) : null
+                return data.sessions.length > 0 ? Math.min(...data.sessions.map(sessionMessageTime)) : null
             }
 
             state.sessionsLoading = true
