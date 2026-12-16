@@ -1004,7 +1004,7 @@ function handleMenuSelect(event) {
                 ></wa-icon>
             </div>
             <!-- Meta row (not shown for draft sessions, hidden in compact mode) -->
-            <div v-if="!compactView && !session.draft" class="session-meta" :class="{ 'session-meta--no-cost': !showCosts }">
+            <div v-if="!compactView && !session.draft && settingsStore.showChatTitleStats" class="session-meta" :class="{ 'session-meta--no-cost': !showCosts }">
                 <template v-if="showCosts">
                     <CostDisplay :id="rowId('session-cost')" :cost="session.total_cost" class="session-cost" />
                     <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('session-cost')">{{ $t('session.stats.cost.tooltip') }}</AppTooltip>
