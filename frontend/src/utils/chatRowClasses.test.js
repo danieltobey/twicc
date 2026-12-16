@@ -59,13 +59,13 @@ test('the stubs render the root element of the real row components', () => {
 })
 
 test('each list passes the options that mirror its own row slot', () => {
-    assert.match(LIVE_SLOT, /<SessionItem\s+v-if="item\.isExpanded \|\| groupReveal\.isHeadLeaving\(item\.lineNum\)"/)
+    assert.match(LIVE_SLOT, /<SessionItem\s+v-if="item\.isExpanded \|\| item\.outputOnly \|\| groupReveal\.isHeadLeaving\(item\.lineNum\)"/)
     assert.match(read('../components/session/detail/SessionItemsList.vue'),
-        /const chatRowOptions = \{ events: true, headShown: item => item\.isExpanded \|\| groupReveal\.isHeadLeaving\(item\.lineNum\) \}/)
+        /const chatRowOptions = \{ events: true, headShown: item => item\.isExpanded \|\| item\.outputOnly \|\| groupReveal\.isHeadLeaving\(item\.lineNum\) \}/)
     assert.match(LIVE_SLOT, /<SessionEventNotice\s+v-else-if="item\.isSessionEvent"/)
-    assert.match(SHARE_SLOT, /<SessionItem v-if="item\.isExpanded"/)
+    assert.match(SHARE_SLOT, /<SessionItem v-if="item\.isExpanded \|\| item\.outputOnly"/)
     assert.doesNotMatch(SHARE_SLOT, /SessionEventNotice/)
-    assert.match(read('../share-session/ShareItemsList.vue'), /const chatRowOptions = \{ events: false, headShown: item => item\.isExpanded \}/)
+    assert.match(read('../share-session/ShareItemsList.vue'), /const chatRowOptions = \{ events: false, headShown: item => item\.isExpanded \|\| item\.outputOnly \}/)
     assert.match(read('../share-session/ShareItemsList.vue'), /:item-class="rowClass"/)
 })
 
@@ -162,8 +162,8 @@ function mountList(t, slot, { events, buffer = 100000, memo = events }) {
     const leaving = Vue.reactive(new Set())
     const groupReveal = { isHeadLeaving: lineNum => leaving.has(lineNum), headLeaveClass: () => null, headLeaveStyle: () => null }
     const options = events
-        ? { events: true, headShown: item => item.isExpanded || groupReveal.isHeadLeaving(item.lineNum) }
-        : { events: false, headShown: item => item.isExpanded }
+        ? { events: true, headShown: item => item.isExpanded || item.outputOnly || groupReveal.isHeadLeaving(item.lineNum) }
+        : { events: false, headShown: item => item.isExpanded || item.outputOnly }
     const counts = { itemClass: 0, itemMemo: 0 }
     // No clamp budget yet.
     const userMessageClamp = { budgetFor: () => null, isExpanded: () => false, toggle() {} }
@@ -284,7 +284,7 @@ test('SessionItemsList: content that arrives later (placeholder, then a user mes
 })
 
 test('chatRowShape follows the branch order of the row slot', () => {
-    const options = { events: true, headShown: item => item.isExpanded }
+    const options = { events: true, headShown: item => item.isExpanded || item.outputOnly }
     assert.equal(chatRowShape(null, options), null)
     assert.deepEqual(chatRowShape({ isDaySeparator: true, isSessionEvent: true, kind: 'user_message', content: 'x' }, options),
         { day: true, notice: false, toggle: false, toggleLast: false, user: false })

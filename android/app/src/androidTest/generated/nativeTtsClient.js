@@ -12961,6 +12961,7 @@ var Oh, kh, Ah, jh, Mh, Nh, Ph = o((() => {
 		"session.tools.subagent": "서브에이전트: {name}",
 		"session.tools.taskCount": "{count}개 작업",
 		"session.tools.taskList": "작업 목록:",
+		"session.tools.commentary": "진행 메시지",
 		"session.tools.thinking": "사고",
 		"session.tools.tool": "도구",
 		"session.tools.verbs.agent": "에이전트에 위임하는 중",

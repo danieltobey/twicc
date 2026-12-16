@@ -95,8 +95,8 @@ A pure module (no Vue, no DOM), unit-tested.
   `toggleExpandedGroup` (groups and suffixes), `toggleBlockDetailedMode`,
   `ensureBlockDetailed`, `toggleSessionDebug` and `recomputeAllVisualItems` (called by the
   settings store for the display mode and the timestamps setting) recompute synchronously.
-  During a turn they can add a streamed block `-1000 - i` (a thinking block in a collapsed
-  group; a text stream hidden by conversation mode) or the working message `-500`.
+  In the fork, F40 keeps streamed blocks `-1000 - i` visible across these view changes.
+  The working message uses `-500`.
 - Streamed-block rows carry `syntheticKind === 'streaming-block'`; the starting message
   `-1500` lies inside the numeric range of streamed keys, so keys alone do not identify
   them.

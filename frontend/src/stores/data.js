@@ -285,6 +285,7 @@ function metadataItem(m) {
         group_head: m.group_head,
         group_tail: m.group_tail,
         kind: m.kind,
+        model_output: m.model_output,
         timestamp: m.timestamp ?? null,  // ISO 8601; available before content loads
         content: null,  // Will be filled by content fetch
     }
@@ -525,10 +526,6 @@ export { sessionSortComparator } from '../utils/sessionSort.js'
  *           group_head set, OR ALWAYS with group_tail set), join it.
  *         - otherwise, become own group head (group_head = self.line_num).
  *       group_tail = null (a streaming thinking is never a suffix anchor).
- *
- * Note on conversation mode: streaming items are always hidden in conversation
- * mode unless the current block is in detailed mode. That filtering happens
- * in visualItems.js, not here.
  *
  * @param {Object} block - a streaming block: { blockIndex, blockType, ... }
  * @param {Object|null} lastRealItem - last DISPLAYABLE item (display_level
@@ -2649,6 +2646,7 @@ export const useDataStore = defineStore('data', {
                     existingItem.group_head = update.group_head
                     existingItem.group_tail = update.group_tail
                     existingItem.kind = update.kind
+                    if (update.model_output !== undefined) existingItem.model_output = update.model_output
                     if (update.timestamp !== undefined) {
                         existingItem.timestamp = update.timestamp
                     }
@@ -4258,16 +4256,10 @@ export const useDataStore = defineStore('data', {
             }
 
             // Get detailed blocks for conversation mode (per-block detail toggle).
-            // Computed early because the working-message gating below needs to know
-            // whether streaming text is actually visible (it's hidden in conversation
-            // mode unless the current block is in detailed mode).
+            // The tool status uses this to decide whether the tool card is visible.
             const detailedBlocksArray = this.localState.sessionDetailedBlocks[sessionId] || []
             const detailedBlocks = new Set(detailedBlocksArray)
 
-            // In conversation mode, streaming items are hidden unless the current
-            // block (= the latest user_message) is in detailed mode. When streaming
-            // is hidden, we keep the working-message visible so the user has a
-            // status indicator instead of a blank screen.
             let isCurrentBlockDetailed = false
             if (mode === DISPLAY_MODE.CONVERSATION && detailedBlocks.size > 0) {
                 for (let i = items.length - 1; i >= 0; i--) {
@@ -4277,18 +4269,13 @@ export const useDataStore = defineStore('data', {
                     }
                 }
             }
-            const streamingTextWillBeVisible = hasActiveTextStreaming && (
-                mode !== DISPLAY_MODE.CONVERSATION || isCurrentBlockDetailed
-            )
-
             // Append a synthetic "working" assistant message when in assistant_turn.
-            // Hidden when streaming text is actually visible to the user (which
-            // depends on mode and detailed-block state).
+            // Hidden while text is actively streaming in the transcript.
             // Injected into allItems so computeVisualItems handles it like any other item.
             // computeVisualItems knows to always let synthetic items (line_num < 0) through,
             // even in conversation mode which normally filters assistant messages.
             let workingMessage = null
-            if (isAssistantTurn && !streamingTextWillBeVisible) {
+            if (isAssistantTurn && !hasActiveTextStreaming) {
                 const { lineNum, kind: syntheticKind } = SYNTHETIC_ITEM.WORKING_ASSISTANT_MESSAGE
 
                 workingMessage = {
@@ -5813,6 +5800,7 @@ export const useDataStore = defineStore('data', {
                     if (item.kind !== undefined) {
                         sessionItemsArray[index].kind = item.kind
                     }
+                    if (item.model_output !== undefined) sessionItemsArray[index].model_output = item.model_output
                     if (item.timestamp !== undefined) {
                         sessionItemsArray[index].timestamp = item.timestamp
                     }

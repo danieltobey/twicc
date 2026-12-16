@@ -187,3 +187,53 @@ test('idle bubble before the working row keeps today\'s result', () => {
     markLiveTimestampAnchor(items)
     assert.deepEqual(anchors(items), [])
 })
+
+test('both providers expose tool-interleaved output from transcript metadata alone', () => {
+    for (const claude of [true, false]) {
+        const row = (line_num, kind, model_output, group_head = null) => ({
+            line_num, kind, model_output, group_head, group_tail: null, content: null,
+            display_level: group_head == null ? DISPLAY_LEVEL.ALWAYS : DISPLAY_LEVEL.COLLAPSIBLE,
+        })
+        const rows = [
+            row(1, 'user_message', 0),
+            row(2, 'assistant_message', claude ? 1 : 9),
+            row(3, claude ? 'content_items' : 'tool_use', claude ? 4 : 0, 3),
+            row(4, claude ? 'content_items' : 'reasoning', claude ? 2 : 0, 3),
+            row(5, 'assistant_message', claude ? 1 : 9),
+            row(6, claude ? 'content_items' : 'tool_use', claude ? 4 : 0, 6),
+            row(7, 'assistant_message', 17),
+        ]
+        for (const mode of Object.values(DISPLAY_MODE)) {
+            const visible = computeVisualItems(rows, mode)
+            assert.deepEqual(visible.filter(item => item.commentary).map(item => item.lineNum), [2, 5])
+            assert.ok(visible.some(item => item.lineNum === 4), `${mode} exposes thinking`)
+            assert.ok(visible.some(item => item.lineNum === 7 && !item.commentary), `${mode} retains the final reply`)
+            assert.equal(visible.find(item => item.lineNum === 4).outputOnly || false,
+                mode === DISPLAY_MODE.CONVERSATION || mode === DISPLAY_MODE.SIMPLIFIED)
+        }
+    }
+})
+
+test('live text and thinking rows survive filtering and are replaced by completed output', () => {
+    const line = (line_num, kind, model_output, display_level = DISPLAY_LEVEL.ALWAYS) =>
+        ({ line_num, kind, model_output, display_level, group_head: null })
+    const items = [line(1, 'user_message', 0), line(2, 'assistant_message', 1)]
+    for (const type of ['thinking', 'text']) {
+        const stream = {
+            ...line(SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum, 'assistant_message', 0, DISPLAY_LEVEL.COLLAPSIBLE),
+            syntheticKind: SYNTHETIC_ITEM.STREAMING_BLOCK.kind,
+            group_head: SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum,
+            content: JSON.stringify({ message: { content: [{ type }] } }),
+        }
+        for (const mode of Object.values(DISPLAY_MODE)) {
+            const running = computeVisualItems([...items, stream], mode, [], true)
+            assert.equal(running.at(-1).lineNum, stream.line_num)
+            assert.equal(running.at(-1).commentary || false, type === 'text')
+            assert.equal(running.find(item => item.lineNum === 2).commentary, true)
+        }
+    }
+    const completed = computeVisualItems([...items, line(3, 'tool_use', 0), line(4, 'assistant_message', 17)],
+        DISPLAY_MODE.CONVERSATION)
+    assert.deepEqual(completed.map(item => item.lineNum), [1, 2, 4])
+    assert.equal(completed.find(item => item.lineNum === 2).commentary, true)
+})

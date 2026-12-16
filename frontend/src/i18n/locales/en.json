@@ -3216,6 +3216,7 @@
     "session.tools.subagent": "Subagent: {name}",
     "session.tools.taskCount": "{count} task | {count} tasks",
     "session.tools.taskList": "Task list:",
+    "session.tools.commentary": "Commentary",
     "session.tools.thinking": "Thinking",
     "session.tools.tool": "Tool",
     "session.tools.verbs.agent": "delegating to an agent",

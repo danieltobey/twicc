@@ -43,7 +43,7 @@ test('2. the chat list: displayed items in the scroller, exits only for a collap
 
 test('3. the head item stays in the template while it folds out', () => {
     const sfc = read('components/session/detail/SessionItemsList.vue')
-    assert.ok(sfc.includes('v-if="item.isExpanded || groupReveal.isHeadLeaving(item.lineNum)"'))
+    assert.ok(sfc.includes('v-if="item.isExpanded || item.outputOnly || groupReveal.isHeadLeaving(item.lineNum)"'))
     assert.ok(sfc.includes('groupReveal.headLeaveClass(item.lineNum)') && sfc.includes('groupReveal.headLeaveStyle(item.lineNum)'))
 })
 

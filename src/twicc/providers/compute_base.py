@@ -1611,6 +1611,9 @@ class BaseSessionCompute:
             'kind': kind,
         }
 
+    def model_output_flags(self, parsed_json: dict, kind: ItemKind | None) -> int:
+        return 0
+
     def extract_item_timestamp(self, parsed_json: dict) -> datetime | None:
         """Return the item's timestamp as a UTC-aware ``datetime``, or ``None``."""
         raise NotImplementedError
@@ -3516,6 +3519,7 @@ class BaseSessionCompute:
                 'group_head': item.group_head,
                 'group_tail': item.group_tail,
                 'kind': item.kind,
+                'model_output': item.model_output,
                 'message_id': item.message_id,
                 'cost': str(item.cost) if item.cost is not None else None,
                 'context_usage': item.context_usage,
@@ -3749,6 +3753,7 @@ class BaseSessionCompute:
             metadata = self.compute_item_metadata(parsed)
             item.display_level = metadata['display_level']
             item.kind = metadata['kind']
+            item.model_output = self.model_output_flags(parsed, item.kind)
 
             # Track compact summary for session.compacted flag
             if item.kind == ItemKind.COMPACT_SUMMARY:
@@ -4180,7 +4185,7 @@ class BaseSessionCompute:
             'async_question_facts': [fact._asdict() for fact in async_question_facts],
             'item_updates': all_item_updates,
             'item_fields': [
-                'display_level', 'group_head', 'group_tail', 'kind', 'message_id',
+                'display_level', 'group_head', 'group_tail', 'kind', 'model_output', 'message_id',
                 'cost', 'context_usage', 'timestamp', 'git_directory', 'git_branch',
             ],
             'content_overrides': content_overrides,
@@ -5173,6 +5178,7 @@ class BaseSessionCompute:
             item_metadata = self.compute_item_metadata(parsed)
             item.display_level = item_metadata['display_level']
             item.kind = item_metadata['kind']
+            item.model_output = self.model_output_flags(parsed, item.kind)
 
             # Track compact summary for session.compacted flag
             if item.kind == ItemKind.COMPACT_SUMMARY:
@@ -5343,6 +5349,7 @@ class BaseSessionCompute:
             # which the insertion ignored, may still need them. The second pass adds its own below.
             update_fields = {} if item.line_num in inserted_line_nums else {
                 'message_id': item.message_id,
+                'model_output': item.model_output,
                 'cost': item.cost,
                 'context_usage': item.context_usage,
                 'timestamp': item.timestamp,

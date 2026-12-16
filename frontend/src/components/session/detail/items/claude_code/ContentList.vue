@@ -8,6 +8,7 @@ import { isNativeStripMedia, nativeMediaStripItems } from '../../../../../utils/
 import { getInternalCollapsibleGroups, getPrefixSuffixBoundaries, isVisibleItem } from '../../../../../utils/contentVisibility'
 import GroupToggle from '../../GroupToggle.vue'
 import TextContent from '../TextContent.vue'
+import CommentaryContent from '../CommentaryContent.vue'
 import AttachmentStrip from '../../../../media/AttachmentStrip.vue'
 import ToolUseContent from '../ToolUseContent.vue'
 import ThinkingContent from './ThinkingContent.vue'
@@ -21,6 +22,8 @@ const codeCommentsStore = useCodeCommentsStore()
 const isSimplifiedMode = computed(() => store.getEffectiveDisplayMode(props.sessionId) === DISPLAY_MODE.SIMPLIFIED)
 
 const props = defineProps({
+    commentary: Boolean,
+    outputOnly: Boolean,
     inlineContext: { type: Object, default: null },
     items: {
         type: Array,
@@ -143,6 +146,11 @@ const internalGroups = computed(() => {
 const visibleItems = computed(() => {
     const result = []
 
+    if (props.outputOnly) {
+        return props.items.flatMap((item, index) => item.type === 'text' || item.type === 'thinking'
+            ? [{ index, item, show: true }] : [])
+    }
+
     // In non-simplified modes, show everything without toggles
     if (!isSimplifiedMode.value || props.role === 'items' || props.externallyGrouped) {
         for (let itemIndex = 0; itemIndex < props.items.length; itemIndex++) {
@@ -223,7 +231,7 @@ const visibleItems = computed(() => {
         result.push({
             index: itemIndex,
             item,
-            show,
+            show: show || (props.role === 'assistant' && item.type === 'thinking'),
             showToggleBefore,
             groupStartIndex,
             groupSize,
@@ -303,8 +311,15 @@ function controlCommentsCount(entry) {
 
         <!-- Content element -->
         <template v-if="entry.show && !hiddenIndexSet.has(entry.index)">
+            <CommentaryContent
+                v-if="commentary && entry.item.type === 'text'"
+                :session-id="sessionId"
+                :detail-key="`commentary-closed:${lineNum}:${entry.index}`"
+            >
+                <TextContent :text="entry.item.text" :inline-context="textContexts[entry.index]" role="assistant" />
+            </CommentaryContent>
             <TextContent
-                v-if="entry.item.type === 'text'"
+                v-else-if="entry.item.type === 'text'"
                 :text="entry.item.text"
                 :inline-context="textContexts[entry.index]"
                 :role="role"

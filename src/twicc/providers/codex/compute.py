@@ -201,7 +201,7 @@ from django.db.models import Q
 
 from twicc.core.content_storage.readers import effective_current, load_current, iter_matching_items
 from twicc.core.prepared_queries import PreparedValues
-from twicc.core.enums import ItemKind, Provider
+from twicc.core.enums import ItemKind, ModelOutput, Provider
 from twicc.core.ui_messages import ui_message_text
 from twicc.core.models import (
     AgentInteraction,
@@ -4553,6 +4553,18 @@ class CodexSessionCompute(BaseSessionCompute):
             (index, block['text']) for index, block in enumerate(content)
             if isinstance(block, dict) and block.get('type') == 'Text' and isinstance(block.get('text'), str)
         ]
+
+    def model_output_flags(self, parsed_json: dict, kind: ItemKind | None) -> int:
+        if kind != ItemKind.ASSISTANT_MESSAGE:
+            return 0
+        item = completed_item(parsed_json)
+        if not item or item.get("type") != "AgentMessage":
+            return 0
+        if item.get("delivery") == "async" or item.get("phase") == "commentary":
+            return ModelOutput.TEXT | ModelOutput.INTERMEDIATE
+        if item.get("phase") == "final_answer":
+            return ModelOutput.TEXT | ModelOutput.FINAL
+        return ModelOutput.TEXT
 
     def compute_item_kind(self, parsed_json: dict) -> ItemKind | None:
         # NOTE: any change to this classification MUST bump

@@ -420,6 +420,7 @@ def serialize_session_item(item):
         "group_head": item.group_head,
         "group_tail": item.group_tail,
         "kind": item.kind,
+        "model_output": item.model_output,
         # Item timestamp (ISO 8601, UTC) — the moment the provider wrote this
         # JSONL line. Surfaced so the frontend can place per-block day separators
         # without parsing the raw content (and even before content is loaded).
@@ -427,7 +428,7 @@ def serialize_session_item(item):
     }
 
 
-SESSION_ITEM_METADATA_FIELDS = ("line_num", "display_level", "group_head", "group_tail", "kind", "timestamp")
+SESSION_ITEM_METADATA_FIELDS = ("line_num", "display_level", "group_head", "group_tail", "kind", "timestamp", "model_output")
 
 
 def serialize_session_items_metadata(queryset):
@@ -486,6 +487,7 @@ def serialize_live_session_items(session_id: str, line_nums, contents: Mapping[i
         "group_head": row["group_head"],
         "group_tail": row["group_tail"],
         "kind": row["kind"],
+        "model_output": row["model_output"],
         "timestamp": row["timestamp"],
     } for row in session_items_metadata(session_id, line_nums)]
 

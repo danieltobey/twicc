@@ -628,6 +628,34 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Verify that switching the setting hides and restores the complete panel, including
   at narrow widths, and that the choice persists after reloading.
 
+### F40. Keep model output visible while tools run *(fork)* — approved and implemented 2026-12-16
+
+- Show streamed assistant text from Claude and Codex as it arrives, including
+  commentary between tool calls. Keep completed commentary in the same position
+  in the transcript after the tool or turn ends. Final replies keep their
+  regular chat bubbles.
+- Give intermediate output its own expandable chat rows in every transcript
+  mode so reading it never requires expanding tool calls or results. Start
+  commentary open and provider-supplied thinking summaries collapsed. Show a
+  thinking row as soon as summary text is available and update its body while
+  open. Use the provider's available stream and stored transcript for both.
+- No new setting. Reuse the existing stream, transcript and virtual list. A
+  collapsed body must not mount its Markdown renderer. Each update should
+  touch only the changing output row, with no extra polling, transcript copy,
+  or retained second copy of the completed stream.
+- Verify both providers in a turn with at least two tool calls. Check that live
+  output is readable with tools closed, interleaving survives completion and
+  reload without duplicates, and previously stored output is accessible.
+  Exercise collapsed bodies in a long session and verify that appending to the
+  live row does not re-render historical Markdown.
+- The existing metadata response carries one compact flag field. The existing
+  background compute fills it for stored conversations after upgrade. This keeps
+  off-screen message bodies lazy and leaves streaming deltas on the row-local path.
+- Verified with both providers' replayed streams in Chromium, metadata-only
+  projection tests for every transcript mode, and live-ingestion/backfill
+  integration tests. The browser fixture checks that settled updates appear once,
+  the previous Markdown body stays mounted, and collapsed bodies are unmounted.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.

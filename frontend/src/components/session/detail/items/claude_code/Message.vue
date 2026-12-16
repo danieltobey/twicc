@@ -10,6 +10,8 @@ import ContentList from './ContentList.vue'
 import WorkingAssistantMessage from '../WorkingAssistantMessage.vue'
 
 const props = defineProps({
+    commentary: Boolean,
+    outputOnly: Boolean,
     inlineContext: { type: Object, default: null },
     data: {
         type: Object,
@@ -152,6 +154,8 @@ const displayItems = computed(() => {
         />
         <ContentList
             :items="displayItems"
+            :commentary="commentary"
+            :output-only="outputOnly"
             :inline-context="publicationContext"
             :role="role"
             :project-id="projectId"

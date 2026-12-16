@@ -727,7 +727,7 @@ watch(() => sendAnchor.anchor.value?.seq, async (seq, previousSeq) => {
 
 // Row wrapper classes: the motion classes, plus what the row and the next rendered row
 // render (chatRowClasses.js; the options mirror the slot template below).
-const chatRowOptions = { events: true, headShown: item => item.isExpanded || groupReveal.isHeadLeaving(item.lineNum) }
+const chatRowOptions = { events: true, headShown: item => item.isExpanded || item.outputOnly || groupReveal.isHeadLeaving(item.lineNum) }
 function messageArrivalStyle(item) {
     if (!['user_message', 'assistant_message'].includes(item.kind)) return null
     const age = Date.now() - Date.parse(item.timestamp)
@@ -2756,16 +2756,16 @@ defineExpose({
                         <!-- Group head: show toggle (+ item content if expanded) -->
                         <template v-else-if="item.isGroupHead">
                             <GroupToggle
-                                :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded }"
+                                :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded && !item.outputOnly }"
                                 :expanded="item.isExpanded"
                                 :item-count="item.groupSize"
                                 :comments-count="groupCommentsCount(item.segmentRange?.head ?? item.lineNum, item.segmentRange?.tail ?? item.groupTail)"
                                 @toggle="toggleGroup(item.lineNum)"
                             />
                             <SessionItem
-                                v-if="item.isExpanded || groupReveal.isHeadLeaving(item.lineNum)"
-                                :class="[{ 'is-block-end': item.isBlockEnd }, groupReveal.headLeaveClass(item.lineNum)]"
-                                :style="groupReveal.headLeaveStyle(item.lineNum)"
+                                v-if="item.isExpanded || item.outputOnly || groupReveal.isHeadLeaving(item.lineNum)"
+                                :class="[{ 'is-block-end': item.isBlockEnd }, !item.outputOnly && groupReveal.headLeaveClass(item.lineNum)]"
+                                :style="item.outputOnly ? null : groupReveal.headLeaveStyle(item.lineNum)"
                                 :content="getParsedContent(item)"
                                 :kind="item.kind"
                                 :synthetic-kind="item.syntheticKind || null"
@@ -2775,6 +2775,8 @@ defineExpose({
                                 :parent-session-id="parentSessionId"
                                 :line-num="item.lineNum"
                                 :externally-grouped="item.externallyGrouped || false"
+                                :commentary="item.commentary || false"
+                                :output-only="item.outputOnly || false"
                                 :is-block-end="item.isBlockEnd || false"
                             />
                         </template>
@@ -2792,6 +2794,8 @@ defineExpose({
                             :parent-session-id="parentSessionId"
                             :line-num="item.lineNum"
                             :externally-grouped="item.externallyGrouped || false"
+                            :commentary="item.commentary || false"
+                            :output-only="item.outputOnly || false"
                             :group-head="item.groupHead"
                             :group-tail="item.groupTail"
                             :prefix-segment-range="item.prefixSegmentRange"

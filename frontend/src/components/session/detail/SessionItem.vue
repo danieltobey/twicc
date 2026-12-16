@@ -29,6 +29,8 @@ const settingsStore = useSettingsStore()
 
 const props = defineProps({
     publicationIdentity: { type: Object, default: null },
+    commentary: Boolean,
+    outputOnly: Boolean,
     content: {
         type: Object,
         default: null
@@ -251,7 +253,7 @@ const liveBlock = computed(() => {
 const publicationIdentity = computed(() => liveBlock.value?.publicationIdentity || null)
 provide(STREAMING_BLOCK_CONTEXT, publicationIdentity)
 useStreamingPublication({ identity: publicationIdentity,
-    bodyActive: () => !!liveBlock.value && (showJson.value || liveBlock.value.blockType === 'text') })
+    bodyActive: () => !!liveBlock.value && (showJson.value || (liveBlock.value.blockType === 'text' && !props.commentary)) })
 
 // Get the entry type from parsed JSON (for unknown kind display)
 const entryType = computed(() => props.content?.type || 'unknown')
@@ -426,6 +428,8 @@ function toggleJsonView() {
                     v-else-if="kind === 'assistant_message'"
                     :data="content"
                     role="assistant"
+                    :commentary="commentary"
+                    :output-only="outputOnly"
                     :inline-context="inlineContext"
                     :project-id="projectId"
                     :session-id="sessionId"
@@ -447,6 +451,8 @@ function toggleJsonView() {
                     v-else-if="kind === 'content_items'"
                     :data="content"
                     role="items"
+                    :commentary="commentary"
+                    :output-only="outputOnly"
                     :project-id="projectId"
                     :session-id="sessionId"
                     :parent-session-id="parentSessionId"
@@ -492,6 +498,7 @@ function toggleJsonView() {
                     v-else-if="kind === 'assistant_message'"
                     :data="content"
                     kind="assistant_message"
+                    :commentary="commentary"
                     :inline-context="inlineContext"
                     :session-id="sessionId"
                     :line-num="lineNum"

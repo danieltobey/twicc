@@ -3216,6 +3216,7 @@
     "session.tools.subagent": "Subagente: {name}",
     "session.tools.taskCount": "{count} tarefa | {count} tarefas",
     "session.tools.taskList": "Lista de tarefas:",
+    "session.tools.commentary": "Comentário",
     "session.tools.thinking": "Raciocínio",
     "session.tools.tool": "Ferramenta",
     "session.tools.verbs.agent": "executando um agente",

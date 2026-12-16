@@ -5,7 +5,7 @@ These enums define the possible values for computed metadata fields
 on SessionItem objects.
 """
 
-from enum import IntEnum, StrEnum
+from enum import IntEnum, IntFlag, StrEnum
 
 
 class ItemDisplayLevel(IntEnum):
@@ -52,3 +52,13 @@ class ShareKind(StrEnum):
     """What a share link targets."""
     SESSION = "session"
     ARTIFACT = "artifact"
+
+
+class ModelOutput(IntFlag):
+    """Transcript presentation facts, mirrored by frontend/src/utils/modelOutput.js."""
+
+    TEXT = 1
+    THINKING = 2
+    TOOL = 4
+    INTERMEDIATE = 8
+    FINAL = 16

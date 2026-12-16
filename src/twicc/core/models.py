@@ -986,6 +986,8 @@ class SessionItem(models.Model):
     group_tail = models.PositiveIntegerField(null=True, blank=True)  # line_num of group end
     kind = models.CharField(max_length=50, null=True, blank=True)  # Item category/type
 
+    model_output = models.PositiveSmallIntegerField(default=0)  # ModelOutput flags
+
     # Cost and usage fields (from API response)
     message_id = models.CharField(max_length=100, null=True, blank=True, db_index=True)  # API message ID for deduplication
     cost = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)  # Line cost in USD (null if no usage or duplicate message_id)

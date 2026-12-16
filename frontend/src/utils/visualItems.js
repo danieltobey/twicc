@@ -4,38 +4,13 @@ import { DISPLAY_LEVEL, DISPLAY_MODE, SYNTHETIC_ITEM } from '../constants.js'
 import { getParsedContent, setParsedContent } from './parsedContent.js'
 import { dayKeyOfTimestamp, formatDayKey, formatDaySeparatorLabel, refreshDayKeysTimeZone } from './date.js'
 import { isTextNavigationToolRow } from './chatBlocks.js'
+import { modelOutputRows } from './modelOutput.js'
 
-/**
- * Decide whether an item is visible in conversation mode (non-detailed branch).
- *
- * Visible items:
- *   - kept assistant_messages (last per non-user block)
- *   - non-streaming synthetic items (line_num < 0, syntheticKind != streaming-block):
- *     working-message, optimistic-user-message, starting-assistant-message
- *
- * Hidden items:
- *   - real assistant_messages that aren't the kept one
- *   - streaming items (text and thinking) — always hidden in conversation mode
- *     when the block isn't in detailed mode. The user explicitly chose this
- *     mode to skip the live view; the working-message indicator is shown
- *     instead while a turn is in progress.
- *   - everything else
- *
- * @param {Object} item - source session item (real or synthetic)
- * @param {Set<number>} keptAssistantLineNums - line_nums of kept assistant_messages
- * @returns {boolean}
- */
-function isVisibleInConversation(item, keptAssistantLineNums) {
-    if (item.kind === 'assistant_message' && item.line_num >= 0 && keptAssistantLineNums.has(item.line_num)) {
-        return true
-    }
-    if (item.line_num >= 0) return false
-    // synthetic item
-    if (item.syntheticKind === SYNTHETIC_ITEM.STREAMING_BLOCK.kind) {
-        return false
-    }
-    // other synthetic items (working, optimistic, starting): always visible
-    return true
+// Conversation mode retains model output and hides tool rows until details open.
+function isVisibleInConversation(item, keptAssistantLineNums, output) {
+    if (output) return true
+    if (item.line_num >= 0) return item.kind === 'assistant_message' && keptAssistantLineNums.has(item.line_num)
+    return item.syntheticKind !== SYNTHETIC_ITEM.STREAMING_BLOCK.kind
 }
 
 /**
@@ -53,7 +28,7 @@ function isVisibleInConversation(item, keptAssistantLineNums) {
  * @param {string} mode - Display mode: 'conversation' | 'simplified' | 'normal' | 'debug'
  * @param {Array} expandedGroups - Array of expanded group_head line numbers
  * @param {boolean} [isAssistantTurn=false] - Whether we're currently in an assistant turn.
- *   In conversation mode, this hides the trailing assistant_message (incomplete/in-progress).
+ *   Unclassified model text in the active turn is displayed as commentary until settled.
  * @param {Set} [detailedBlocks=new Set()] - Set of user_message line_nums whose following
  *   non-user block should be rendered in detailed (normal) mode instead of conversation mode.
  *   Only used when mode is 'conversation'. Each entry is the line_num of the last
@@ -82,13 +57,16 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
     if (!items || items.length === 0) return []
 
     const result = []
+    const outputRows = modelOutputRows(items, isAssistantTurn)
 
     // Helper to build visual items.
     // Forwards the parsed content cache from the source item so that
     // getParsedContent() on the visual item hits cache immediately.
     // Extras override or extend the base properties (isGroupHead, isExpanded, etc.).
     const makeVisualItem = (item, extras) => {
+        const output = outputRows.get(item.line_num)
         const vi = {
+            ...(output?.commentary ? { commentary: true } : {}),
             lineNum: item.line_num,
             content: item.content,
             kind: item.kind,
@@ -109,16 +87,10 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
 
     const expandedSet = new Set(expandedGroups) // Convert to Set for O(1) lookup
 
-    // Build a set of line_nums that are ALWAYS items
-    // Used to detect when a COLLAPSIBLE's group_head points to an ALWAYS
-    const alwaysLineNums = new Set()
     // Count items per group (keyed by group_head)
     const groupSizes = new Map()
     const toolGroups = new Set()
     for (const item of items) {
-        if (item.display_level === DISPLAY_LEVEL.ALWAYS) {
-            alwaysLineNums.add(item.line_num)
-        }
         // Count items belonging to each group
         if (item.group_head != null && item.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
             groupSizes.set(item.group_head, (groupSizes.get(item.group_head) || 0) + 1)
@@ -146,7 +118,9 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
         let lastAssistantLineNum = null
 
         for (const item of items) {
-            if (item.kind === 'assistant_message' && item.line_num >= 0) {
+            const output = outputRows.get(item.line_num)
+            if (item.kind === 'assistant_message' && item.line_num >= 0 && !output?.commentary && !output?.thinkingOnly
+                && (output || item.display_level !== DISPLAY_LEVEL.COLLAPSIBLE)) {
                 lastAssistantLineNum = item.line_num
             } else if (item.kind === 'user_message') {
                 if (lastAssistantLineNum !== null) {
@@ -186,6 +160,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
         const togglePlaced = new Set()
 
         for (const item of items) {
+            const output = outputRows.get(item.line_num)
             const blockId = itemBlockId.get(item.line_num)
             const isDetailed = blockId != null && detailedBlocks.has(blockId)
 
@@ -193,7 +168,8 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
                 // User messages always pass through
                 result.push(makeVisualItem(item, { groupHead: null, groupTail: null }))
             } else if (blockId == null) {
-                // Non-user item before any user_message (edge case): skip in conversation mode
+                // A loaded page can start partway through a response.
+                if (output) result.push(makeVisualItem(item, { groupHead: null, groupTail: null, outputOnly: true }))
                 continue
             } else if (isDetailed) {
                 // Block is in detailed mode: show non-user items with normal-mode filtering
@@ -207,12 +183,11 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
                     }
                     result.push(visualItem)
                 }
-            } else if (isVisibleInConversation(item, keptAssistantLineNums)) {
-                // Non-detailed mode: show kept assistant_messages, non-streaming synthetic
-                // items (working-message, optimistic, starting), and streaming text blocks
-                // that are currently the "result candidate". Streaming thinking and
-                // non-candidate streaming text are filtered out (only visible in detailed).
-                const visualItem = makeVisualItem(item, { groupHead: null, groupTail: null })
+            } else if (isVisibleInConversation(item, keptAssistantLineNums, output)) {
+                const visualItem = makeVisualItem(item, {
+                    groupHead: null, groupTail: null,
+                    ...(output && !output.final && !keptAssistantLineNums.has(item.line_num) ? { outputOnly: true } : {}),
+                })
                 // First visible non-user item of this block gets the toggle
                 // (only if the block has 2+ visible items, otherwise toggle is useless)
                 if (!togglePlaced.has(blockId) && (blockVisibleCount.get(blockId) || 0) > 1) {
@@ -274,33 +249,28 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
 
             result.push(visualItem)
         } else if (item.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
-            // Level 2 (COLLAPSIBLE)
-            // Check if this item is its own group_head (starts a group)
-            // or if group_head points to an ALWAYS (part of a group started by ALWAYS suffix)
+            // Keep model output on screen even while its surrounding group is closed.
             const isOwnGroupHead = item.line_num === item.group_head
-            const groupHeadIsAlways = !isOwnGroupHead && alwaysLineNums.has(item.group_head)
             const isExpanded = expandedSet.has(item.group_head)
+            const output = outputRows.get(item.line_num)
+            const groupSize = groupSizes.get(item.group_head) || 0
 
-            if (isOwnGroupHead) {
+            if (output?.thinkingOnly && isOwnGroupHead && groupSize === 1) {
+                result.push(makeVisualItem(item))
+            } else if (isOwnGroupHead) {
                 // This COLLAPSIBLE starts a group (may end on ALWAYS prefix or be pure COLLAPSIBLE)
                 result.push(makeVisualItem(item, {
                     isGroupHead: true,
                     isExpanded: isExpanded,
                     ...(toolGroups.has(item.group_head) ? { hasToolGroup: true } : {}),
-                    groupSize: groupSizes.get(item.group_head) || 0
+                    groupSize,
+                    ...(output && !isExpanded ? { outputOnly: true } : {}),
                 }))
-            } else if (groupHeadIsAlways) {
-                // This COLLAPSIBLE is part of a group started by an ALWAYS's suffix
-                // Only show if that group is expanded
-                if (isExpanded) {
-                    result.push(makeVisualItem(item))
-                }
-                // else: hidden (group collapsed, toggle is in the ALWAYS's suffix)
             } else if (isExpanded) {
-                // Regular group member, show if expanded
                 result.push(makeVisualItem(item))
+            } else if (output) {
+                result.push(makeVisualItem(item, { outputOnly: true }))
             }
-            // else: hidden (group collapsed)
         }
         // Level 3 in simplified mode: never visible (skip)
     }
@@ -456,7 +426,7 @@ export function markLiveTimestampAnchor(visualItems) {
         const vi = visualItems[i]
         if (vi.kind === 'user_message') return
         const isMessage = vi.lineNum >= 0 || vi.syntheticKind === SYNTHETIC_ITEM.STREAMING_BLOCK.kind
-        if (isMessage && !(vi.isGroupHead && !vi.isExpanded)) {
+        if (isMessage && !(vi.isGroupHead && !vi.isExpanded && !vi.outputOnly)) {
             vi.isLiveTimestampAnchor = true
             return
         }

@@ -23,7 +23,7 @@ from django.db.models import Max, Min, Q
 from twicc.core.content_storage.readers import load_current, effective_current, iter_matching_items, iter_current_items
 from twicc.context_injection import ATTACHMENTS_KEY, GOAL_CLEAR_ARGS, INSTRUCTION_BLOCK_MARKER, strip_context_blocks
 from twicc.core.services.attachments.types import UserTextSlot
-from twicc.core.enums import ItemKind, Provider
+from twicc.core.enums import ItemKind, ModelOutput, Provider
 from twicc.core.ui_messages import ui_message_text
 from twicc.core.models import (
     AgentInteraction,
@@ -69,6 +69,7 @@ from twicc.providers.compute_base import (
 from twicc.providers.goals import GOAL_STATE_ACTIVE, GOAL_STATE_COMPLETED, GoalEvent
 from twicc.providers.plan_docs import DocEditEvent, extract_shell_write_targets, is_plan_doc_path
 from .agent import original_file_cache
+from .constants import CONTINUING_STOP_REASONS, FINAL_STOP_REASONS
 from .agent_runs import (
     END_STATUS_TURN_END,
     END_STATUS_WAKE_TURN_END,
@@ -2543,6 +2544,32 @@ class ClaudeCodeSessionCompute(BaseSessionCompute):
             return None
 
         return None
+
+    def model_output_flags(self, parsed_json: dict, kind: ItemKind | None) -> int:
+        if kind not in (ItemKind.ASSISTANT_MESSAGE, ItemKind.CONTENT_ITEMS) or parsed_json.get("type") != "assistant":
+            return 0
+        content = get_message_content(parsed_json)
+        flags = ModelOutput.TEXT if isinstance(content, str) and content else ModelOutput(0)
+        if isinstance(content, list):
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                match block.get("type"):
+                    case "text":
+                        if block.get("text"):
+                            flags |= ModelOutput.TEXT
+                    case "thinking":
+                        flags |= ModelOutput.THINKING
+                    case "tool_use":
+                        flags |= ModelOutput.TOOL
+        message = parsed_json.get("message")
+        stop = message.get("stop_reason") if isinstance(message, dict) else None
+        if isinstance(stop, str):
+            if stop in CONTINUING_STOP_REASONS:
+                flags |= ModelOutput.INTERMEDIATE
+            elif stop in FINAL_STOP_REASONS:
+                flags |= ModelOutput.FINAL
+        return flags
 
     # compute_item_display_level + compute_item_metadata: inherited from base
     # (base implementation calls self.is_tool_result_item / self.compute_item_kind).
