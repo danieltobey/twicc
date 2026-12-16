@@ -167,6 +167,7 @@ class AgentInfo(NamedTuple):
     # Optional browser presentation metadata. Legacy English fields remain unchanged.
     error_ui_message: dict | None = None
     label_ui_message: dict | None = None
+    activity: dict | None = None
 
     @property
     def memory_rss_human(self) -> str | None:
@@ -228,6 +229,8 @@ def serialize_agent_info(info: AgentInfo) -> dict:
         data["label_ui_message"] = info.label_ui_message
     if info.background_work_in_progress:
         data["background_work_in_progress"] = info.background_work_in_progress
+    if info.activity is not None:
+        data["activity"] = info.activity
     return data
 
 

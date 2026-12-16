@@ -28,6 +28,7 @@ from channels.layers import get_channel_layer
 from twicc.agent import sdk_debug_log
 from twicc.agent.completion import CompletionController
 from twicc.agent.completion_types import CompletionCandidate, CompletionInput, CompletionSnapshot, NativeMessageRef
+from twicc.agent.live_activity import AgentActivity, LiveActivity, ToolActivity
 from twicc.agent.semantic_types import EndingContext, EndingResolution, SourceScope
 from twicc.agent.auto_deny import (
     AUTO_DENY_CHECK_INTERVAL_SECONDS,
@@ -155,6 +156,10 @@ class BaseAgent(StopOriginMixin):
         # ``_replace`` so the assignment site is the only place a setting
         # changes (no scattered ``self.permission_mode = ...`` writes).
         self.agent_settings = agent_settings
+        self._live_activity = LiveActivity(session_id)
+        self._activity_refresh_task: asyncio.Task[None] | None = None
+        self._activity_dirty = False
+        self._published_activity: dict | None = None
 
         self.state: AgentState = AgentState.STARTING
         self.previous_state: AgentState | None = None
@@ -1220,6 +1225,12 @@ class BaseAgent(StopOriginMixin):
         old_state = self.state
         self.previous_state = old_state
         self.state = new_state
+        if new_state == AgentState.USER_TURN:
+            self._live_activity.clear_tools(self.session_id)
+            self._live_activity.completed_tool = None
+            self._live_activity.completed_key = None
+        elif new_state == AgentState.ASSISTANT_TURN and old_state != new_state:
+            self._live_activity.set_root_settings(self.agent_settings.selected_model, self.agent_settings.effort)
         self.state_changed_at = time.time()
         if new_state == AgentState.DEAD:
             self._dead_event.set()
@@ -1951,6 +1962,7 @@ class BaseAgent(StopOriginMixin):
         """
         # The subprocess no longer exists past DEAD — skip the memory lookup.
         memory_rss = None if self.state == AgentState.DEAD else self.get_memory_rss()
+        background = self.background_work_snapshot()
         return AgentInfo(
             session_id=self.session_id,
             project_id=self.project_id,
@@ -1968,8 +1980,87 @@ class BaseAgent(StopOriginMixin):
             stopping=self._stop_requested,
             label=self.current_status_label(),
             label_ui_message=self.current_status_label_ui_message(),
-            background_work_in_progress=self.background_work_snapshot(),
+            background_work_in_progress=background,
+            activity=self.activity_snapshot(background),
         )
+
+    def activity_native_agents(self) -> list[AgentActivity]:
+        return []
+
+    def activity_background_tools(self) -> list[ToolActivity]:
+        return []
+
+    def activity_excluded_native_count(self) -> int:
+        return 0
+
+    def activity_root_running(self) -> bool:
+        return self.state == AgentState.ASSISTANT_TURN and not self._pending_requests
+
+    def activity_snapshot(self, background: dict | None) -> dict | None:
+        if self.state == AgentState.DEAD:
+            return None
+        current = self._live_activity
+        root = None
+        if self.activity_root_running():
+            root = current.agents.get(self.session_id, AgentActivity(self.session_id))._asdict()
+        agents = self.activity_native_agents()
+        # Providers give background rows the same id as the foreground call
+        # when known. Retain the live call's input/output while it exists.
+        background_tools = self.activity_background_tools()
+        tools = {row.id: row for row in background_tools}
+        tools.update((row.id, row) for row in current.tools.values())
+        completed = current.completed_tool if self.state == AgentState.ASSISTANT_TURN else None
+        counts = background or {}
+        agent_count = int(root is not None) + max(
+            len(agents), counts.get("subagents", 0) - self.activity_excluded_native_count(),
+        )
+        tool_count = len(tools) + max(0, counts.get("shells", 0) - len(background_tools))
+        if not (agent_count or tool_count or completed):
+            return None
+        return {
+            "agent": root, "agents": [row._asdict() for row in agents], "agent_count": agent_count,
+            "tools": [row._asdict() for row in tools.values()], "tool_count": tool_count,
+            "completed_tool": completed,
+        }
+
+    def _schedule_activity_refresh(self) -> None:
+        """Coalesce activity changes without writing the process row."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._activity_dirty = True
+        if self._activity_refresh_task is None or self._activity_refresh_task.done():
+            self._activity_refresh_task = self._spawn(
+                self._run_activity_refresh(), name=f"activity-refresh-{self.session_id}",
+            )
+
+    async def _run_activity_refresh(self) -> None:
+        from twicc.agent.hidden_activity import update_hidden_activity
+
+        while self._activity_dirty:
+            await asyncio.sleep(0.15)
+            self._activity_dirty = False
+            if self.state == AgentState.DEAD:
+                return
+            hidden = await self._is_session_hidden()
+            if hidden:
+                if self.state != AgentState.DEAD:
+                    await update_hidden_activity(
+                        self.session_id, self.activity_snapshot(self.background_work_snapshot()),
+                        still_hidden=lambda: self.state != AgentState.DEAD and self._hidden is not False,
+                    )
+                continue
+            # Publish in the same order as full process_state replacements.
+            async with self._completion_publication_lock:
+                if self.state == AgentState.DEAD:
+                    return
+                snapshot = self.activity_snapshot(self.background_work_snapshot())
+                if snapshot != self._published_activity:
+                    await self._broadcast_stream_event({
+                        "type": "process_activity", "session_id": self.session_id, "activity": snapshot,
+                    })
+                    self._published_activity = snapshot
 
     def current_status_label(self) -> str | None:
         """Return the status-line override a fresh client must show, or ``None``.
@@ -2059,6 +2150,7 @@ class BaseAgent(StopOriginMixin):
         folded into it: the refresh loops until no change arrived during its
         own publication.
         """
+        self._schedule_activity_refresh()
         self._background_work_dirty = True
         task = self._background_work_refresh_task
         if task is not None and not task.done():
@@ -2404,6 +2496,8 @@ class BaseAgent(StopOriginMixin):
         path ever reading the DB.
         """
         self._hidden = hidden
+        if hidden:
+            self._schedule_activity_refresh()
 
     async def _is_session_hidden(self) -> bool:
         """Whether this agent's session is hidden. Gates every live broadcast.
@@ -2477,6 +2571,7 @@ class BaseAgent(StopOriginMixin):
         :meth:`_broadcast_stream_event` below, which every emitter funnels
         through.
         """
+        self._schedule_activity_refresh()
         await self._broadcast_stream_event({
             "type": "process_label",
             "session_id": self.session_id,

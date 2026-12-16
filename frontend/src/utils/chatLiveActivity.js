@@ -1,0 +1,105 @@
+import { computed } from 'vue'
+import { PROCESS_STATE } from '../constants.js'
+import { backgroundShellCount } from './backgroundWork.js'
+
+const indexes = new WeakMap()
+const EMPTY = Object.freeze([])
+
+// One index per store. Only ancestry and membership invalidate it. In
+// particular, a tool output delta in one branch cannot wake another branch.
+export function getChatActivityDescendants(store, sessionId) {
+    if (!indexes.has(store)) {
+        indexes.set(store, computed(previous => {
+            const next = new Map()
+            for (const [id, process] of Object.entries(store.processStates)) {
+                if (process.synthetic || store.sessions[id]?.hidden) continue
+                for (const ancestor of process.spawn_ancestors ?? EMPTY) {
+                    if (!next.has(ancestor)) next.set(ancestor, [])
+                    next.get(ancestor).push(id)
+                }
+            }
+            for (const [id, descendants] of next) {
+                const old = previous?.get(id)
+                if (old?.length === descendants.length && old.every((child, i) => child === descendants[i])) {
+                    next.set(id, old)
+                }
+            }
+            return next
+        }))
+    }
+    return indexes.get(store).value.get(sessionId) ?? EMPTY
+}
+
+export function collectChatActivity(processStates, sessionId, descendants, hiddenActivity) {
+    const sources = []
+    // The ancestor's private aggregate already covers the full subtree.
+    let agentCount = hiddenActivity?.agent_count ?? 0
+    let toolCount = hiddenActivity?.tool_count ?? 0
+    let detailsMissing = agentCount > 0 || toolCount > 0
+
+    for (const id of [sessionId, ...descendants]) {
+        const process = processStates[id]
+        if (!process || process.synthetic) continue
+        const activity = process.activity
+        const inTurn = process.state === PROCESS_STATE.ASSISTANT_TURN
+        const rootWorking = inTurn && !process.pending_requests?.length
+        const rootAgent = rootWorking ? activity?.agent ?? (activity === undefined ? { id } : null) : null
+        const agents = activity?.agents ?? EMPTY
+        const tools = activity?.tools ?? EMPTY
+        const knownAgents = agents.length + Number(!!rootAgent)
+        const excludedRoot = Number(!rootWorking && !!activity?.agent)
+        const agentTotal = Math.max(knownAgents, (activity?.agent_count ?? 0) - excludedRoot)
+        const toolTotal = Math.max(tools.length, activity?.tool_count ?? (activity === undefined ? backgroundShellCount(process) : 0))
+        const completed = inTurn ? activity?.completed_tool : null
+        if (knownAgents || tools.length || completed) {
+            sources.push({ id, process, rootAgent, agents, tools, completed })
+        }
+        agentCount += agentTotal
+        toolCount += toolTotal
+        detailsMissing ||= agentTotal > knownAgents || toolTotal > tools.length
+    }
+    return { sources, agentCount, toolCount, detailsMissing }
+}
+
+// Preview rows are built only while the popover is open.
+export function chatActivityRows(sources, sessions) {
+    const agents = []
+    const tools = []
+    let completed = null
+    let latest = -Infinity
+    for (const source of sources) {
+        const { id, process, rootAgent } = source
+        if (rootAgent) {
+            const session = sessions[id]
+            agents.push({
+                ...rootAgent,
+                key: JSON.stringify([id, 'root']),
+                name: rootAgent.name || session?.annotations?.job || session?.annotations?.role
+                    || process.session_title || session?.title,
+                provider: process.provider,
+            })
+        }
+        for (const agent of source.agents) {
+            agents.push({ ...agent, key: JSON.stringify([id, agent.id]), provider: process.provider })
+        }
+        for (const tool of source.tools) {
+            tools.push({ ...tool, key: JSON.stringify([id, tool.id]) })
+        }
+        if (source.completed) {
+            const time = Date.parse(source.completed.completed_at)
+            if (!completed || time > latest) {
+                latest = Number.isNaN(time) ? -Infinity : time
+                completed = source.completed
+            }
+        }
+    }
+    return { agents, tools, completed }
+}
+
+export function activityPreview(value) {
+    if (typeof value !== 'string') return ''
+    const lengthLimit = 320
+    const lines = value.slice(0, lengthLimit).split(/\r?\n/, 4)
+    const startsWith = lines.slice(0, 3).join('\n').trimEnd()
+    return lines.length > 3 || value.length > lengthLimit ? `${startsWith}…` : startsWith
+}

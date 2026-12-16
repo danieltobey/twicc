@@ -1815,6 +1815,7 @@ class BaseAgentManager:
             if not self._completion_lifecycle_is_current(agent, guard):
                 return
             await self._broadcast_info(info)
+            agent._published_activity = info.activity
         if not self._completion_lifecycle_is_current(agent, guard):
             return
         # The broadcast carried this snapshot. If the work changed while the
@@ -1824,7 +1825,12 @@ class BaseAgentManager:
         agent.note_background_work_published(info.background_work_in_progress)
         if agent.background_work_snapshot() != info.background_work_in_progress:
             agent._schedule_background_work_refresh()
+        if agent._hidden is not False or agent.activity_snapshot(agent.background_work_snapshot()) != info.activity:
+            agent._schedule_activity_refresh()
         if info.state == AgentState.DEAD:
+            from twicc.agent.hidden_activity import update_hidden_activity
+
+            await update_hidden_activity(info.session_id, None)
             # Cancel any background pending-title work, if any: once the
             # agent is gone there's nothing left to converge on the provider
             # side; ``Session.title`` already holds the value (or never will

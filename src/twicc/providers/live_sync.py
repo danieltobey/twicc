@@ -74,6 +74,8 @@ class LiveSyncUpdates(NamedTuple):
     # The new ``(line_num, parsed)`` records as stored that can announce a background shell's start
     # or end (:meth:`BaseSessionCompute.is_shell_signal_record`): the relay reads nothing else.
     shell_records: tuple = ()
+    # Selected Codex activity records as stored. The watcher reads no transcript back.
+    activity_records: tuple = ()
     # The current text of each new line as stored, ``(line_num, text)``: the broadcast of the new
     # items reads only their metadata back.
     new_contents: tuple[tuple[int, str], ...] = ()

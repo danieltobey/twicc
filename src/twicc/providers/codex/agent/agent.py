@@ -60,6 +60,7 @@ from twicc import backend_stop
 from twicc.agent import AgentInfo, AgentState, BaseAgent, PendingRequest, SendDeliveryError, StateChangeCallback
 from twicc.agent.auto_deny import AUTO_DENY_MESSAGE, ArmableValues, AutoResolution
 from twicc.agent.completion_types import NativeMessageRef
+from twicc.agent.live_activity import AgentActivity, ToolActivity, preview, text_parts
 from twicc.agent.semantic_types import ShellExitEvidence
 from twicc.agent.shell_notice import (
     ShellInfo,
@@ -174,6 +175,7 @@ class _TrackedShell(NamedTuple):
     started_at: float
     command: str | None
     generation: int = 0
+    item_id: str | None = None
 
 
 _GUARDIAN_ACTION_TYPES_TO_CORE = {
@@ -705,6 +707,8 @@ class CodexAgent(BaseAgent):
             #   ``_run_turn`` keeps ASSISTANT_TURN instead of settling idle —
             #   the Codex mirror of Claude Code's background-agents hold.
             self._live_subagents: dict[str, str] = {}
+            self._activity_waiting_children: set[str] = set()
+            self._activity_streamed_children: set[str] = set()
             self._init_codex_shell_notice_state()
             # Serializes the three changes to ``_live_subagents`` that read the
             # run state: the resume relay, the stop relay and the prune. The
@@ -800,6 +804,8 @@ class CodexAgent(BaseAgent):
             # any ``thread_start`` / ``thread_resume`` runs (Codex could ship
             # the first approval immediately).
             self._codex._client._sync._approval_handler = self._sync_approval_handler
+            if isinstance(self._codex, TwiccAsyncCodex):
+                self._codex.observe_activity(self._queue_native_activity)
         except BaseException:
             self._request_lane_close()
             raise
@@ -1406,6 +1412,8 @@ class CodexAgent(BaseAgent):
         # previous policy, and ``_deliver_after_rejected_steer`` then steers the
         # turn that still runs it.
         self._codex_policy_mode = turn_mode
+        self._live_activity.set_root_settings(sdk_model, _enum_value(effort))
+        self._schedule_activity_refresh()
         await self._finish_question_submission(submission, "accepted")
         return handle
 
@@ -1722,6 +1730,10 @@ class CodexAgent(BaseAgent):
 
     def _note_subagent_run_end(self, thread_id: str) -> None:
         self._subagent_run_ended_at[thread_id] = time.time()
+        if activity := getattr(self, "_live_activity", None):
+            activity.clear_tools(thread_id)
+            self._activity_waiting_children.discard(thread_id)
+            self._activity_streamed_children.discard(thread_id)
 
     def _note_sub_agent_activity(self, inner: Any) -> None:
         """Update the live-subagent set from one ``subAgentActivity`` item.
@@ -1743,6 +1755,11 @@ class CodexAgent(BaseAgent):
             agent_path = getattr(inner, "agent_path", None)
             self._live_subagents[thread_id] = agent_path if isinstance(agent_path, str) else ""
             self._subagent_paths[thread_id] = self._live_subagents[thread_id]
+            if activity := getattr(self, "_live_activity", None):
+                activity.note_agent(
+                    thread_id, name=agent_path, model=getattr(inner, "model", None),
+                    effort=_enum_value(getattr(inner, "reasoning_effort", None)),
+                )
             self._schedule_background_work_refresh()
         elif kind in (_SUB_AGENT_INTERRUPTED_KIND, _SUB_AGENT_COMPLETED_KIND):
             if self._live_subagents.pop(thread_id, None) is not None:
@@ -1752,7 +1769,7 @@ class CodexAgent(BaseAgent):
         if self._completion_enabled:
             self._completion_holds_changed(self._completion_assistant_holds())
 
-    def _note_command_execution(self, method: str, payload: Any) -> None:
+    def _note_command_execution(self, method: str, payload: Any, *, thread_id: str | None = None) -> None:
         """Update the live-shell set from one ``commandExecution`` item event.
 
         Our own thread's items only: a subagent's never reach this stream
@@ -1770,14 +1787,16 @@ class CodexAgent(BaseAgent):
         process_id = getattr(inner, "process_id", None)
         if process_id is None or process_id == "":
             return
-        if getattr(payload, "thread_id", None) not in (None, self.session_id):
+        thread_id = thread_id or self.session_id
+        if getattr(payload, "thread_id", None) not in (None, thread_id):
             return
-        key = (self.session_id, str(process_id))
+        key = (thread_id, str(process_id))
         if method == "item/started":
             started_at_ms = getattr(payload, "started_at_ms", None)
             started_at = started_at_ms / 1000 if isinstance(started_at_ms, (int, float)) else time.time()
             command = getattr(inner, "command", None)
-            self._track_shell(key, started_at, command if isinstance(command, str) else None)
+            self._track_shell(key, started_at, command if isinstance(command, str) else None,
+                              item_id=getattr(inner, "id", None))
             self._schedule_background_work_refresh()
         elif self._forget_shell(key):
             self._schedule_background_work_refresh()
@@ -1785,15 +1804,19 @@ class CodexAgent(BaseAgent):
     def _forget_shell(self, key: tuple[str, str]) -> bool:
         self._completion_note_shell_delivery(f"{key[0]}:{key[1]}", "terminal")
         self._drop_shell_notice_key(f"{key[0]}:{key[1]}")
-        removed = self._live_shells.pop(key, None) is not None
+        shell = self._live_shells.pop(key, None)
+        if shell and shell.item_id and (activity := getattr(self, "_live_activity", None)):
+            activity.discard_tool(key[0], shell.item_id)
         self._completion_note_shell_delivery(f"{key[0]}:{key[1]}", "settled")
-        return removed
+        return shell is not None
 
-    def _track_shell(self, key: tuple[str, str], started_at: float, command: str | None = None) -> None:
+    def _track_shell(
+        self, key: tuple[str, str], started_at: float, command: str | None = None, *, item_id: str | None = None,
+    ) -> None:
         current = self._live_shells.get(key)
         if current is not None and current.started_at == started_at:
             return
-        self._live_shells[key] = _TrackedShell(started_at, command, self._completion_next_shell_generation())
+        self._live_shells[key] = _TrackedShell(started_at, command, self._completion_next_shell_generation(), item_id)
         if self._first_shell_started_at is None or started_at < self._first_shell_started_at:
             self._first_shell_started_at = started_at
 
@@ -1831,6 +1854,7 @@ class CodexAgent(BaseAgent):
 
     async def notify_shells_exited(
         self, thread_id: str, process_ids: list[str], *, completed_refs: tuple[ShellExitEvidence, ...] = (),
+        activity_outputs: dict[str, tuple[ToolActivity, float | None]] | None = None,
     ) -> None:
         """Relay from the watcher: these processes of ``thread_id`` exited.
 
@@ -1859,6 +1883,15 @@ class CodexAgent(BaseAgent):
                 continue
             key = (thread_id, process_id)
             self._recently_ended_shells[key] = now
+            if (
+                activity_outputs and process_id in activity_outputs and key in self._live_shells
+                and self.state == AgentState.ASSISTANT_TURN
+            ):
+                output, at = activity_outputs[process_id]
+                tracked = self._live_shells[key]
+                item_id = tracked.item_id or output.id
+                self._live_activity.tool(thread_id, item_id, output.name, {"cmd": output.input or tracked.command})
+                self._live_activity.complete_tool(thread_id, item_id, output.response, at=at)
             if self._forget_shell(key):
                 changed = True
         if changed:
@@ -3637,6 +3670,147 @@ class CodexAgent(BaseAgent):
             for item_id, entry in self._active_tools.items()
         ]
 
+    def activity_root_running(self) -> bool:
+        return super().activity_root_running() and not self.provider_idle()
+
+    def activity_native_agents(self) -> list[AgentActivity]:
+        current = self._live_activity.agents
+        return [current.get(owner, AgentActivity(owner, name=preview(path)))
+                for owner, path in self._live_subagents.items() if owner not in self._activity_waiting_children]
+
+    def activity_excluded_native_count(self) -> int:
+        return len(self._activity_waiting_children.intersection(self._live_subagents))
+
+    def activity_background_tools(self) -> list[ToolActivity]:
+        return [
+            ToolActivity(
+                shell.item_id if thread_id == self.session_id and shell.item_id else (
+                    f"{thread_id}:{shell.item_id or 'shell:' + process_id}"),
+                "exec_command", preview(shell.command),
+            )
+            for (thread_id, process_id), shell in self._live_shells.items()
+        ]
+
+    def _queue_native_activity(self, event: Any) -> None:
+        # Runs on the SDK's stdout reader. The root stream already forwards
+        # its own events, and the router keeps children in separate turns.
+        if event.method not in {
+            "item/started", "item/completed", "item/agentMessage/delta",
+            "item/commandExecution/outputDelta", "item/mcpToolCall/progress", "thread/status/changed",
+            "turn/completed",
+        }:
+            return
+        owner = getattr(event.payload, "thread_id", None)
+        loop = self._loop
+        if owner and owner != self.session_id and loop is not None:
+            try:
+                loop.call_soon_threadsafe(self._note_activity_event, owner, event.method, event.payload)
+            except RuntimeError:
+                # The event loop can close before the SDK reader exits.
+                return
+
+    def note_indexed_activity(self, owner: str, records: tuple[dict, ...]) -> None:
+        """Incremental rollout fallback for native text and code-mode calls."""
+        from ..canonical import completed_item
+        from ..compute import rollout_line_epoch
+
+        if self.state == AgentState.DEAD or owner == self.session_id and self.state != AgentState.ASSISTANT_TURN:
+            return
+        activity = self._live_activity
+        changed = False
+        for record in records:
+            payload = record["payload"]
+            timestamp = rollout_line_epoch(record)
+            if owner == self.session_id and timestamp is not None and timestamp < self.state_changed_at:
+                continue
+            if record["type"] == "turn_context":
+                old = activity.agents.get(owner)
+                activity.note_agent(owner, model=payload.get("model"), effort=payload.get("effort"))
+                changed = activity.agents[owner] != old or changed
+            elif record["type"] == "response_item":
+                call_id = payload.get("call_id")
+                if not isinstance(call_id, str) or not call_id:
+                    continue
+                if payload.get("type") == "custom_tool_call":
+                    changed = activity.tool(owner, call_id, "exec", {"cmd": payload.get("input")}) or changed
+                elif payload.get("type") == "custom_tool_call_output":
+                    output = payload.get("output")
+                    if isinstance(output, dict):
+                        output = output.get("content")
+                    changed = activity.complete_tool(owner, call_id, text_parts(output), at=timestamp) or changed
+            elif owner not in self._activity_streamed_children and (item := completed_item(record)):
+                text = text_parts(item.get("content"))
+                if text:
+                    changed = activity.note_message(owner, item.get("id"), text) or changed
+        if changed:
+            self._schedule_activity_refresh()
+
+    def _note_activity_event(self, owner: str, method: str, payload: Any) -> None:
+        activity = getattr(self, "_live_activity", None)
+        if activity is None or self.state == AgentState.DEAD:
+            return
+        item = getattr(payload, "item", None)
+        inner = getattr(item, "root", item)
+        item_id = getattr(inner, "id", None) or getattr(payload, "item_id", None)
+        item_type = getattr(inner, "type", None)
+        changed = False
+        if method == "thread/status/changed" and owner != self.session_id:
+            status = getattr(payload, "status", None)
+            status = getattr(status, "root", status)
+            waiting = getattr(status, "type", None) != "active" or any(
+                _enum_value(flag) in {"waitingOnApproval", "waitingOnUserInput"}
+                for flag in getattr(status, "active_flags", ())
+            )
+            if waiting != (owner in self._activity_waiting_children):
+                if waiting:
+                    self._activity_waiting_children.add(owner)
+                else:
+                    self._activity_waiting_children.discard(owner)
+                changed = True
+        elif method == "turn/completed":
+            if owner != self.session_id:
+                activity.clear_tools(owner)
+                self._activity_waiting_children.add(owner)
+            else:
+                activity.clear_tools(owner, keep={
+                    shell.item_id for (thread, _), shell in self._live_shells.items()
+                    if thread == owner and shell.item_id is not None
+                })
+            changed = True
+        elif not item_id:
+            return
+        elif method == "item/agentMessage/delta":
+            changed = activity.note_message(owner, item_id, getattr(payload, "delta", ""), delta=True)
+        elif method in ("item/commandExecution/outputDelta", "item/mcpToolCall/progress"):
+            changed = activity.tool_output(
+                owner, item_id, getattr(payload, "delta", None) or getattr(payload, "message", ""),
+            )
+        elif method == "item/completed" and item_type == "agentMessage":
+            changed = activity.note_message(owner, item_id, getattr(inner, "text", ""))
+        elif method in ("item/started", "item/completed") and (tool := active_tool_from_item(inner)):
+            name, inputs = tool
+            if name == "mcp__twicc__create_session":
+                return
+            if item_type == "commandExecution" and owner != self.session_id:
+                self._note_command_execution(method, payload, thread_id=owner)
+            changed = activity.tool(owner, item_id, name, inputs)
+            if method == "item/completed":
+                result = getattr(inner, "result", None)
+                response = (
+                    preview(getattr(inner, "aggregated_output", None))
+                    or text_parts(getattr(result, "content", None))
+                    or text_parts(getattr(inner, "content_items", None))
+                    or preview(getattr(getattr(inner, "error", None), "message", None))
+                )
+                stamp = getattr(inner, "completed_at_ms", None)
+                changed = activity.complete_tool(
+                    owner, item_id, response, at=stamp / 1000 if isinstance(stamp, int) else None,
+                ) or changed
+        if changed:
+            if owner != self.session_id and (item_type == "agentMessage" or method == "item/agentMessage/delta"):
+                self._activity_streamed_children.add(owner)
+            self._schedule_activity_refresh()
+
     def get_info(self) -> AgentInfo:
         """Extend the base snapshot with the running tools (reconnect replay)."""
         return super().get_info()._replace(
@@ -3734,6 +3908,7 @@ class CodexAgent(BaseAgent):
         payload_thread_id = getattr(payload, "thread_id", None)
         if payload_thread_id is not None and payload_thread_id != self.session_id:
             return
+        self._note_activity_event(self.session_id, method, payload)
 
         # Retry tracking: a turn opens and closes the watch, and any model
         # item (a user message is not one) ends a pending retry.

@@ -39,6 +39,7 @@ from channels.db import database_sync_to_async
 from watchfiles import Change
 
 from twicc.agent.completion_types import NativeMessageRef
+from twicc.agent.live_activity import ToolActivity, preview
 from twicc.agent.semantic_types import ShellExitEvidence, SourceScope
 from twicc.core.content_storage.readers import effective_current, iter_current_items, load_current
 from twicc.core.enums import Provider
@@ -894,6 +895,17 @@ class CodexSessionsWatcher(BaseSessionsWatcher):
             name=f"shell-events-relay-{session.id}",
         )
 
+    def _after_activity_records_synced(self, session, records: tuple) -> None:
+        from .agent.manager import get_codex_agent_manager
+
+        try:
+            manager = get_codex_agent_manager()
+        except KeyError:
+            return
+        agent = manager.get_live_agent(session.parent_session_id or session.id)
+        if agent is not None:
+            agent.note_indexed_activity(session.id, records)
+
     async def _relay_shell_events(
         self, manager, session_id: str, owner_id: str | None, records: tuple[tuple[int, dict], ...],
     ) -> None:
@@ -910,10 +922,13 @@ class CodexSessionsWatcher(BaseSessionsWatcher):
         Root exits also carry identity-only proofs from these indexed lines.
         Runs off the shared thread: two small reads at most (the session row, the fork fields).
         """
-        def _events() -> tuple[dict[str, float], list[str], tuple[ShellExitEvidence, ...]]:
+        def _events() -> tuple[
+            dict[str, float], list[str], tuple[ShellExitEvidence, ...], dict[str, tuple[ToolActivity, float | None]],
+        ]:
             started: dict[str, float] = {}
             ended: list[str] = []
             completed: list[ShellExitEvidence] = []
+            outputs = {}
             source = Session.objects.filter(pk=session_id, provider=Provider.CODEX).values(
                 "provider", "storage_incarnation", "history_epoch", "type", "parent_session_id",
             ).first()
@@ -943,6 +958,12 @@ class CodexSessionsWatcher(BaseSessionsWatcher):
                     ended.append(process_id)
                     terminal = completed_item(parsed)
                     identity = terminal.get("id")
+                    response = preview(terminal.get("aggregated_output"))
+                    if isinstance(identity, str) and identity and response:
+                        outputs[process_id] = (
+                            ToolActivity(identity, "exec_command", preview(terminal.get("command")), response),
+                            rollout_line_epoch(parsed),
+                        )
                     if root_source and isinstance(identity, str) and identity:
                         completed.append(ShellExitEvidence(process_id,
                             NativeMessageRef("codex_item", identity, payload.get("turn_id")),
@@ -951,14 +972,17 @@ class CodexSessionsWatcher(BaseSessionsWatcher):
                 # When the announcement was written: the start came shortly
                 # before, which bounds where the agent looks for its process.
                 started[str(announced)] = rollout_line_epoch(parsed) or time.time()
-            return started, ended, tuple(completed)
+            return started, ended, tuple(completed), outputs
 
         try:
-            started, ended, completed = await database_sync_to_async(_events, thread_sensitive=False)()
+            started, ended, completed, outputs = await database_sync_to_async(_events, thread_sensitive=False)()
             if started and owner_id is not None:
                 await manager.notify_shells_started(owner_id, session_id, started)
             if ended:
-                await manager.notify_shells_exited(session_id, ended, **({"completed_refs": completed} if completed else {}))
+                await manager.notify_shells_exited(
+                    session_id, ended, **({"completed_refs": completed} if completed else {}),
+                    **({"activity_outputs": outputs} if outputs else {}),
+                )
         except Exception:
             logger.exception("Shell events relay failed for session %s", session_id)
 

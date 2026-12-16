@@ -2284,6 +2284,9 @@ class BaseSessionCompute:
         Provider hook: only Codex reports shells this way."""
         return False
 
+    def live_activity_records(self, session, stored_records: tuple) -> tuple:
+        return ()
+
     def extract_workflow_timeline_signal(
         self, session_id: str, item: SessionItem, parsed_json: dict,
     ) -> WorkflowTimelineSignal | None:
@@ -5752,6 +5755,7 @@ class BaseSessionCompute:
                 (item.line_num, parsed) for item, parsed in stored_records
                 if isinstance(parsed, dict) and self.is_shell_signal_record(parsed, subagent=subagent)
             ),
+            activity_records=self.live_activity_records(session, stored_records),
             # The insertion attached each stored current text to its item: no read.
             new_contents=tuple((item.line_num, effective_current(item)) for item, _ in stored_records),
             folded_ancestor_id=folded_ancestor_id,

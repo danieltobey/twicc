@@ -20,7 +20,7 @@ const deps = { PROCESS_STATE, backgroundWorkStatusKey, jsonValuesEqual, withAuto
     destroyAllBuffers() {}, sweepPendingRequestDrafts: () => Promise.resolve(), liveDraftKey: (id, key) => `${id}:${key}` }
 const actions = new Function(...Object.keys(deps), `return { ${source.slice(start, end)} ${source.slice(syntheticStart, syntheticEnd)} }`)(...Object.values(deps))
 const useSnapshots = defineStore('process-snapshot-tests', {
-    state: () => ({ processStates: {}, sessions: {}, sessionItems: {}, recomputes: [], orphanChecks: [],
+    state: () => ({ processStates: {}, hiddenProcessActivity: {}, sessions: {}, sessionItems: {}, recomputes: [], orphanChecks: [],
         localState: { streamingBlocks: {}, sessionVisualItems: {}, agentRunStates: {} } }),
     actions: { ...actions, recomputeVisualItems(id) { this.recomputes.push(id) },
         _dropProcessState(id) { delete this.processStates[id] }, _dropOrphanedStreamingBlocks() {},
@@ -82,6 +82,46 @@ test('explicit tool snapshots replace the current tools even during the same tur
     s.setProcessState('s', 'p', 'assistant_turn', { ...copy(extra), active_tools: [], last_started_tool_id: null })
     assert.deepEqual(s.processStates.s.tools, [])
     assert.equal(s.processStates.s.lastStartedToolId, null)
+})
+
+test('live activity for unloaded chats survives same-turn refreshes and reconciles at turn end and reconnect', () => {
+    const s = fixture()
+    const summary = { agent_count: 1, tool_count: 1, tools: [{ id: 'tool' }] }
+    s.setProcessState('worker', 'p', 'assistant_turn', { ...copy(extra), activity: summary })
+    assert.equal(s.processStates.worker.activity.tool_count, 1)
+    assert.deepEqual(s.processStates.worker.spawn_ancestors, ['root'])
+    assert.equal(s.sessions.worker, undefined)
+
+    s.recomputes = []
+    const completed = { agent_count: 1, tool_count: 0, tools: [], completed_tool: { id: 'tool', response: 'done' } }
+    s.setProcessActivity('worker', completed)
+    s.setProcessState('worker', 'p', 'assistant_turn', copy(extra))
+    assert.equal(s.processStates.worker.activity.completed_tool.response, 'done')
+    assert.deepEqual(s.recomputes, [])
+
+    s.setProcessState('worker', 'p', 'user_turn', copy(extra))
+    assert.equal(s.processStates.worker.activity, undefined)
+    s.setActiveProcesses([{ session_id: 'worker', project_id: 'p', state: 'assistant_turn', ...extra, activity: summary }])
+    assert.equal(s.processStates.worker.activity.tool_count, 1)
+    s.setProcessActivity('worker', null)
+    assert.equal(s.processStates.worker.activity, null)
+    s.setActiveProcesses([])
+    s.setProcessActivity('worker', summary)
+    assert.equal(s.processStates.worker, undefined)
+})
+
+test('hidden totals are independent of visible process lifetimes and reconcile on reconnect', () => {
+    const s = fixture()
+    s.setActiveProcesses([], { root: { agent_count: 2, tool_count: 1 } })
+    assert.equal(s.processStates.root, undefined)
+    assert.equal(s.hiddenProcessActivity.root.agent_count, 2)
+    s.setHiddenProcessActivity('root', { agent_count: 1, tool_count: 0 })
+    assert.equal(s.hiddenProcessActivity.root.agent_count, 1)
+    s.setHiddenProcessActivity('root', null)
+    assert.equal(s.hiddenProcessActivity.root, undefined)
+    s.setHiddenProcessActivity('root', { agent_count: 3, tool_count: 0 })
+    s.setActiveProcesses([])
+    assert.deepEqual(s.hiddenProcessActivity, {})
 })
 
 test('changed pending request details and removed snapshot values reach their consumers', () => {

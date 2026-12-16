@@ -704,6 +704,7 @@ export const useDataStore = defineStore('data', {
         // Process state for active Claude processes
         // { sessionId: { state: 'starting'|'assistant_turn'|'user_turn'|'dead', error?: string } }
         processStates: {},
+        hiddenProcessActivity: {},
 
         // Bumped once each reconnect refresh (``refreshAllLoadedToolStates``) has
         // settled: a card whose last fetch failed during the outage retries on it.
@@ -6547,6 +6548,21 @@ export const useDataStore = defineStore('data', {
             }
         },
 
+        setProcessActivity(sessionId, activity) {
+            const process = this.processStates[sessionId]
+            if (process && !process.synthetic && !jsonValuesEqual(process.activity, activity)) {
+                process.activity = activity
+            }
+        },
+
+        setHiddenProcessActivity(sessionId, activity) {
+            if (!activity) {
+                delete this.hiddenProcessActivity[sessionId]
+            } else if (!jsonValuesEqual(this.hiddenProcessActivity[sessionId], activity)) {
+                this.hiddenProcessActivity[sessionId] = activity
+            }
+        },
+
         /**
          * Optimistically mark a session as "stopping" so the spinner reacts to
          * the click immediately, before the backend confirms. The backend is the
@@ -6683,6 +6699,8 @@ export const useDataStore = defineStore('data', {
                         : sameTurn ? this.processStates[sessionId]?.tools || [] : [],
                     lastStartedToolId: Object.hasOwn(extra, 'last_started_tool_id') ? extra.last_started_tool_id || null
                         : sameTurn ? this.processStates[sessionId]?.lastStartedToolId || null : null,
+                    activity: Object.hasOwn(extra, 'activity') ? extra.activity
+                        : sameTurn ? this.processStates[sessionId]?.activity : undefined,
                     // Backend truth OR optimistic local flag (see `wasStopping`).
                     stopping: extra.stopping === true || wasStopping,
                     // Backend truth when it carries one, else the label already
@@ -6766,11 +6784,19 @@ export const useDataStore = defineStore('data', {
          * Called on connection to sync with backend.
          * @param {Array<{session_id: string, project_id: string, state: string, started_at?: number, state_changed_at?: number, memory?: number, session_title?: string, project_name?: string}>} processes
          */
-        setActiveProcesses(processes) {
+        setActiveProcesses(processes, hiddenActivity = {}) {
             // Stamped before anything else: the draft sweep at the bottom uses
             // it as the cut-off for "could this entry have been in the
             // snapshot?".
             const snapshotAt = Date.now()
+            // These totals are keyed by visible ancestor, including ancestors without
+            // their own live process. Reconnect removes keys the server no longer sends.
+            for (const id of Object.keys(this.hiddenProcessActivity)) {
+                if (!Object.hasOwn(hiddenActivity, id)) this.setHiddenProcessActivity(id, null)
+            }
+            for (const [id, activity] of Object.entries(hiddenActivity)) {
+                this.setHiddenProcessActivity(id, activity)
+            }
 
             // Sessions showing synthetic/live UI before the rebuild. Neither
             // clearing streaming blocks nor ending an assistant turn recomputes
@@ -6829,6 +6855,7 @@ export const useDataStore = defineStore('data', {
                         project_name: p.project_name || null,
                         tools: Array.isArray(p.active_tools) ? p.active_tools : [],
                         lastStartedToolId: p.last_started_tool_id || null,
+                        activity: p.activity,
                         // Restore an in-flight stop from the snapshot so the
                         // spinner survives this (re)connect / page refresh.
                         stopping: p.stopping === true,

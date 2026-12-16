@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 19. F1–F4, F6 and F8–F32 are approved and built on `daniel`; F33–F34 requested.**
+Status: **revision 20. F1–F4, F6, F8–F32 and F35–F42 are built on `daniel`. F33–F34 requested. F43 in review.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -684,6 +684,66 @@ visible side effect. Check the explanation, exact command, and approval controls
 Exercise the same presentation with non-shell approvals, with an overlong explanation,
 and with a request that carries no agent-written explanation.
 
+### F42. Live agent and tool activity in the chat indicator *(fork)* — approved and implemented 2026-12-16
+
+1. While the agent is working, the existing chat indicator shows two live counts,
+   for example “2 agents · 3 tools”. Show both counts, including zero. Scope the
+   counts to this chat and work spawned from it. Count the active chat agent,
+   running native subagents and running descendant TwiCC agents once each.
+   Idle agents and agents waiting for user input are excluded. Count tool calls
+   still in progress, including identifiable background commands still running.
+   An agent-launch call represented in the agent count is counted there once.
+2. The indicator opens a compact popover by click, tap, or keyboard. It updates
+   while open and closes with Escape or an outside click. Fit the popover to the
+   viewport and scroll its content when there are many entries.
+3. Show one row per running agent with its name or role when available, model,
+   reasoning effort, and the opening lines of its latest visible assistant
+   message. Use the settings for that agent's running turn. Label missing
+   metadata as unavailable and leave missing previews empty.
+4. Show one row per running tool with its tool name and the opening lines of the
+   command or a concise input summary for non-command tools. Include the opening
+   lines of response text when the provider has published it. Keep the latest
+   completed tool for the current turn in the popover so a response that arrives
+   at completion can be read. Identify that row as completed and exclude it from
+   the running count. Render previews as plain text and truncate long values.
+5. Enabled by default with no new setting. Use provider live events and existing
+   stored metadata where available. Keep the counts current without polling or
+   scanning the transcript. Support Claude and Codex. If the provider reports an
+   active count without per-entry details, preserve the count and indicate that
+   some details are unavailable. Hidden TwiCC sessions contribute counts only,
+   consistent with their exclusion from the visible session feed. Keep approval
+   prompts available in the chat.
+
+Verify in an isolated browser session with both providers, including an agent
+working alone, concurrent child agents and tools, a background command,
+streaming and completion-only tool output, missing metadata, and cleanup at turn
+end. Check chat switching, keyboard opening and Escape, and phone width. Verify
+that unrelated chats do not affect either count.
+
+Provider limits observed in the implementation: a resumed agent can have an
+empty preview until its first new text. Claude can omit native effort, a
+child's waiting state or background output. A child without a reported waiting
+state can still count as active. Codex code-mode calls show the opening of
+the script supplied to the tool. Previews use new events and incremental
+transcript records. They never tail shell logs or reload previous turns.
+
+### F43. Collapsible chat list sections *(fork)* — draft 2026-12-16
+
+1. Each existing sidebar chat section heading, including pinned, cross-filter,
+   selected and date groups, toggles the rows under it by click, tap, Enter or
+   Space. A disclosure arrow and accessible expanded state indicate its state.
+   Keep the heading visible when collapsed. Other sections toggle independently.
+2. Start expanded and remember choices on this device by section, across reloads.
+   During search, temporarily show matching chats and restore the previous
+   section choices when search clears. Collapsing a section keeps the current
+   chat open and preserves nested agent tree expansion choices.
+3. Retain message ordering, section membership updates and access to older pages.
+   Keyboard navigation skips hidden rows. No new settings panel control.
+
+Verify by folding and reopening multiple groups, reloading, searching, moving a
+chat between groups, and loading older chats with groups folded. Exercise touch,
+keyboard navigation and nested agents.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -798,6 +858,10 @@ and `~/.twicc/.env`). Untouched.
   typing triggers, draft Cancel, and the working hint.
 - F32: Chromium verified same-version build changes, older hosts that send only
   a version, manual refresh, and dismissal without an automatic reload.
+- F42: Chromium verified the real chat list of messages and activity popover
+  with simulated Claude and Codex process events on desktop and a 360 px touch
+  viewport. Checked native and spawned agents, tool previews and completion,
+  missing details, approvals, chat changes, scrolling, keyboard and turn cleanup.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
@@ -818,3 +882,5 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q10~~ Keys (F28): Enter uses the chosen mode and Ctrl/Cmd+Enter uses the other mode.
   With Send with Enter disabled, Ctrl/Cmd+Enter uses the chosen mode. Approved 2026-12-15.
 - ~~Q11~~ Memory of the choice (F28): per device, default Queue. Approved 2026-12-15.
+- Q12 (F43). Approve folding all chat-list sections with per-device memory
+  and temporary expansion during search?

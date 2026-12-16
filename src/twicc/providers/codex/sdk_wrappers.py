@@ -860,6 +860,14 @@ class TwiccCodexClient(CodexClient):
     the parent's source and compare both on real streams.
     """
 
+    activity_observer: Callable[[Notification], None] | None = None
+
+    def _coerce_notification(self, method, params):
+        notification = super()._coerce_notification(method, params)
+        if self.activity_observer is not None:
+            self.activity_observer(notification)
+        return notification
+
     def _read_message(self) -> dict[str, Any]:
         if self._proc is None or self._proc.stdout is None:
             raise TransportClosedError("Codex process is not running")
@@ -923,11 +931,16 @@ class TwiccAsyncCodex(AsyncCodex):
         install_router_hygiene(self._client._sync)
 
     async def close(self) -> None:
+        self._client._sync.activity_observer = None
         try:
             await super().close()
         finally:
             # Also on cancellation: CodexAgent bounds the close with a timeout.
             release_router_state(self._client._sync)
+
+    def observe_activity(self, observer: Callable[[Notification], None]) -> None:
+        """Observe native thread events before the router separates their turns."""
+        self._client._sync.activity_observer = observer
 
     async def thread_set_name(
         self,

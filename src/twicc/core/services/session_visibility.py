@@ -79,6 +79,10 @@ async def unhide_session(session) -> SessionVisibilityResult:
     await _broadcast_session_updated(session.id)
     await _broadcast_project_updated(session.project_id)
     await _broadcast_live_process_state(session.id)
+    from twicc.agent.hidden_activity import publish_hidden_activity, update_hidden_activity
+
+    await update_hidden_activity(session.id, None)
+    await publish_hidden_activity(session.id, only_when_active=True)
     return _ok(session)
 
 

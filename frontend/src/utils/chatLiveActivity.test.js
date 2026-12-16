@@ -1,0 +1,100 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { computed, reactive } from 'vue'
+import { activityPreview, chatActivityRows, collectChatActivity, getChatActivityDescendants } from './chatLiveActivity.js'
+
+const active = (id, fields = {}) => ({
+    state: 'assistant_turn',
+    activity: { agent: { id }, agents: [], tools: [], agent_count: 1, tool_count: 0 },
+    ...fields,
+})
+
+test('combines the root and unloaded descendants across projects and isolates unrelated updates', () => {
+    const store = reactive({
+        processStates: {
+            root: active('root', { provider: 'codex' }),
+            child: active('child', { spawn_ancestors: ['root'], session_title: 'Worker' }),
+            grandchild: active('grandchild', { spawn_ancestors: ['child', 'root'], provider: 'claude_code' }),
+            hidden: active('hidden', { spawn_ancestors: ['root'] }),
+            synthetic: active('synthetic', { synthetic: true, spawn_ancestors: ['root'] }),
+            unrelated: active('unrelated'),
+        },
+        sessions: { hidden: { hidden: true } },
+    })
+    const scopedIds = computed(() => getChatActivityDescendants(store, 'root'))
+    const activity = computed(() => collectChatActivity(store.processStates, 'root', scopedIds.value))
+    assert.deepEqual(scopedIds.value, ['child', 'grandchild'])
+    const before = activity.value
+    assert.equal(before.agentCount, 3)
+    assert.equal(chatActivityRows(before.sources, store.sessions).agents[1].name, 'Worker')
+
+    store.processStates.unrelated.activity = { agent_count: 2 }
+    store.processStates.branch = active('branch', { spawn_ancestors: ['unrelated'] })
+    assert.strictEqual(activity.value, before)
+    delete store.processStates.child
+    assert.deepEqual(scopedIds.value, ['grandchild'])
+    assert.equal(activity.value.agentCount, 2)
+})
+
+test('preserves count-only work, excludes blocked and idle agents, and keeps the latest current-turn result', () => {
+    const tool = { id: 'shell', name: 'shell', input: 'do work', response: 'partial' }
+    const processStates = {
+        root: active('root', {
+            pending_requests: [{}],
+            activity: {
+                agent: { id: 'root' }, agent_count: 3, agents: [{ id: 'native' }],
+                tools: [], tool_count: 0, completed_tool: { id: 'old', completed_at: '2026-12-16T22:00:01Z' },
+            },
+        }),
+        child: active('child', {
+            activity: {
+                agent: { id: 'child' }, agent_count: 1, tools: [tool], tool_count: 3,
+                completed_tool: { id: 'new', completed_at: '2026-12-16T22:00:01.100Z', response: 'finished' },
+            },
+        }),
+        idle: {
+            state: 'user_turn',
+            activity: {
+                agent: { id: 'idle' }, agent_count: 1, tools: [tool], tool_count: 1,
+                completed_tool: { id: 'old-turn', completed_at: '2026-12-16T22:02:00Z' },
+            },
+        },
+    }
+    const { sources, agentCount, toolCount, detailsMissing } = collectChatActivity(processStates, 'root', ['child', 'idle'])
+    assert.equal(agentCount, 3)
+    assert.equal(toolCount, 4)
+    assert.equal(detailsMissing, true)
+    const rows = chatActivityRows(sources, {})
+    assert.deepEqual(rows.agents.map(agent => agent.id), ['native', 'child'])
+    assert.equal(rows.tools.length, 2)
+    assert.notEqual(rows.tools[0].key, rows.tools[1].key, 'tool IDs are scoped to the emitting session')
+    assert.equal(rows.tools[0].response, 'partial')
+    assert.equal(rows.completed.id, 'new')
+    assert.equal(rows.completed.response, 'finished')
+})
+
+test('preserves literal opening lines and truncates provider text before rendering', () => {
+    assert.equal(activityPreview('<b>start</b>\r\nsecond\nthird\nfourth'), '<b>start</b>\nsecond\nthird…')
+    assert.equal(activityPreview('a'.repeat(500)), 'a'.repeat(320) + '…')
+    assert.equal(activityPreview(null), '')
+})
+
+test('uses only the selected ancestor’s hidden totals, including with no live root', () => {
+    const processStates = { child: active('child', { spawn_ancestors: ['root'] }) }
+    const hidden = { root: { agent_count: 2, tool_count: 4 }, child: { agent_count: 1, tool_count: 3 } }
+    const root = collectChatActivity(processStates, 'root', ['child'], hidden.root)
+    assert.equal(root.agentCount, 3)
+    assert.equal(root.toolCount, 4)
+    assert.equal(root.detailsMissing, true)
+    assert.deepEqual(chatActivityRows(root.sources, {}).agents.map(agent => agent.id), ['child'])
+    const child = collectChatActivity(processStates, 'child', [], hidden.child)
+    assert.equal(child.agentCount, 2)
+    assert.equal(child.toolCount, 3)
+})
+
+test('an explicit activity clear is authoritative even before process state updates', () => {
+    const processStates = { root: active('root', { activity: null, background_work_in_progress: { shells: 1 } }) }
+    const result = collectChatActivity(processStates, 'root', [])
+    assert.equal(result.agentCount, 0)
+    assert.equal(result.toolCount, 0)
+})

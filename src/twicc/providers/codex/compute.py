@@ -5018,6 +5018,31 @@ class CodexSessionCompute(BaseSessionCompute):
         payload = _payload(parsed)
         return payload is not None and payload.get("type") in _TOOL_RESULT_PAYLOAD_TYPES
 
+    def live_activity_records(self, session, stored_records: tuple) -> tuple:
+        """Pass fresh activity absent from managed turn streams to the watcher."""
+        child = bool(session.parent_session_id)
+        fork = self._fork_fields.get(session.id)
+        records = []
+        for item, parsed in stored_records:
+            if not isinstance(parsed, dict):
+                continue
+            payload = _payload(parsed)
+            if payload is None:
+                continue
+            wrapper = parsed.get("type")
+            subtype = payload.get("type")
+            activity = (
+                wrapper == _TYPE_RESPONSE_ITEM and (
+                    subtype == "custom_tool_call_output"
+                    or subtype == "custom_tool_call" and payload.get("name") == _CODE_MODE_EXEC_TOOL
+                ) or child and (
+                    wrapper == "turn_context" or item.kind == ItemKind.ASSISTANT_MESSAGE
+                )
+            )
+            if activity and (fork is None or not is_copied_history(fork, parsed)):
+                records.append(parsed)
+        return tuple(records)
+
     def is_tool_result_item(self, parsed_json: dict) -> bool:
         # Three line shapes carry a tool_result for Codex:
         # - ``response_item`` with a ``*_call_output`` payload (the LLM-facing

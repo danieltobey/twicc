@@ -907,6 +907,7 @@ class CodexAgentManager(BaseAgentManager):
 
     async def notify_shells_exited(
         self, thread_id: str, process_ids: list[str], *, completed_refs: tuple[ShellExitEvidence, ...] = (),
+        activity_outputs=None,
     ) -> None:
         """Relay "these processes of ``thread_id`` exited" from the watcher.
 
@@ -922,7 +923,10 @@ class CodexAgentManager(BaseAgentManager):
         """
         for agent in list(self._agents.values()):
             own_refs = completed_refs if agent.session_id == thread_id else ()
-            await agent.notify_shells_exited(thread_id, process_ids, **({"completed_refs": own_refs} if own_refs else {}))
+            await agent.notify_shells_exited(
+                thread_id, process_ids, **({"completed_refs": own_refs} if own_refs else {}),
+                **({"activity_outputs": activity_outputs} if activity_outputs else {}),
+            )
 
     def has_goal_continuation(self, session_id: str) -> bool:
         """Whether a live agent for ``session_id`` is parked in a ``/goal``

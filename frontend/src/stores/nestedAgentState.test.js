@@ -28,7 +28,7 @@ function action(name) {
 const ACTIONS = [
     'applyAgentRunState(', 'setAgentRunState(', 'setAgentInteraction(', 'async fetchSubagentsState(',
     'setSyntheticProcessState(', 'removeSyntheticProcessState(', '_cleanStaleChildSynthetics(', 'unloadSession(',
-    'updateSession(', 'setActiveProcesses(', 'setProcessState(', '_dropProcessState(',
+    'updateSession(', 'setActiveProcesses(', 'setHiddenProcessActivity(', 'setProcessState(', '_dropProcessState(',
     'async refreshAllLoadedToolStates(', 'markAgentStopped(', 'unloadProject(', 'syncWorkingTools(',
 ]
 // The working line's tools copy (module helper of data.js).
@@ -88,6 +88,7 @@ function makeStore({ fetches = [], overrides = {} } = {}) {
         },
         sessions: { root: { id: 'root', project_id: 'p', provider: 'claude_code', last_started_at: T0, last_stopped_at: null } },
         processStates: { root: { state: PROCESS_STATE.ASSISTANT_TURN, started_at: unix(T0) } },
+        hiddenProcessActivity: {},
         sessionItems: {},
         $patch(patch) {
             if (typeof patch === 'function') { patch(this); return }

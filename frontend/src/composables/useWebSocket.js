@@ -1677,6 +1677,7 @@ export function useWebSocket() {
                     spawn_ancestors: msg.spawn_ancestors,
                     ...(Object.hasOwn(msg, 'active_tools') ? { active_tools: msg.active_tools } : {}),
                     ...(Object.hasOwn(msg, 'last_started_tool_id') ? { last_started_tool_id: msg.last_started_tool_id } : {}),
+                    ...(Object.hasOwn(msg, 'activity') ? { activity: msg.activity } : {}),
                 })
                 // Ensure the session is present in data.sessions so the cross-filter
                 // active block (sessions with a running process) can surface it
@@ -1704,6 +1705,12 @@ export function useWebSocket() {
                 }
                 break
             }
+            case 'process_activity':
+                store.setProcessActivity(msg.session_id, msg.activity)
+                break
+            case 'process_hidden_activity':
+                store.setHiddenProcessActivity(msg.session_id, msg.activity)
+                break
             case 'process_background_work':
                 // Recompute only when the USER_TURN bottom status line
                 // changes, and only for a rendered list (a recompute would
@@ -1803,7 +1810,7 @@ export function useWebSocket() {
             }
             case 'active_processes':
                 // Initialize process states from server on connection
-                store.setActiveProcesses(msg.processes)
+                store.setActiveProcesses(msg.processes, msg.hidden_activity)
                 break
             case 'invalid_title':
                 // Show error toast for invalid session title

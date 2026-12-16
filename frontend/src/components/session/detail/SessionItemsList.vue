@@ -49,6 +49,7 @@ import TextSelectionComment from './TextSelectionComment.vue'
 import ChatNavToolbar from './ChatNavToolbar.vue'
 import ChatSkeleton from './ChatSkeleton.vue'
 import ChatColumnResizeHandles from './ChatColumnResizeHandles.vue'
+import ChatLiveActivity from './ChatLiveActivity.vue'
 import { useTextSelectionComment } from '../../../composables/useTextSelectionComment'
 import { useChatNavigation } from '../../../composables/useChatNavigation'
 import { useChatEntrance } from '../../../composables/useChatEntrance.js'
@@ -70,6 +71,7 @@ import { SHORTCUT } from '../../../utils/shortcutRegistry'
 import { isShortcutEnabled } from '../../../utils/shortcutGate'
 import { chatRowClasses } from '../../../utils/chatRowClasses.js'
 import { chatColumnStyle } from '../../../utils/chatColumn.js'
+import { collectChatActivity, getChatActivityDescendants } from '../../../utils/chatLiveActivity.js'
 
 // All states should animate for the bottom process indicator
 const BOTTOM_INDICATOR_ANIMATE_STATES = ['assistant_turn', 'user_turn', 'dead']
@@ -292,6 +294,15 @@ const dockedActivityIndex = computed(() => {
     return -1
 })
 const dockedActivity = computed(() => sessionRows.value[dockedActivityIndex.value])
+const liveActivity = computed(() => collectChatActivity(
+    store.processStates, props.sessionId, getChatActivityDescendants(store, props.sessionId),
+    store.hiddenProcessActivity[props.sessionId]))
+const readLiveActivity = () => liveActivity.value
+const showLiveActivity = computed(() => {
+    if (!props.viewActive || !sessionActive.value || props.parentSessionId) return false
+    const { agentCount, toolCount } = liveActivity.value
+    return agentCount > 0 || toolCount > 0
+})
 const visualItems = computed(() => {
     const index = dockedActivityIndex.value
     if (index < 0) return sessionRows.value
@@ -558,6 +569,7 @@ function gotoPendingRequest() {
 const showVirtualScroller = computed(() => {
     return !unavailableReason.value && !isComputePending.value && !hasError.value && !isLoading.value && (sessionRows.value.length > 0)
 })
+const showChatActivity = computed(() => showVirtualScroller.value && (dockedActivity.value || showLiveActivity.value))
 
 // The skeleton covers the load and the initial positioning (one instance per reveal
 // phase), never with a callout, the error panel or an empty session.
@@ -2638,7 +2650,7 @@ defineExpose({
         <!-- The chat's stage: the states below and the scroll area, with the skeleton
              laid over them while the chat loads and positions itself. The notice and
              the search bar above, and the footer below, stay outside. -->
-        <div class="chat-stage" :class="{ 'has-activity': showVirtualScroller && dockedActivity }" :aria-busy="showSkeleton ? 'true' : null">
+        <div class="chat-stage" :class="{ 'has-activity': showChatActivity }" :aria-busy="showSkeleton ? 'true' : null">
             <!-- Unavailable history (Codex rollout gone or refused by Codex's migration) -->
             <div v-if="unavailableReason" class="compute-pending-state">
                 <wa-callout variant="danger">
@@ -2831,20 +2843,26 @@ defineExpose({
                 />
             </div>
 
-            <div v-if="showVirtualScroller && dockedActivity" ref="activityRef" class="chat-activity"
+            <div v-if="showChatActivity" ref="activityRef" class="chat-activity"
                 :class="{ 'initial-scrolling': reveal.hidden.value, 'has-navigation': navigation.hasNavigation.value }">
-                <SessionItem
-                    :key="sessionId + ':' + dockedActivity.lineNum"
-                    :content="getParsedContent(dockedActivity)"
-                    :kind="dockedActivity.kind"
-                    :synthetic-kind="dockedActivity.syntheticKind"
-                    :project-id="projectId"
-                    :session-id="sessionId"
-                    :parent-session-id="parentSessionId"
-                    :line-num="dockedActivity.lineNum"
-                    :detail-toggle-for="dockedActivity.detailToggleFor ?? null"
-                    :block-comments-count="dockedActivity.detailToggleFor != null ? blockCommentsCount(dockedActivity.detailToggleFor) : 0"
-                />
+                <div class="chat-activity-line">
+                    <SessionItem
+                        v-if="dockedActivity"
+                        :key="sessionId + ':' + dockedActivity.lineNum"
+                        :content="getParsedContent(dockedActivity)"
+                        :kind="dockedActivity.kind"
+                        :synthetic-kind="dockedActivity.syntheticKind"
+                        :project-id="projectId"
+                        :session-id="sessionId"
+                        :parent-session-id="parentSessionId"
+                        :line-num="dockedActivity.lineNum"
+                        :detail-toggle-for="dockedActivity.detailToggleFor ?? null"
+                        :block-comments-count="dockedActivity.detailToggleFor != null ? blockCommentsCount(dockedActivity.detailToggleFor) : 0"
+                    />
+                    <ChatLiveActivity v-if="showLiveActivity" :key="sessionId" :read-activity="readLiveActivity"
+                        :cover-status="dockedActivity?.syntheticKind === SYNTHETIC_ITEM.WORKING_ASSISTANT_MESSAGE.kind
+                            && !processState?.pending_requests?.length" />
+                </div>
             </div>
 
             <!-- Drag handles on the centered column's edges (pointer devices only). -->
@@ -3252,6 +3270,20 @@ defineExpose({
 
 .chat-activity.has-navigation {
     padding-right: var(--wa-form-control-height);
+}
+
+.chat-activity-line {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--wa-space-2xs) var(--wa-space-s);
+}
+
+.chat-activity-line > :deep(.session-item) {
+    min-width: 0;
 }
 
 /* At large font sizes a wrapped status can exceed the whole stage. Keep its

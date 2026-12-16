@@ -344,6 +344,7 @@ async def broadcast_process_state(info: AgentInfo, *, resync: bool = False) -> N
 
     channel_layer = get_channel_layer()
     message = serialize_agent_info(info)
+    message["activity"] = info.activity
     message["type"] = "process_state"
     message["mute_on_user_turn"] = mute_on_user_turn is True
     if resync:
@@ -695,6 +696,7 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
         # Send current active processes to the connecting client,
         # enriched with session titles, project names, and active crons.
         if self._should_send("active_processes"):
+            from twicc.agent.hidden_activity import snapshot as hidden_activity_snapshot
             from twicc.core.spawn_ancestors import get_spawn_ancestors
             from twicc.pending_session_attributes import is_pending_hidden
 
@@ -737,12 +739,15 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
                     info.session_id: get_spawn_ancestors(info.session_id)
                     for info in kept
                 }
-                return kept, ancestors
+                return kept, ancestors, hidden_activity_snapshot(infos, hidden_now)
 
-            current, spawn_ancestors_by_id = await sync_to_async(final_snapshot)(registry.get_active_agents())
+            current, spawn_ancestors_by_id, hidden_activity = await sync_to_async(final_snapshot)(
+                registry.get_active_agents(),
+            )
             serialized = []
             for info in current:
                 proc = serialize_agent_info(info)
+                proc["activity"] = info.activity
                 old = enriched.get(info.session_id, {})
                 for key in ("session_title", "project_name", "project_parent_name", "active_crons"):
                     if key in old:
@@ -750,7 +755,9 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
                 if spawn_ancestors_by_id.get(info.session_id):
                     proc["spawn_ancestors"] = list(spawn_ancestors_by_id[info.session_id])
                 serialized.append(proc)
-            await self.send_json({"type": "active_processes", "processes": serialized})
+            await self.send_json({
+                "type": "active_processes", "processes": serialized, "hidden_activity": hidden_activity,
+            })
 
         # Tell the client which sessions it must drop.
         #

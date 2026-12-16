@@ -875,6 +875,9 @@ class BaseSessionsWatcher:
         """
         return
 
+    def _after_activity_records_synced(self, session: Session, records: tuple) -> None:
+        return
+
     async def maybe_handle_special_change(
         self,
         path: Path,
@@ -1334,6 +1337,8 @@ class BaseSessionsWatcher:
             # Signals that may come from any transcript, a subagent's
             # included (Codex background shells).
             await self._after_any_new_lines_synced(session, list(new_line_nums), updates.shell_records)
+            if updates.activity_records:
+                self._after_activity_records_synced(session, updates.activity_records)
 
             # Only broadcast if session has user messages — empty sessions (e.g. just
             # system/metadata lines) stay silent in DB until a user message arrives.
