@@ -621,6 +621,14 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Page the session list by the same time, including all chats tied at a page
   boundary, and update the order when a new message is ingested.
 
+### F39. Hide chat title statistics *(fork)* — approved 2026-12-16
+
+- Add a setting to hide the message count, elapsed time and credit panel in the
+  chat title. The title and other header controls remain available.
+- Default: shown, preserving existing behaviour. The setting persists on each device across sessions. In the fork, the count and time have already been removed; the remaining cost and debug figures are hidden by this setting.
+- Verify that switching the setting hides and restores the complete panel, including
+  at narrow widths, and that the choice persists after reloading.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
