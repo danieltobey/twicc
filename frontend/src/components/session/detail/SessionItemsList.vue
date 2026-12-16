@@ -728,9 +728,15 @@ watch(() => sendAnchor.anchor.value?.seq, async (seq, previousSeq) => {
 // Row wrapper classes: the motion classes, plus what the row and the next rendered row
 // render (chatRowClasses.js; the options mirror the slot template below).
 const chatRowOptions = { events: true, headShown: item => item.isExpanded || groupReveal.isHeadLeaving(item.lineNum) }
+function messageArrivalStyle(item) {
+    if (!['user_message', 'assistant_message'].includes(item.kind)) return null
+    const age = Date.now() - Date.parse(item.timestamp)
+    if (!Number.isFinite(age) || age < 0 || age >= 120000) return null
+    return { '--message-arrival-delay': `${-age}ms` }
+}
 const rowClass = (item, neighbors) => [exits.exitClass(item) ?? groupReveal.itemClass(item) ?? entrance.itemClass(item),
-    chatRowClasses(item, neighbors, chatRowOptions)]
-const rowStyle = item => exits.exitStyle(item) ?? groupReveal.itemStyle(item) ?? entrance.itemStyle(item)
+    chatRowClasses(item, neighbors, chatRowOptions), { 'message-arrival': !!messageArrivalStyle(item) }]
+const rowStyle = item => [exits.exitStyle(item) ?? groupReveal.itemStyle(item) ?? entrance.itemStyle(item), messageArrivalStyle(item)]
 
 // Store actions feeding the entrances. Separate from the stream-swap listener below
 // (that one returns early at the bottom or when inactive). Pinia binds these
@@ -3090,6 +3096,32 @@ defineExpose({
     /* The maximized pending request card's corners follow the host card's clip: in a
        panel card, under a tab bar or a header, the list reaches its bottom corners only. */
     --pending-maximized-radius: 0 0 var(--panel-inner-radius) var(--panel-inner-radius);
+}
+
+.session-items :deep(.virtual-scroller-item.message-arrival) {
+    position: relative;
+    isolation: isolate;
+}
+.session-items :deep(.virtual-scroller-item.message-arrival)::before,
+.session-items :deep(.virtual-scroller-item.message-arrival .session-item[data-kind="user_message"])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--wa-color-brand-fill-quiet, var(--wa-color-brand-90));
+    animation: message-arrival-fade 120s linear both;
+    animation-delay: var(--message-arrival-delay);
+}
+.session-items :deep(.virtual-scroller-item.message-arrival .session-item[data-kind="user_message"]) {
+    isolation: isolate;
+}
+.session-items :deep(.virtual-scroller-item.message-arrival .session-item[data-kind="user_message"])::before {
+    border-radius: inherit;
+}
+@keyframes message-arrival-fade {
+    from { opacity: 0.5; }
+    to { opacity: 0; }
 }
 
 .chat-notification-anchor {

@@ -588,6 +588,8 @@ near the column edge, where the width adjuster can intercept the pointer.
   input column in the active chat panel.
   Outside a chat, keep the existing application-wide placement.
 - Add a Dismiss button alongside the existing close control on dismissible notifications.
+  Put it at the end of the notification's action row, or on a right-aligned row
+  when the notification has no other actions.
 - Timed notifications show the remaining seconds on Dismiss. Hovering a notification
   cancels its automatic dismissal and removes the countdown.
 
@@ -597,14 +599,17 @@ near the column edge, where the width adjuster can intercept the pointer.
   from session rows. Put process, pending and unread indicators ahead of the latest
   message, preserving their states and tooltips. Keep the time and cost values.
 - Add a copy icon to the message hover controls, using the existing Markdown copy action.
-- Newly sent or received text messages show a bright background across the full
-  message container that fades to transparent over two minutes from their
-  timestamp, including after scrolling.
+- Newly sent or received text messages show a bright background across their full
+  virtual row, including the vertical space up to adjacent separators and tool
+  indicators. It fades to transparent over two minutes from their timestamp,
+  including after scrolling.
 
 ### F37. Agent reply notification preview — requested 2026-12-15
 
 - In the in-app notification for an agent finishing its turn, show the latest
   assistant message preview from the session. Update it when session data arrives.
+- Title session notifications "New notification from <session name>". Omit the
+  separate project and session lines in the body.
 
 ### F38. Sidebar order by latest message — requested 2026-12-16
 

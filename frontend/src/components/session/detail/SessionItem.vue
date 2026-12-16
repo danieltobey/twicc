@@ -289,12 +289,6 @@ provide('transcriptMessageControls', {
     timestamp: computed(() => props.content?.timestamp ?? null),
 })
 
-const arrivalFade = computed(() => {
-    if (!props.overlayMessageControls || !['user_message', 'assistant_message'].includes(props.kind)) return null
-    const age = Date.now() - Date.parse(props.content?.timestamp)
-    if (!Number.isFinite(age) || age < 0 || age >= 120000) return null
-    return { '--message-arrival-delay': `${-age}ms` }
-})
 
 // Failed-send bubble (messaging pattern): shows the failure banner under the
 // regular user-message rendering.
@@ -335,7 +329,7 @@ function toggleJsonView() {
 </script>
 
 <template>
-    <div ref="rootEl" class="session-item" :class="{ 'effective-debug': isEffectiveDebug, 'message-arrival': arrivalFade }" :style="arrivalFade"
+    <div ref="rootEl" class="session-item" :class="{ 'effective-debug': isEffectiveDebug }"
         :data-kind="kind" :data-synthetic-kind="syntheticKind" :data-line-num="lineNum">
         <div><!-- all non-content stuff must be in this div for complex css rules of content stuff assuming they always start at 2nd place-->
             <!-- Detail toggle button for conversation mode (on assistant_message when collapsed,
@@ -584,24 +578,6 @@ function toggleJsonView() {
     line-height: 1.5;
 }
 
-.message-arrival {
-    isolation: isolate;
-}
-.message-arrival::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    pointer-events: none;
-    background: var(--wa-color-brand-fill-quiet, var(--wa-color-brand-90));
-    animation: message-arrival-fade 120s linear both;
-    animation-delay: var(--message-arrival-delay);
-}
-@keyframes message-arrival-fade {
-    from { opacity: 0.5; }
-    to { opacity: 0; }
-}
 
 .detail-toggle-wrapper {
     position: absolute;

@@ -8,14 +8,15 @@ const script = source.slice(source.indexOf('const secondsRemaining = ref(null)')
 function setup(duration) {
     let cleared = 0
     let marked = 0
-    let cleanup
+    const cleanups = []
     const props = { item: { id: 'one', createdAt: 1, props: {
         dismissAfter: duration,
         markAutoClear: () => { marked++ },
     }, clear: () => { cleared++ } } }
-    const make = new Function('props', 'ref', 'watch', 'onBeforeUnmount', `${script}; return { secondsRemaining, onPointerEnter }`)
-    const controls = make(props, value => ({ value }), (_source, callback) => callback(), fn => { cleanup = fn })
-    return { ...controls, get cleared() { return cleared }, get marked() { return marked }, cleanup: () => cleanup() }
+    const make = new Function('props', 'ref', 'shallowRef', 'watch', 'onMounted', 'onBeforeUnmount', `${script}; return { secondsRemaining, onPointerEnter }`)
+    const ref = value => ({ value })
+    const controls = make(props, ref, ref, (_source, callback) => callback(), () => {}, fn => cleanups.push(fn))
+    return { ...controls, get cleared() { return cleared }, get marked() { return marked }, cleanup: () => cleanups.forEach(fn => fn()) }
 }
 
 test('countdown clears the notification when its time expires', async () => {

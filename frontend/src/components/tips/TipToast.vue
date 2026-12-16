@@ -188,6 +188,7 @@ function onNextTip() {
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    gap: var(--wa-space-xs);
 }
 
 wa-divider {

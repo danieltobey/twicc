@@ -2459,6 +2459,7 @@
     "session.notifications.extraUsageSentence": "{provider} está usando actualmente tu crédito de uso adicional, que se factura aparte de tu plan.",
     "session.notifications.extraUsageTitle": "{provider} — Comenzó el uso adicional",
     "session.notifications.finished": "{provider} terminó de trabajar",
+    "session.notifications.fromSession": "Nueva notificación de {session}",
     "session.notifications.instance": "una instancia",
     "session.notifications.invalidTitle": "Título no válido",
     "session.notifications.invalidTitleDetail": "Título de sesión no válido: {error}",

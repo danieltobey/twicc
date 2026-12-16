@@ -1,12 +1,9 @@
 <script setup>
 import { resolveUiMessage } from '../../i18n/uiMessages'
-import { useI18n } from 'vue-i18n'
-const { t } = useI18n()
 /**
  * SessionToastContent - Rich content for session-related toast notifications.
  *
- * Displays the project badge and session title inside a CustomNotification,
- * replacing the plain text "Session: <title>" that was used before.
+ * Displays the session's message preview and actions inside a notification.
  *
  * Two independent auto-close criteria, opted into separately:
  * - dismissOnVisit: the user navigates to the session (any toast that points at
@@ -24,7 +21,6 @@ import { clearUserTurnToast, markSessionReadState } from '../../composables/useW
 import { stopSessionProcess } from '../../composables/useStopSessionProcess'
 import { parseProcessError } from '../../utils/errorParsing'
 import { sessionRouteLocation } from '../../utils/sessionRoute'
-import ProjectBadge from '../project/ProjectBadge.vue'
 
 const props = defineProps({
     sessionId: {
@@ -87,7 +83,6 @@ const processState = computed(() => store.processStates[props.sessionId])
 const projectId = computed(() => session.value?.project_id || processState.value?.project_id)
 
 
-const sessionTitle = computed(() => session.value?.title || processState.value?.session_title || t('session.toast.unknownTitle'))
 const messagePreview = computed(() => props.userTurnToast && session.value?.latest_message_role === 'assistant'
     ? session.value.latest_message_preview : null)
 
@@ -177,14 +172,6 @@ function goToSession() {
 
 <template>
     <div class="session-toast-content">
-        <span v-if="projectId" class="session-toast-row">
-            <span class="session-toast-label">{{ $t('session.toast.projectLabel') }}</span>
-            <ProjectBadge :project-id="projectId" class="session-toast-project" />
-        </span>
-        <span class="session-toast-session">
-            <span class="session-toast-label">{{ $t('session.toast.sessionLabel') }}</span>
-            <span class="session-toast-title">{{ sessionTitle }}</span>
-        </span>
         <span v-if="messagePreview" class="session-toast-preview">{{ messagePreview }}</span>
         <span v-if="resolvedDetail" class="session-toast-detail">{{ resolvedDetail }}</span>
         <span v-if="parsedError" class="session-toast-error" :title="resolvedErrorMessage">
@@ -204,38 +191,6 @@ function goToSession() {
     flex-direction: column;
     gap: var(--wa-space-xs);
     margin-top: var(--wa-space-xs);
-}
-
-.session-toast-row {
-    display: flex;
-    align-items: center;
-    gap: var(--wa-space-s);
-    min-width: 0;
-}
-
-.session-toast-label {
-    opacity: 0.8;
-    flex-shrink: 0;
-    width: 3rem;
-}
-
-.session-toast-project {
-    font-weight: 700;
-    min-width: 0;
-}
-
-.session-toast-session {
-    display: flex;
-    gap: var(--wa-space-s);
-    margin-bottom: var(--wa-space-xs);
-}
-
-.session-toast-session .session-toast-label {
-    align-self: flex-start;
-}
-
-.session-toast-title {
-    font-weight: 700;
 }
 
 .session-toast-detail {
@@ -260,6 +215,7 @@ function goToSession() {
 .session-toast-actions {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: var(--wa-space-xs);
 }
 </style>

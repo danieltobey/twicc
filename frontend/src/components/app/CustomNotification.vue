@@ -14,7 +14,7 @@
  * Or with raw HTML:
  *   toast.custom(null, { title: 'Done', type: 'success', html: '<strong>Bold</strong> text' })
  */
-import { shallowRef, ref, watch, computed, onBeforeUnmount } from 'vue'
+import { shallowRef, ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
 import { filledIcons, NotificationProgress } from 'notivue'
 
 const props = defineProps({
@@ -68,6 +68,9 @@ const mergedStyle = computed(() => ({
 }))
 
 const secondsRemaining = ref(null)
+const messageRef = ref(null)
+const actionTarget = shallowRef(null)
+let actionObserver = null
 let dismissalTimer = null
 let countdownTimer = null
 
@@ -95,6 +98,20 @@ function startDismissal() {
 
 watch(() => [props.item.id, props.item.createdAt], startDismissal, { immediate: true })
 onBeforeUnmount(cancelDismissal)
+
+function findActionTarget() {
+    const target = messageRef.value?.querySelector(
+        '.session-toast-actions, .peer-toast-actions, .upload-toast-actions, .provider-auth-toast-actions, .mcp-toast-actions, .tip-footer',
+    ) || null
+    if (target !== actionTarget.value) actionTarget.value = target
+}
+
+onMounted(() => {
+    findActionTarget()
+    actionObserver = new MutationObserver(findActionTarget)
+    if (messageRef.value) actionObserver.observe(messageRef.value, { childList: true, subtree: true })
+})
+onBeforeUnmount(() => actionObserver?.disconnect())
 
 function onPointerEnter(event) {
     if (event.pointerType !== 'touch') cancelDismissal()
@@ -133,7 +150,7 @@ function onPointerEnter(event) {
             <h3 v-if="displayTitle" class="Notivue__content-title" v-text="displayTitle" />
 
             <!-- Rich content area: slot, component, HTML, or fallback to plain message -->
-            <div class="Notivue__content-message">
+            <div ref="messageRef" class="Notivue__content-message">
                 <slot>
                     <component
                         v-if="contentComponent"
@@ -145,10 +162,14 @@ function onPointerEnter(event) {
                     <template v-else>{{ item.message }}</template>
                 </slot>
             </div>
-            <wa-button v-if="!hideClose && !item.props?.persistent && CloseIcon && item.type !== 'promise'"
-                size="small" appearance="outlined" class="notification-dismiss" @click="item.clear">
-                {{ $t('session.questions.dismiss') }}<template v-if="secondsRemaining !== null"> ({{ secondsRemaining }})</template>
-            </wa-button>
+            <div class="notification-actions" :class="{ 'has-inline-target': actionTarget }">
+                <Teleport :to="actionTarget || 'body'" :disabled="!actionTarget">
+                    <wa-button v-if="!hideClose && !item.props?.persistent && CloseIcon && item.type !== 'promise'"
+                        size="small" appearance="outlined" class="notification-dismiss" @click="item.clear">
+                        {{ $t('session.questions.dismiss') }}<template v-if="secondsRemaining !== null"> ({{ secondsRemaining }})</template>
+                    </wa-button>
+                </Teleport>
+            </div>
         </div>
 
         <!-- Close button -->
@@ -187,8 +208,9 @@ function onPointerEnter(event) {
     overflow: hidden;
     white-space: normal;
 }
-.notification-dismiss {
-    align-self: flex-start;
+.notification-actions:not(.has-inline-target) {
+    display: flex;
+    justify-content: flex-end;
     margin-top: var(--wa-space-s);
 }
 </style>
