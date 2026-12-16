@@ -88,6 +88,8 @@ const projectId = computed(() => session.value?.project_id || processState.value
 
 
 const sessionTitle = computed(() => session.value?.title || processState.value?.session_title || t('session.toast.unknownTitle'))
+const messagePreview = computed(() => props.userTurnToast && session.value?.latest_message_role === 'assistant'
+    ? session.value.latest_message_preview : null)
 
 const resolvedErrorMessage = computed(() => resolveUiMessage(props.errorMessageDescriptor || props.errorMessage))
 const resolvedDetail = computed(() => resolveUiMessage(props.detailMessage || props.detail))
@@ -183,6 +185,7 @@ function goToSession() {
             <span class="session-toast-label">{{ $t('session.toast.sessionLabel') }}</span>
             <span class="session-toast-title">{{ sessionTitle }}</span>
         </span>
+        <span v-if="messagePreview" class="session-toast-preview">{{ messagePreview }}</span>
         <span v-if="resolvedDetail" class="session-toast-detail">{{ resolvedDetail }}</span>
         <span v-if="parsedError" class="session-toast-error" :title="resolvedErrorMessage">
             {{ parsedError.summary }}<span v-if="parsedError.status" class="error-status"> ({{ parsedError.status }})</span>
@@ -237,6 +240,11 @@ function goToSession() {
 
 .session-toast-detail {
     opacity: 0.8;
+}
+
+.session-toast-preview {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .session-toast-error {

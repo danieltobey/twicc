@@ -598,6 +598,11 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Newly sent or received text messages show a bright background that fades to
   transparent over two minutes from their timestamp, including after scrolling.
 
+### F37. Agent reply notification preview — requested 2026-12-15
+
+- In the in-app notification for an agent finishing its turn, show the latest
+  assistant message preview from the session. Update it when session data arrives.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
