@@ -13,6 +13,7 @@ import { isShortcutEnabled } from '../../../../../utils/shortcutGate'
 import McpToolCallApprovalBody from './McpToolCallApprovalBody.vue'
 import PlanImplementationBody from './PlanImplementationBody.vue'
 import RequestUserInputBody from './RequestUserInputBody.vue'
+import PermissionExplanation from '../shared/PermissionExplanation.vue'
 import ElicitationFormBody from '../shared/ElicitationFormBody.vue'
 import ElicitationUrlBody from '../shared/ElicitationUrlBody.vue'
 
@@ -125,7 +126,7 @@ const commandSource = computed(
 // params, so they stay on ``toolInput`` (absent → hidden in the fallback).
 const command = computed(() => commandSource.value.command)
 const cwd = computed(() => commandSource.value.cwd)
-const reason = computed(() => toolInput.value.reason)
+const reason = computed(() => typeof toolInput.value.reason === 'string' ? toolInput.value.reason : '')
 const commandActions = computed(() => commandSource.value.commandActions || [])
 const networkApprovalContext = computed(() => toolInput.value.networkApprovalContext)
 const proposedExecpolicyAmendment = computed(() => toolInput.value.proposedExecpolicyAmendment)
@@ -277,6 +278,7 @@ onBeforeUnmount(() => {
             @submit="emit('submit', $event)"
         />
         <template v-else>
+            <PermissionExplanation :text="reason" />
             <!-- commandExecution rich body (also the apply_patch-via-shell fallback) -->
             <template v-if="showCommandBody">
                 <div class="codex-pending-section">
@@ -306,11 +308,6 @@ onBeforeUnmount(() => {
                             {{ $t('session.tools.shell') }}
                             <span v-if="groupedActions.unknown.length > 1" class="codex-chip-count">{{ groupedActions.unknown.length }}</span>
                         </wa-badge>
-                    </div>
-                    <!-- reason below chips -->
-                    <div v-if="reason" class="codex-pending-reason">
-                        <wa-icon name="comment" variant="classic"></wa-icon>
-                        <span>{{ reason }}</span>
                     </div>
                     <!-- detail sections: Read -->
                     <div v-if="groupedActions.read.length" class="codex-pending-section-block">
@@ -385,11 +382,6 @@ onBeforeUnmount(() => {
             <!-- fileChange rich body -->
             <template v-else-if="toolName === 'fileChange'">
                 <div class="codex-pending-section">
-                    <!-- reason first -->
-                    <div v-if="reason" class="codex-pending-reason">
-                        <wa-icon name="comment" variant="classic"></wa-icon>
-                        <span>{{ reason }}</span>
-                    </div>
                     <div class="codex-pending-summary">
                         <span class="codex-summary-label">
                             {{ $t('session.approval.modifyFiles', { provider: providerLabel, count: fileChanges.length }, fileChanges.length) }}
@@ -416,11 +408,6 @@ onBeforeUnmount(() => {
             <!-- permissions rich body -->
             <template v-else-if="toolName === 'permissions'">
                 <div class="codex-pending-section">
-                    <!-- reason first -->
-                    <div v-if="reason" class="codex-pending-reason">
-                        <wa-icon name="comment" variant="classic"></wa-icon>
-                        <span>{{ reason }}</span>
-                    </div>
                     <div class="codex-pending-summary">
                         <span class="codex-summary-label">{{ $t('session.approval.additionalPermissions') }}</span>
                     </div>
@@ -584,14 +571,6 @@ onBeforeUnmount(() => {
     padding: 2px var(--wa-space-2xs);
     border-radius: var(--wa-border-radius-s);
     word-break: break-all;
-}
-
-.codex-pending-reason {
-    display: flex;
-    align-items: center;
-    gap: var(--wa-space-xs);
-    color: var(--wa-color-text);
-    font-size: var(--wa-font-size-m);
 }
 
 .codex-pending-network {

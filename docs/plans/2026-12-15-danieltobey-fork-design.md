@@ -656,6 +656,34 @@ near the column edge, where the width adjuster can intercept the pointer.
   integration tests. The browser fixture checks that settled updates appear once,
   the previous Markdown body stays mounted, and collapsed bodies are unmounted.
 
+### F41. Agent explanations on permission requests *(fork)* — approved 2026-12-16
+
+Permission prompts should explain the effect of the requested action in plain language
+so Daniel can decide whether to approve it.
+
+1. For both Claude and Codex, show the active agent's explanation above the action
+   details in the permission prompt. Use at most two sentences. For a shell command,
+   explain what it does and mention any material side effect apparent to the agent.
+2. Have the active agent supply the explanation when it requests the action. Use the
+   provider's description or justification field when it carries agent-written text.
+   Document which approval types can carry that text. If a provider supplies no
+   agent-written explanation for a specific request, display the approval immediately
+   with the existing action details. Keep the exact command, patch, or permission
+   visible and keep the approval controls available.
+3. Enable by default with no new setting. Use data already sent with the request
+   and avoid extra model calls.
+4. Claude Bash uses the tool's `description`. Codex command, file-change and
+   additional-permission prompts use the request's `reason` when supplied.
+   Other approval types retain their existing details. Codex patches remain
+   available in the corresponding chat item. New sessions get the instruction
+   through the existing startup prompt. Older sessions can display explanations
+   already included in their requests.
+
+Verify with a real shell approval from each provider, including a command with a
+visible side effect. Check the explanation, exact command, and approval controls.
+Exercise the same presentation with non-shell approvals, with an overlong explanation,
+and with a request that carries no agent-written explanation.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.

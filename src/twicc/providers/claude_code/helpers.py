@@ -149,6 +149,13 @@ def serialize_model(model: str | None) -> dict | None:
 
 
 _SYSTEM_PROMPT_STATIC_ADDENDUM = """\
+## Permission explanations
+
+For Bash, write the tool's description in at most two short sentences. Say what
+the command will do and mention any material side effect, such as writing a file
+or starting a service. TwiCC shows this description with the command when asking
+the user for permission.
+
 ## Stay reachable — ALWAYS run long work in the background
 
 IMPORTANT: a hard requirement. It OVERRIDES the `Agent` and `Bash` tool

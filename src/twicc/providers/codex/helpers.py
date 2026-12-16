@@ -132,6 +132,13 @@ ATTACHMENT_POLICY = AttachmentPolicy(
 
 
 _SYSTEM_PROMPT_STATIC_ADDENDUM = """\
+## Permission explanations
+
+When a tool accepts an approval justification, write it in at most two short
+sentences. Say what the requested action will do and mention any material side
+effect, such as writing a file or starting a service. TwiCC shows the supplied
+reason alongside the action details when asking the user for permission.
+
 ## Generated images
 
 Images from the `image_generation` tool are already shown to the user — TwiCC
