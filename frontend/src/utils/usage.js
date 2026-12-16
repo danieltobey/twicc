@@ -238,10 +238,10 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
  * Lookback durations in milliseconds for recent burn rate computation.
  */
 const MINUTE_MS = 60 * 1000
-const ONE_HOUR_MS = 60 * 60 * 1000
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000
 const ONE_DAY_MS = 24 * 60 * 60 * 1000
 const THIRTY_MIN_MS = 30 * 60 * 1000
-const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000
+const SIX_HOURS_MS = 6 * 60 * 60 * 1000
 
 /**
  * Calculate how far through a time window we are, as a percentage (0–100).
@@ -582,14 +582,14 @@ export function computeUsageData(raw) {
     // Reference snapshots for recent burn rate (from backend)
     const refs = raw.references || {}
 
-    // 5h window: long = 1h, short = 30min
+    // 5h window: long = 2h, short = 30min
     const _fhRef = (raw_ref) => raw_ref
         ? { fetchedAt: raw_ref.fetched_at, utilization: raw_ref.five_hour_utilization }
         : null
-    const fhRefLong = _fhRef(refs.one_hour)
+    const fhRefLong = _fhRef(refs.two_hours)
     const fhRefShort = _fhRef(refs.thirty_min)
 
-    // 7d windows: long = 24h, short = 12h
+    // 7d windows: long = 24h, short = 6h
     const _sdRef = (raw_ref, field) => raw_ref
         ? { fetchedAt: raw_ref.fetched_at, utilization: raw_ref[field] }
         : null
@@ -604,7 +604,7 @@ export function computeUsageData(raw) {
         prevEnd: { fetchedAt: cross.prev_end.fetched_at, utilization: cross.prev_end[field] },
     } : null
 
-    const crossFhLong = _fhCross(refs.cross_fh_long)
+    const crossFhLong = _fhCross(refs.cross_fh_two_hours)
     const crossFhShort = _fhCross(refs.cross_fh_short)
 
     return {
@@ -617,7 +617,7 @@ export function computeUsageData(raw) {
             FIVE_HOURS_MS,
             fhRefLong,
             fhRefShort,
-            ONE_HOUR_MS,
+            TWO_HOURS_MS,
             THIRTY_MIN_MS,
             crossFhLong,
             crossFhShort,
@@ -629,11 +629,11 @@ export function computeUsageData(raw) {
             fetchedAt,
             SEVEN_DAYS_MS,
             _sdRef(refs.one_day, 'seven_day_utilization'),
-            _sdRef(refs.twelve_hour, 'seven_day_utilization'),
+            _sdRef(refs.six_hours, 'seven_day_utilization'),
             ONE_DAY_MS,
-            TWELVE_HOURS_MS,
+            SIX_HOURS_MS,
             _sdCross(refs.cross_sd_long, 'seven_day_utilization'),
-            _sdCross(refs.cross_sd_short, 'seven_day_utilization'),
+            _sdCross(refs.cross_sd_six_hours, 'seven_day_utilization'),
         ),
 
         // Extra usage. Two display modes coexist on the same object,

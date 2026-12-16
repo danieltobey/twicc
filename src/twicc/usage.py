@@ -285,7 +285,7 @@ def compute_recent_burn_rates(snapshot: UsageSnapshot, references: dict | None) 
     >1.0 = on track to exhaust before reset), or ``None`` when not computable.
 
     ``references`` is the dict produced by
-    :func:`twicc.usage_task._build_reference_snapshots` (already de-stringified
+    :func:`twicc.usage_task._build_reference_snapshots` with ``for_cli=True`` (already de-stringified
     in this function, so callers can pass it as-is from JSON or from the
     builder).
     """
@@ -358,7 +358,7 @@ def compute_recent_burn_rates(snapshot: UsageSnapshot, references: dict | None) 
                 5 * 3600,
                 60 * 60,
                 _ref("one_hour", "five_hour_utilization"),
-                _cross("cross_fh_long", "five_hour_utilization"),
+                _cross("cross_fh_one_hour", "five_hour_utilization"),
             ),
         },
         "seven_day": {
@@ -369,7 +369,7 @@ def compute_recent_burn_rates(snapshot: UsageSnapshot, references: dict | None) 
                 7 * 86400,
                 12 * 3600,
                 _ref("twelve_hour", "seven_day_utilization"),
-                _cross("cross_sd_short", "seven_day_utilization"),
+                _cross("cross_sd_twelve_hour", "seven_day_utilization"),
             ),
             "long": _compute_recent_rate(
                 snapshot.seven_day_utilization,

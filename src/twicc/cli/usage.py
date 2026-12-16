@@ -58,7 +58,7 @@ def main() -> None:
         # historical snapshots (with cross-period fallback when the
         # current window is younger than the lookback). Mirrors what
         # the web UI shows next to the quota rings.
-        recent = compute_recent_burn_rates(snapshot, _build_reference_snapshots(snapshot))
+        recent = compute_recent_burn_rates(snapshot, _build_reference_snapshots(snapshot, for_cli=True))
         data["five_hour_burn_rate_30min"] = _round_rate(recent["five_hour"]["short"])
         data["five_hour_burn_rate_1h"] = _round_rate(recent["five_hour"]["long"])
         data["seven_day_burn_rate_12h"] = _round_rate(recent["seven_day"]["short"])

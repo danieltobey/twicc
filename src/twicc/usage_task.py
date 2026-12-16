@@ -149,19 +149,21 @@ def _get_latest_usage_snapshot(provider: Provider) -> UsageSnapshot | None:
     return UsageSnapshot.objects.filter(provider=provider.value).first()  # ordered by -fetched_at
 
 
-def _build_reference_snapshots(snapshot: UsageSnapshot) -> dict | None:
+def _build_reference_snapshots(snapshot: UsageSnapshot, *, for_cli: bool = False) -> dict | None:
     """Query and serialize reference snapshots for recent burn rate computation.
 
     Looks up historical snapshots at four lookback targets:
-    - ~1 hour and ~30 minutes ago (for the 5-hour window)
-    - ~24 hours and ~12 hours ago (for the 7-day window)
+    - ~2 hours and ~30 minutes ago (for the 5-hour window)
+    - ~24 hours and ~6 hours ago (for the 7-day window)
+
+    The CLI retains its published 1-hour and 12-hour fields.
 
     Intra-period references are constrained to the **current quota window**
     (after its start time) to avoid crossing a reset boundary.
 
     When the current window is younger than a lookback interval, also
-    provides **cross-period** references (``cross_fh_long``,
-    ``cross_fh_short``, ``cross_sd_long``, ``cross_sd_short``), each with
+    provides **cross-period** references (``cross_fh_two_hours``,
+    ``cross_fh_short``, ``cross_sd_long``, ``cross_sd_six_hours``), each with
     ``prev_ref`` and ``prev_end`` snapshots from the previous period. The
     frontend uses these to compute a meaningful recent burn rate even in
     the early minutes of a new period.
@@ -240,13 +242,16 @@ def _build_reference_snapshots(snapshot: UsageSnapshot) -> dict | None:
                 "extra_usage_remaining_credits": ref.extra_usage_remaining_credits,
             }
 
-    # References for 5h window: 1h and 30min lookbacks
-    _serialize_fh_ref("one_hour", _find_ref(timedelta(hours=1), fh_window_start))
+    fh_long_key, fh_long_hours = ("one_hour", 1) if for_cli else ("two_hours", 2)
+    sd_short_key, sd_short_hours = ("twelve_hour", 12) if for_cli else ("six_hours", 6)
+    fh_long = timedelta(hours=fh_long_hours)
+    sd_short = timedelta(hours=sd_short_hours)
+
+    _serialize_fh_ref(fh_long_key, _find_ref(fh_long, fh_window_start))
     _serialize_fh_ref("thirty_min", _find_ref(timedelta(minutes=30), fh_window_start))
 
-    # References for 7d windows: 24h and 12h lookbacks
     _serialize_sd_ref("one_day", _find_ref(timedelta(hours=24), sd_window_start))
-    _serialize_sd_ref("twelve_hour", _find_ref(timedelta(hours=12), sd_window_start))
+    _serialize_sd_ref(sd_short_key, _find_ref(sd_short, sd_window_start))
 
     # Reference for the extra-usage recent-activity gate (1h lookback, not
     # tied to a quota window since extra usage resets on a different cadence).
@@ -311,10 +316,10 @@ def _build_reference_snapshots(snapshot: UsageSnapshot) -> dict | None:
                 }
             refs[key] = {"prev_ref": _sd_fields(prev_ref), "prev_end": _sd_fields(prev_end)}
 
-    _serialize_fh_cross("cross_fh_long", fh_window_start, timedelta(hours=1))
+    _serialize_fh_cross(f"cross_fh_{fh_long_key}", fh_window_start, fh_long)
     _serialize_fh_cross("cross_fh_short", fh_window_start, timedelta(minutes=30))
     _serialize_sd_cross("cross_sd_long", sd_window_start, timedelta(hours=24))
-    _serialize_sd_cross("cross_sd_short", sd_window_start, timedelta(hours=12))
+    _serialize_sd_cross(f"cross_sd_{sd_short_key}", sd_window_start, sd_short)
 
     return refs if refs else None
 

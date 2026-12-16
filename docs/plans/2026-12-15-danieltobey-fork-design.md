@@ -245,8 +245,8 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
 - **Time bar:** labels above it, "Time **4h 33m** gone" left and "**27m** left" right, in
   time, never a percentage. Neutral colour, nothing drawn on top (no red stripes). Keeps
   counting between data refreshes. Hidden when the period hasn't started.
-- **Pace:** three boxes, "Quota Window", then the two recent windows ("Last 1 h" and
-  "Last 30 min" for 5 hours; "Last 24 h" and "Last 12 h" for 7 days), each a multiplier like "1.1×" in its
+- **Pace:** three boxes, "Quota Window", then the two recent windows ("Last 2 h" and
+  "Last 30 min" for 5 hours; "Last 24 h" and "Last 6 h" for 7 days), each a multiplier like "1.1×" in its
   severity colour. 1× = using quota exactly as fast as time passes. A recent window with
   no data is left out, as today; the label gives the span really measured ("Last 1 h
   10 min" is possible). No explanatory text.
@@ -263,12 +263,11 @@ their bars for consistency."
   fill, sits at the pace's position (½×–2×, log scale) under the text. Pegged at either end:
   the marker becomes a wide block at that end. No gauge while the pace isn't measurable
   (e.g. "Not started"). **No hover text** on the gauge, here or in the mini panel (amends F18).
-- **Pace boxes select the pace shown:** the three boxes ("Quota Window", "Last 1 h", "Last
-  30 min", or the 7-day ones) are buttons. The selected box has a heavier border and its
+- **Pace boxes select the pace shown:** the three boxes listed in F13 are buttons. The selected box has a heavier border and its
   rate drives the strip's gauge. Default "Quota Window". The choice is shared by popovers
   for the same provider and period and kept while the page is open. **Each provider and
   period has its own selection** (Daniel, 2026-12-15). **It also drives the
-  mini panel's gauges** (F18), row by row: "Last 1 h" / "Last 30 min" show each row's own recent
+  mini panel's gauges** (F18), row by row: each recent selection shows that row's own
   rate; a row without a real recent measure falls back to its whole-window pace (Daniel, 2026-12-15).
 - **Bars:** the labels move inside the bars, which are taller (1.5 rem), with the same
   wording ("Quota 97% used" / "3% left", "Time 4h 33m gone" / "27m left"). The text is ink
@@ -723,7 +722,8 @@ and `~/.twicc/.env`). Untouched.
   regrow the window, drag back.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
-- F20: check that changing Claude's five-hour pace leaves Claude's seven-day
+- F20: verify the 2 h / 30 min and 24 h / 6 h lookbacks with recorded usage.
+  Check that changing Claude's five-hour pace leaves Claude's seven-day
   selection and the Codex selections independent.
 - F23: open an existing conversation at the end and append a reply, then grow
   a streaming reply. Scroll up and check that an arriving message leaves the
