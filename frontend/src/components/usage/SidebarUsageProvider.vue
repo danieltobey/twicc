@@ -147,15 +147,22 @@ const rows = computed(() => {
     display: grid;
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
+    position: relative;
 }
 .usage-block + .usage-block {
+    margin-top: calc(2 * var(--wa-space-2xs));
+}
+.usage-block:not(.is-active-provider) + .usage-block:not(.is-active-provider) {
     margin-top: var(--wa-space-2xs);
     padding-top: var(--wa-space-2xs);
     border-top: 1px solid var(--divider-color);
 }
-.usage-block.is-active-provider {
-    outline: 1px solid var(--wa-color-brand-border-loud);
-    outline-offset: 1px;
+.usage-block.is-active-provider::before {
+    content: '';
+    position: absolute;
+    inset: -2px -4px;
+    border: 1px solid var(--wa-color-brand-border-loud);
+    pointer-events: none;
 }
 
 .usage-name {

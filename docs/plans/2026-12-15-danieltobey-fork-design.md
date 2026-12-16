@@ -544,6 +544,8 @@ near the column edge, where the width adjuster can intercept the pointer.
   the provider of the chat currently open, including all quota periods it displays.
   Use the chat's actual provider (Claude or Codex), and update the outline when
   switching chats.
+- Extend the outline horizontally beyond the block's content. Draw a separator
+  only between adjacent inactive provider blocks, never through an outline.
 - When no chat is open, or the current provider has no quota row, show no outline.
 - Keep the outline visible in light and dark. It must not move the rows, change
   the pace colors, or interfere with opening the quota details.
@@ -595,8 +597,9 @@ near the column edge, where the width adjuster can intercept the pointer.
   from session rows. Put process, pending and unread indicators ahead of the latest
   message, preserving their states and tooltips. Keep the time and cost values.
 - Add a copy icon to the message hover controls, using the existing Markdown copy action.
-- Newly sent or received text messages show a bright background that fades to
-  transparent over two minutes from their timestamp, including after scrolling.
+- Newly sent or received text messages show a bright background across the full
+  message container that fades to transparent over two minutes from their
+  timestamp, including after scrolling.
 
 ### F37. Agent reply notification preview — requested 2026-12-15
 

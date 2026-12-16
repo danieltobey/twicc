@@ -28,13 +28,6 @@ const summary = inject(MESSAGE_SUMMARY_CONTEXT, null)
 const summaryContext = computed(() => props.role === 'assistant' ? summary : null)
 const transcriptControls = inject('transcriptMessageControls', null)
 const useMessageControls = computed(() => transcriptControls?.enabled.value && ['user', 'assistant'].includes(props.role))
-const arrivalFade = computed(() => {
-    if (!useMessageControls.value) return null
-    const timestamp = Date.parse(transcriptControls.timestamp.value)
-    const age = Date.now() - timestamp
-    if (!Number.isFinite(age) || age < 0 || age >= 120000) return null
-    return { '--message-arrival-delay': `${-age}ms` }
-})
 const overlayRef = ref(null)
 let scrollContainer = null
 let anchorText = null
@@ -110,7 +103,7 @@ const tagSlashCommand = computed(() =>
 </script>
 
 <template>
-    <div class="text-content" :class="{ 'message-arrival': arrivalFade }" :style="arrivalFade" :role="role" :tabindex="useMessageControls ? 0 : undefined"
+    <div class="text-content" :role="role" :tabindex="useMessageControls ? 0 : undefined"
         @pointerenter="showOverlay" @pointerleave="onPointerLeave" @focusin="showOverlay" @focusout="onFocusOut">
         <MarkdownContent :source="displayText" :summary-context="summaryContext" :summary-active="summaryActive" :speakable="role === 'assistant'" :inline-context="display.inlineContext" :tag-slash-command="tagSlashCommand">
             <template v-if="useMessageControls" #message-controls="{ showRaw, toggleRaw, copySource }">
@@ -136,25 +129,6 @@ const tagSlashCommand = computed(() =>
 .text-content {
     word-break: break-word;
     font-family: var(--wa-font-sans);
-}
-
-.message-arrival {
-    position: relative;
-    isolation: isolate;
-}
-.message-arrival::before {
-    content: '';
-    position: absolute;
-    inset: -0.4rem;
-    z-index: -1;
-    pointer-events: none;
-    background: var(--wa-color-brand-fill-quiet, var(--wa-color-brand-90));
-    animation: message-arrival-fade 120s linear both;
-    animation-delay: var(--message-arrival-delay);
-}
-@keyframes message-arrival-fade {
-    from { opacity: 0.5; }
-    to { opacity: 0; }
 }
 
 .message-hover-controls:popover-open {
