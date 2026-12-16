@@ -621,11 +621,13 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Page the session list by the same time, including all chats tied at a page
   boundary, and update the order when a new message is ingested.
 
-### F39. Hide chat list statistics *(fork)* — approved 2026-12-16
+### F39. Hide chat title statistics *(fork)* — approved 2026-12-16
 
-- Add a per-device setting to hide the message count, time and cost row on each chat in the sidebar. The fork already removes the count; the setting hides the remaining time and cost.
-- Default: shown, preserving existing behaviour. The setting persists across sessions.
-- Verify the row hides and returns immediately and remains hidden after reload, including narrow layouts.
+- Add a setting to hide the message count, elapsed time and credit panel in the
+  chat title. The title and other header controls remain available.
+- Default: shown, preserving existing behaviour. The setting persists on each device across sessions. In the fork, the count and time have already been removed; the remaining cost and debug figures are hidden by this setting.
+- Verify that switching the setting hides and restores the complete panel, including
+  at narrow widths, and that the choice persists after reloading.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
