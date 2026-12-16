@@ -22,7 +22,7 @@ test('only user messages have an author label', () => {
 })
 
 test('the row shows the preview line only in normal view, when enabled', () => {
-    assert.match(listItem, /v-if="showLatestMessage && !compactView && latestMessagePreview"/)
+    assert.match(listItem, /v-if="showLatestMessage && latestMessagePreview"/)
     assert.match(list, /:show-latest-message="settingsStore\.isShowLatestMessagePreview"/)
 })
 

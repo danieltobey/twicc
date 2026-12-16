@@ -589,6 +589,15 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Timed notifications show the remaining seconds on Dismiss. Hovering a notification
   cancels its automatic dismissal and removes the countdown.
 
+### F36. Session rows and message controls — requested 2026-12-15
+
+- Remove the separate process information row and the message count and clock icon
+  from session rows. Put process, pending and unread indicators ahead of the latest
+  message, preserving their states and tooltips. Keep the time and cost values.
+- Add a copy icon to the message hover controls, using the existing Markdown copy action.
+- Newly sent or received text messages show a bright background that fades to
+  transparent over two minutes from their timestamp, including after scrolling.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.

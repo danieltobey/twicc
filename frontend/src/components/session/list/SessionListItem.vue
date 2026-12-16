@@ -1,7 +1,7 @@
 <script setup>
 import { canOfferSessionMove } from '../../../utils/sessionMoveEligibility.js'
 import { useI18n } from 'vue-i18n'
-const { t, n, locale } = useI18n()
+const { t, locale } = useI18n()
 /**
  * SessionListItem - Renders a single session entry in the SessionList.
  *
@@ -25,7 +25,7 @@ import { isProjectlessSession } from '../../../utils/projectless.js'
 import { canToggleSessionReadState, isSessionUnread } from '../../../utils/sessions'
 import { TREE_MAX_INDENT_LEVEL, treeGuides } from '../../../utils/sessionTree'
 import { processActivityDisplayMode } from '../../../utils/processActivity'
-import { PROCESS_STATE, PROCESS_STATE_COLORS, SESSION_TIME_FORMAT } from '../../../constants'
+import { PROCESS_STATE, SESSION_TIME_FORMAT } from '../../../constants'
 import {
     archiveStopLabel,
     backgroundShellCount,
@@ -46,7 +46,6 @@ import { registerSelectedActiveRow } from '../../../utils/sidebarSelectedActiveR
 import ProjectBadge from '../../project/ProjectBadge.vue'
 import ProjectMark from '../../project/ProjectMark.vue'
 import ProcessIndicator from '../../ui/ProcessIndicator.vue'
-import ProcessDuration from '../../ui/ProcessDuration.vue'
 import ProcessActivityIndicator from '../../ui/ProcessActivityIndicator.vue'
 import CostDisplay from '../../ui/CostDisplay.vue'
 import AppTooltip from '../../ui/AppTooltip.vue'
@@ -355,43 +354,6 @@ const relativeTimeFormat = computed(() =>
 // Only assistant_turn should animate in session list
 const animateStates = ['assistant_turn']
 
-
-/**
- * Get the color for a process state.
- * @param {string} state
- * @returns {string} CSS color variable
- */
-function getProcessColor(state) {
-    return PROCESS_STATE_COLORS[state] || PROCESS_STATE_COLORS[PROCESS_STATE.DEAD]
-}
-
-/**
- * Format memory in bytes to a human-readable string.
- * - KB: no decimal (e.g., "512 KB")
- * - MB < 10: 1 decimal (e.g., "4.6 MB")
- * - MB >= 10: no decimal (e.g., "420 MB")
- * - GB: 1 decimal (e.g., "1.5 GB")
- * @param {number|null} bytes
- * @returns {string}
- */
-function formatMemory(bytes) {
-    if (bytes == null) return ''
-
-    const kb = bytes / 1024
-    const mb = kb / 1024
-    const gb = mb / 1024
-
-    if (gb >= 1) {
-        return `${n(gb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`
-    }
-    if (mb >= 10) {
-        return `${n(Math.round(mb))} MB`
-    }
-    if (mb >= 1) {
-        return `${n(mb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`
-    }
-    return `${n(Math.round(kb))} KB`
-}
 
 /**
  * Convert Unix timestamp (seconds) to Date object for wa-relative-time.
@@ -1014,13 +976,24 @@ function handleMenuSelect(event) {
                     class="compact-process-indicator"
                 />
             </div>
-            <!-- Latest message line (normal view only, when enabled) -->
-            <div v-if="showLatestMessage && !compactView && latestMessagePreview" class="session-latest-message">
-                <span v-if="latestMessageAuthor" class="session-latest-message-author">{{ latestMessageAuthor + ' ' }}</span>{{ latestMessagePreview }}
+            <!-- Message preview and live activity share one row. -->
+            <div v-if="!compactView && ((showLatestMessage && latestMessagePreview) || processState || cumulativeMode || pendingRequest || hasUnread)" class="session-latest-message">
+                <ProcessActivityIndicator v-if="cumulativeMode" :summary="treeRow.activity" size="small" />
+                <template v-else>
+                    <wa-icon v-if="pendingRequest" :id="rowId('pending-request')" name="hand" class="pending-request-indicator"></wa-icon>
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="pendingRequest" :for="rowId('pending-request')">{{ $t('session.status.awaitingResponse') }}</AppTooltip>
+                    <ProcessIndicator v-if="processState" :id="rowId('process-indicator')"
+                        :state="processState.state" :has-active-crons="hasActiveCrons"
+                        :background-shells="userTurnBackgroundShells" :unread="hasUnread"
+                        size="small" :animate-states="animateStates" />
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="processState" :for="rowId('process-indicator')">{{ hasUnread ? $t('session.list.unreadProcess', { status: processTooltip }) : processTooltip }}</AppTooltip>
+                    <wa-icon v-if="hasUnread && !processState" :id="rowId('standalone-unread')" name="eye" class="unread-indicator"></wa-icon>
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="hasUnread && !processState" :for="rowId('standalone-unread')">{{ $t('session.list.unread') }}</AppTooltip>
+                </template>
+                <span v-if="showLatestMessage && latestMessagePreview" class="session-latest-message-text"><span v-if="latestMessageAuthor" class="session-latest-message-author">{{ latestMessageAuthor + ' ' }}</span>{{ latestMessagePreview }}</span>
             </div>
             <!-- Project badge line (hidden in compact mode, dot is shown inline instead) -->
-            <!-- When unread + no process: show unread indicator on the project line (right-aligned) -->
-            <div v-if="!compactView && (effectiveShowProjectName || hasCodeComments || (hasUnread && !processState && !cumulativeMode))" class="session-project-row">
+            <div v-if="!compactView && (effectiveShowProjectName || hasCodeComments)" class="session-project-row">
                 <ProjectBadge v-if="effectiveShowProjectName" :project-id="session.project_id" class="session-project" />
                 <wa-icon
                     v-if="hasCodeComments"
@@ -1028,76 +1001,15 @@ function handleMenuSelect(event) {
                     variant="regular"
                     class="session-comments-indicator"
                 ></wa-icon>
-                <wa-icon
-                    v-if="hasUnread && !processState && !cumulativeMode"
-                    :id="rowId('standalone-unread')"
-                    name="eye"
-                    class="unread-indicator standalone-unread-indicator"
-                ></wa-icon>
-                <AppTooltip deferred :hoist="!!idPrefix" v-if="hasUnread && !processState && !cumulativeMode" :for="rowId('standalone-unread')">{{ $t('session.list.unread') }}</AppTooltip>
-            </div>
-            <!-- Process info row (hidden in compact mode): the own process (memory, duration, indicator) and/or
-                 the cumulative indicator of a collapsed tree parent, which takes the place of the own indicators -->
-            <div
-                v-if="!compactView && (processState || cumulativeMode)"
-                class="process-info"
-                :style="processState ? { color: getProcessColor(processState.state) } : undefined"
-            >
-                <span :id="rowId('process-memory')" class="process-memory">
-                    <template v-if="processState && processState.memory">
-                        {{ formatMemory(processState.memory) }}
-                    </template>
-                </span>
-                <AppTooltip deferred :hoist="!!idPrefix" v-if="processState" :for="rowId('process-memory')">{{ $t('session.process.memoryUsageTooltip', { provider: providerLabel }) }}</AppTooltip>
-
-                <span :id="rowId('process-duration')" class="process-duration">
-                    <ProcessDuration
-                        v-if="processState && processState.state === PROCESS_STATE.ASSISTANT_TURN && processState.state_changed_at"
-                        :state-changed-at="processState.state_changed_at"
-                    />
-                </span>
-                <AppTooltip deferred :hoist="!!idPrefix" v-if="processState" :for="rowId('process-duration')">{{ $t('session.process.turnDurationTooltip') }}</AppTooltip>
-
-                <span class="process-indicator-cell">
-                    <ProcessActivityIndicator
-                        v-if="cumulativeMode"
-                        :summary="treeRow.activity"
-                        size="small"
-                    />
-                    <template v-else>
-                        <wa-icon
-                            v-if="pendingRequest"
-                            :id="rowId('pending-request')"
-                            name="hand"
-                            class="pending-request-indicator"
-                        ></wa-icon>
-                        <AppTooltip deferred :hoist="!!idPrefix" v-if="pendingRequest" :for="rowId('pending-request')">{{ $t('session.status.awaitingResponse') }}</AppTooltip>
-                        <!-- The indicator shows the unread eye itself (alone, or alternating with background work) -->
-                        <ProcessIndicator
-                            :id="rowId('process-indicator')"
-                            :state="processState.state"
-                            :has-active-crons="hasActiveCrons"
-                            :background-shells="userTurnBackgroundShells"
-                            :unread="hasUnread"
-                            size="small"
-                            :animate-states="animateStates"
-                        />
-                        <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('process-indicator')">{{ hasUnread ? $t('session.list.unreadProcess', { status: processTooltip }) : processTooltip }}</AppTooltip>
-                    </template>
-                </span>
             </div>
             <!-- Meta row (not shown for draft sessions, hidden in compact mode) -->
             <div v-if="!compactView && !session.draft" class="session-meta" :class="{ 'session-meta--no-cost': !showCosts }">
-                <span :id="rowId('session-messages')" class="session-messages"><wa-icon auto-width name="comment" variant="regular"></wa-icon>{{ session.user_message_count == null ? '??' : n(session.user_message_count) }}</span>
-                <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('session-messages')">{{ $t('session.stats.messages.tooltip') }}</AppTooltip>
-
                 <template v-if="showCosts">
                     <CostDisplay :id="rowId('session-cost')" :cost="session.total_cost" class="session-cost" />
                     <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('session-cost')">{{ $t('session.stats.cost.tooltip') }}</AppTooltip>
                 </template>
 
                 <span :id="rowId('session-mtime')" class="session-mtime">
-                    <wa-icon auto-width name="clock" variant="regular"></wa-icon>
                     <wa-relative-time v-if="useRelativeTime" :date.prop="timestampToDate(session.mtime)" :format="relativeTimeFormat" numeric="always" sync></wa-relative-time>
                     <template v-else>{{ formatDate(session.mtime, { smart: true }) }}</template>
                 </span>
@@ -1583,6 +1495,9 @@ function handleMenuSelect(event) {
 
 /* Latest message line under the title (non-compact mode, when enabled) */
 .session-latest-message {
+    display: flex;
+    align-items: center;
+    gap: var(--wa-space-2xs);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -1593,6 +1508,12 @@ function handleMenuSelect(event) {
     font-size: var(--wa-font-size-xs);
     font-weight: var(--wa-font-weight-body);
     color: var(--wa-color-text-quiet);
+}
+
+.session-latest-message-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .session-latest-message-author {
@@ -1661,34 +1582,6 @@ function handleMenuSelect(event) {
     max-width: 100%;
 }
 
-/* Process info row - shows memory, duration, and indicator */
-.process-info {
-    display: grid;
-    grid-template-columns: 1fr auto 0.6fr;
-    align-items: center;
-    justify-items: end;
-    gap: var(--wa-space-xs);
-    font-size: var(--wa-font-size-xs);
-    font-weight: var(--wa-font-weight-body);
-    margin-top: var(--wa-space-3xs);
-    overflow: hidden;
-}
-
-.process-memory {
-    justify-self: start;
-}
-
-.process-duration {
-    justify-self: center;
-}
-
-.process-indicator-cell {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--wa-space-2xs);
-}
-
 .pending-request-indicator {
     color: var(--wa-color-warning-60);
     font-size: var(--wa-font-size-xs);
@@ -1702,7 +1595,7 @@ function handleMenuSelect(event) {
 
 .session-meta {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: 1fr 1fr;
     align-items: center;
     justify-items: start;
     gap: var(--wa-space-xs);
@@ -1727,7 +1620,7 @@ function handleMenuSelect(event) {
 }
 
 .session-meta--no-cost {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
 }
 
 /* Responsive: container queries reference the 'session-list' container
@@ -1735,39 +1628,13 @@ function handleMenuSelect(event) {
    work across component boundaries (DOM hierarchy, not component tree). */
 
 @container session-list (width <= 12rem) {
-    /* Hide memory when container is too narrow */
-    .process-info {
-        grid-template-columns: auto 0.6fr;
-    }
-    .process-duration {
-        justify-self: start;
-    }
-    .process-memory {
-        display: none !important;
-    }
     /* Hide cost when container is too narrow */
     .session-meta {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: 1fr;
     }
     .session-cost {
         display: none !important;
     }
 }
 
-@container session-list (width <= 9rem) {
-    /* Hide duration when container is very narrow (keep only indicator) */
-    .process-info {
-        grid-template-columns: 1fr;
-    }
-    .process-duration {
-        display: none !important;
-    }
-    /* Hide messages when container is very narrow (keep only mtime) */
-    .session-meta {
-        grid-template-columns: 1fr;
-    }
-    .session-messages {
-        display: none !important;
-    }
-}
 </style>
