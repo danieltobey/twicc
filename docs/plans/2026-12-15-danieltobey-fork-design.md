@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 23. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46 implemented.**
+Status: **revision 24. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46 and F47 implemented.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -849,6 +849,11 @@ Daniel declined estimated per-chat credit and quota usage.
   departing document's signal was missed. Navigating back to an instrumented
   page reconnects. Check both address-bar navigation and links inside the page.
 
+### F47. Editable Markdown composer — approved and implemented 2026-12-16
+
+The Raw and Formatted composer modes, toolbar, source preservation and
+verification are specified in [Markdown editing in the chat composer](2026-12-16-composer-markdown-design.md).
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -1009,5 +1014,5 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q17~~ Use a discrete Raw / Formatted composer switch with a standard styled editor.
 - ~~Q18~~ Use the proposed toolbar, including bullets and numbering; remember the selected view.
 - ~~Q19~~ Keep plain-text and file paste.
-- Q20. May Formatted use equivalent Markdown spelling in an edited block while
-  preserving untouched source? See the composer Markdown design.
+- ~~Q20~~ Formatted may use equivalent Markdown spelling in edited blocks,
+  preserving untouched source. Daniel approved the composer spec.

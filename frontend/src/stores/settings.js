@@ -69,6 +69,7 @@ export const SETTINGS_SCHEMA = {
     showRowArchiveButton: false,
     // Local: how Send behaves while the agent is working: 'queue' (default) or 'interrupt' (utils/sendMode.js).
     sendMode: 'queue',
+    composerMarkdownView: 'raw',
     // Local: show the latest message under the title of the sidebar session rows (normal view).
     showLatestMessagePreview: false,
     // Local: new messages (sent or arriving) scroll the chat only when the end of the chat is visible. Off = upstream (a send always scrolls).
@@ -232,6 +233,7 @@ const SETTINGS_VALIDATORS = {
     showProviderIcons: (v) => typeof v === 'boolean',
     showRowArchiveButton: (v) => typeof v === 'boolean',
     sendMode: (v) => v === 'queue' || v === 'interrupt',
+    composerMarkdownView: (v) => v === 'raw' || v === 'formatted',
     showLatestMessagePreview: (v) => typeof v === 'boolean',
     scrollOnlyAtEnd: (v) => typeof v === 'boolean',
     sidebarRailVisibleWhenClosed: (v) => typeof v === 'boolean',
@@ -1590,6 +1592,7 @@ export function initSettings() {
             showProviderIcons: store.showProviderIcons,
             showRowArchiveButton: store.showRowArchiveButton,
             sendMode: store.sendMode,
+            composerMarkdownView: store.composerMarkdownView,
             showLatestMessagePreview: store.showLatestMessagePreview,
             scrollOnlyAtEnd: store.scrollOnlyAtEnd,
             sidebarRailVisibleWhenClosed: store.sidebarRailVisibleWhenClosed,

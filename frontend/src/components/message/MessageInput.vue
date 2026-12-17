@@ -1,7 +1,8 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { getComposerPlaceholder } from '../../i18n/composerPlaceholder.js'
-import { composerEnterKeyHint, isComposerSendKey } from '../../utils/sendWithEnter.js'
+import { composerEnterKeyHint, isComposerSendKey, isComposingKeyEvent } from '../../utils/sendWithEnter.js'
+import { ComposerFormattedEditor, useComposerMarkdown } from '../../composables/useComposerMarkdown.js'
 import { effectiveSendMode, interruptAndWait, sendKeyMode } from '../../utils/sendMode.js'
 import { isEndKeyJump } from '../../utils/endKeyJump.js'
 // MessageInput.vue - Text input + send/apply controls for a session.
@@ -46,6 +47,8 @@ import FilePickerPopup from '../files/FilePickerPopup.vue'
 import CommandPickerPopup from './CommandPickerPopup.vue'
 import MessageHistoryPickerPopup from './MessageHistoryPickerPopup.vue'
 import MessageSnippetsBar from './MessageSnippetsBar.vue'
+import ComposerMarkdownToolbar from './ComposerMarkdownToolbar.vue'
+import ComposerLinkDialog from './ComposerLinkDialog.vue'
 import AgentSettingsSummary from './AgentSettingsSummary.vue'
 import ContextUsageRing from './ContextUsageRing.vue'
 import AgentSettingsPopover from './AgentSettingsPopover.vue'
@@ -263,6 +266,29 @@ const fileInputRef = ref(null)
 const attachButtonId = useId()
 const settingsButtonId = useId()
 const textareaAnchorId = useId()
+const markdown = useComposerMarkdown({
+    messageText, textareaRef, settings: settingsStore, sessionId: () => props.sessionId,
+    onInput: onSourceInput, measure: adjustTextareaHeight,
+    restoreScroll: () => {
+        const scroller = rootRef.value?.closest('.session-items-list')?.querySelector('.virtual-scroller')
+        const scrollTop = scroller?.scrollTop
+        return () => { if (scroller && scrollTop != null) scroller.scrollTop = scrollTop }
+    },
+})
+const {
+    ready: formattedReady, wantsFormatted, busy: formattedBusy,
+    editor: formattedEditor, linkDialog, recovery: markdownRecovery,
+} = markdown
+const formattedHandlers = {
+    keydown: event => { onKeydown(event); return event.defaultPrevented },
+    beforeinput: markdown.onBeforeInput,
+    compositionStart: markdown.compositionStart,
+    compositionEnd: markdown.compositionEnd,
+    input: markdown.input,
+    paste: onPaste,
+    preservationError: markdown.fail,
+}
+
 
 // ── Collapse-to-a-single-line ───────────────────────────────────────────────
 // The composer can grow tall (textarea up to 40dvh + snippets/comments bars),
@@ -484,7 +510,7 @@ watch(() => props.sessionId, async (newId) => {
     // Collapse state is owned by the footer accordion (SessionItemsList), which
     // resets it on session switch — nothing to do here.
     const draft = store.getDraftMessage(newId)
-    messageText.value = draft?.message || ''
+    markdown.applyExternal(draft?.message || '')
     // Adjust textarea height after the DOM updates with restored content
     await nextTick()
     if (textareaRef.value?.updateComplete) {
@@ -500,7 +526,7 @@ watch(
     async (draft) => {
         // Only restore if textarea is still empty (don't overwrite user typing)
         if (!messageText.value && draft?.message) {
-            messageText.value = draft.message
+            markdown.applyExternal(draft.message)
             // Adjust textarea height after the DOM updates with restored content
             await nextTick()
             if (textareaRef.value?.updateComplete) {
@@ -519,7 +545,7 @@ watch(
 watch(
     () => store.getDraftAppendSignal(props.sessionId),
     async () => {
-        messageText.value = store.getDraftMessage(props.sessionId)?.message || ''
+        markdown.applyExternal(store.getDraftMessage(props.sessionId)?.message || '')
         // Adjust textarea height after the DOM updates with the new content
         await nextTick()
         if (textareaRef.value?.updateComplete) {
@@ -566,7 +592,7 @@ watch([isDraft, textareaRef], async ([isDraftSession, textarea]) => {
             await new Promise(resolve => requestAnimationFrame(resolve))
         }
         adjustTextareaHeight()
-        textarea.focus()
+        markdown.focus()
     }
 }, { immediate: true })
 
@@ -592,7 +618,7 @@ function adjustTextareaHeight() {
     // While collapsed the textarea is display:none — measuring it reads zeroes
     // and pollutes the cache. The `collapsed` watcher / expand() re-measure once
     // it is visible again.
-    if (collapsed.value) return
+    if (collapsed.value || formattedReady.value) return
     const textarea = textareaRef.value?.shadowRoot?.querySelector('textarea')
     if (!textarea) return
 
@@ -695,16 +721,10 @@ function expand() {
 // another session tab): the chat panel can still be display:none on the first
 // try, where focus() is a no-op — keep trying until it sticks (~0.5s budget).
 function focusTextarea(retries = 12) {
-    const textarea = textareaRef.value
-    if (textarea) {
-        textarea.focus()
-        const inner = textarea.shadowRoot?.querySelector('textarea')
-        if (inner) {
-            const end = inner.value.length
-            inner.setSelectionRange(end, end)
-        }
-    }
-    if (document.activeElement !== textarea && retries > 0) {
+    markdown.focus()
+    const end = messageText.value.length
+    markdown.setSelection(end)
+    if (!markdown.hasFocus() && retries > 0) {
         setTimeout(() => focusTextarea(retries - 1), 40)
     }
 }
@@ -821,13 +841,14 @@ onBeforeUnmount(() => {
  * Also notifies the server that the user is actively drafting (debounced).
  */
 function onInput(event) {
-    const newText = event.target.value
+    markdown.input(event.target.value, markdown.selection(), null, event.inputType)
+}
+
+function onSourceInput(newText, cursorPos) {
     const oldText = messageText.value
 
     // Detect single character insertion
-    if (newText.length === oldText.length + 1) {
-        const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
-        const cursorPos = inner?.selectionStart
+    if (!markdown.isComposing() && newText.length === oldText.length + 1) {
 
         // Detect '@' to trigger file picker (only at start of text or after whitespace)
         if (!filePickerRef.value?.isOpen && cursorPos > 0 && newText[cursorPos - 1] === '@' && filePathsAvailable.value && isShortcutEnabled(SHORTCUT.INSERT_FILE)
@@ -874,16 +895,8 @@ function onInput(event) {
  * Sets the value on the Vue reactive ref, the wa-textarea web component,
  * and the inner shadow DOM textarea.
  */
-function updateTextareaContent(newText) {
-    messageText.value = newText
-    if (textareaRef.value) {
-        textareaRef.value.value = newText
-        const inner = textareaRef.value.shadowRoot?.querySelector('textarea')
-        if (inner) {
-            inner.value = newText
-        }
-    }
-    adjustTextareaHeight()
+function updateTextareaContent(newText, position) {
+    markdown.write(newText, position == null ? undefined : { anchor: position, head: position })
 }
 
 /**
@@ -942,17 +955,7 @@ async function onFilePickerSelect(relativePath) {
             const trailing = after.startsWith(' ') ? '' : ' '
             const insertion = leading + '@' + relativePath + trailing
             const newText = before + insertion + after
-            messageText.value = newText
-
-            if (textareaRef.value) {
-                textareaRef.value.value = newText
-                const inner = textareaRef.value.shadowRoot?.querySelector('textarea')
-                if (inner) {
-                    inner.value = newText
-                    const newPos = pos + insertion.length
-                    inner.setSelectionRange(newPos, newPos)
-                }
-            }
+            updateTextareaContent(newText, pos + insertion.length)
         }
     } else {
         const pos = atCursorPosition.value
@@ -963,18 +966,7 @@ async function onFilePickerSelect(relativePath) {
             // Add a trailing space unless the text after already starts with one
             const space = after.startsWith(' ') ? '' : ' '
             const newText = before + relativePath + space + after
-            messageText.value = newText
-
-            // Force update the web component and inner textarea
-            if (textareaRef.value) {
-                textareaRef.value.value = newText
-                const inner = textareaRef.value.shadowRoot?.querySelector('textarea')
-                if (inner) {
-                    inner.value = newText
-                    const newPos = pos + relativePath.length + space.length
-                    inner.setSelectionRange(newPos, newPos)
-                }
-            }
+            updateTextareaContent(newText, pos + relativePath.length + space.length)
         }
     }
 
@@ -984,7 +976,7 @@ async function onFilePickerSelect(relativePath) {
     // Button flag stays set: the popup emits 'close' right after 'select' and its handler resets it
     await nextTick()
     // Button mode on a touch device: never move the focus (it would open the on-screen keyboard)
-    if (!(wasButtonMode && settingsStore.isTouchDevice)) textareaRef.value?.focus()
+    if (!(wasButtonMode && settingsStore.isTouchDevice)) markdown.focus()
     adjustTextareaHeight()
 }
 
@@ -1014,8 +1006,8 @@ function onFilePickerClose(payload) {
     atInsertPosition.value = null
 
     // Button mode on a touch device: never move the focus (it would open the on-screen keyboard)
-    if (!(isButtonMode && settingsStore.isTouchDevice)) textareaRef.value?.focus()
-    const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+    if (!(isButtonMode && settingsStore.isTouchDevice)) markdown.focus()
+    const inner = markdown.field()
     if (!inner) return
 
     if (payload?.preserveText !== undefined && isButtonMode && buttonPos != null) {
@@ -1027,12 +1019,7 @@ function onFilePickerClose(payload) {
         const before = messageText.value.slice(0, buttonPos)
         const after = messageText.value.slice(buttonPos)
         const newText = before + insertion + after
-        messageText.value = newText
-        if (textareaRef.value) textareaRef.value.value = newText
-        inner.value = newText
-        const newPos = buttonPos + insertion.length
-        inner.setSelectionRange(newPos, newPos)
-        adjustTextareaHeight()
+        updateTextareaContent(newText, buttonPos + insertion.length)
         return
     }
 
@@ -1057,22 +1044,11 @@ async function onCommandSelect(commandText) {
     commandMirroredLength.value = 0
     // Button flag stays set: the popup emits 'close' right after 'select' and its handler resets it
     activeCommandChar.value = null
-    messageText.value = commandText
-
-    // Force update the web component and inner textarea
-    if (textareaRef.value) {
-        textareaRef.value.value = commandText
-        const inner = textareaRef.value.shadowRoot?.querySelector('textarea')
-        if (inner) {
-            inner.value = commandText
-            const newPos = commandText.length
-            inner.setSelectionRange(newPos, newPos)
-        }
-    }
+    updateTextareaContent(commandText, commandText.length)
 
     await nextTick()
     // Button mode on a touch device: never move the focus (it would open the on-screen keyboard)
-    if (!(wasButtonMode && settingsStore.isTouchDevice)) textareaRef.value?.focus()
+    if (!(wasButtonMode && settingsStore.isTouchDevice)) markdown.focus()
     adjustTextareaHeight()
 }
 
@@ -1103,29 +1079,20 @@ function onCommandPickerClose(payload) {
 
     if (payload?.preserveText !== undefined && isButtonMode && activeChar) {
         const insertion = activeChar + payload.preserveText
-        messageText.value = insertion
-        if (textareaRef.value) {
-            textareaRef.value.value = insertion
-            const inner = textareaRef.value.shadowRoot?.querySelector('textarea')
-            if (inner) {
-                inner.value = insertion
-                inner.setSelectionRange(insertion.length, insertion.length)
-            }
-            if (!settingsStore.isTouchDevice) textareaRef.value.focus()
-        }
-        adjustTextareaHeight()
+        updateTextareaContent(insertion, insertion.length)
+        if (!settingsStore.isTouchDevice) markdown.focus()
         return
     }
 
     // Button mode: nothing to restore; on a touch device the focus stays untouched
     if (isButtonMode) {
-        if (!settingsStore.isTouchDevice) textareaRef.value?.focus()
+        if (!settingsStore.isTouchDevice) markdown.focus()
         return
     }
 
-    textareaRef.value?.focus()
+    markdown.focus()
     if (pos != null) {
-        const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+        const inner = markdown.field()
         if (inner) {
             const cursorTarget = pos + mirrorLen
             inner.setSelectionRange(cursorTarget, cursorTarget)
@@ -1175,13 +1142,7 @@ async function onHistoryMessageSelect(selectedText) {
         const newText = before + selectedText + after
         const newCursorPos = before.length + selectedText.length
 
-        updateTextareaContent(newText)
-        await nextTick()
-
-        const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
-        if (inner) {
-            inner.setSelectionRange(newCursorPos, newCursorPos)
-        }
+        updateTextareaContent(newText, newCursorPos)
     } else if (mode === 'pageup' && insertPos != null) {
         const currentContent = messageText.value
         const before = currentContent.slice(0, insertPos)
@@ -1189,18 +1150,12 @@ async function onHistoryMessageSelect(selectedText) {
         const newText = before + selectedText + after
         const newCursorPos = before.length + selectedText.length
 
-        updateTextareaContent(newText)
-        await nextTick()
-
-        const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
-        if (inner) {
-            inner.setSelectionRange(newCursorPos, newCursorPos)
-        }
+        updateTextareaContent(newText, newCursorPos)
     }
 
     await nextTick()
     // Button mode on a touch device: never move the focus (it would open the on-screen keyboard)
-    if (!(isButtonMode && settingsStore.isTouchDevice)) textareaRef.value?.focus()
+    if (!(isButtonMode && settingsStore.isTouchDevice)) markdown.focus()
     adjustTextareaHeight()
 }
 
@@ -1236,8 +1191,8 @@ function onHistoryPickerClose(payload) {
     histButtonMode.value = false
 
     // Button mode on a touch device: never move the focus (it would open the on-screen keyboard)
-    if (!(isButtonMode && settingsStore.isTouchDevice)) textareaRef.value?.focus()
-    const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+    if (!(isButtonMode && settingsStore.isTouchDevice)) markdown.focus()
+    const inner = markdown.field()
     if (!inner) return
 
     if (payload?.preserveText !== undefined && mode === 'pageup' && insertPos != null) {
@@ -1246,12 +1201,7 @@ function onHistoryPickerClose(payload) {
             const before = messageText.value.slice(0, insertPos)
             const after = messageText.value.slice(insertPos)
             const newText = before + filter + after
-            messageText.value = newText
-            if (textareaRef.value) textareaRef.value.value = newText
-            inner.value = newText
-            const newPos = insertPos + filter.length
-            inner.setSelectionRange(newPos, newPos)
-            adjustTextareaHeight()
+            updateTextareaContent(newText, insertPos + filter.length)
         } else {
             inner.setSelectionRange(insertPos, insertPos)
         }
@@ -1273,6 +1223,8 @@ function onHistoryPickerClose(payload) {
  * PageUp on first line opens message history picker.
  */
 function onKeydown(event) {
+    if (event.defaultPrevented || isComposingKeyEvent(event)) return
+    if (markdown.onHistoryKey(event)) return
     if (event.key === 'Enter' && isShortcutEnabled(SHORTCUT.SEND) && isComposerSendKey(event, {
         sendWithEnter: settingsStore.isSendWithEnterActive,
         pickerOpen: isAnyPickerOpen(),
@@ -1285,7 +1237,7 @@ function onKeydown(event) {
     // End in an empty box or at the very end of the text → jump to the agent's latest message.
     // The key is consumed only when the jump happens (a chat without agent text keeps End).
     if (event.key === 'End' && props.jumpToLatestReply) {
-        const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+        const inner = markdown.field()
         if (isEndKeyJump(event, {
             enabled: settingsStore.isEndKeyJumpsToLatestReply,
             pickerOpen: isAnyPickerOpen(),
@@ -1303,7 +1255,7 @@ function onKeydown(event) {
     const isHistoryKey = event.key === 'ArrowUp'
         || (event.key === 'PageUp' && !isGoPendingChord(event) && isShortcutEnabled(SHORTCUT.HISTORY_FIRST_LINE))
     if (!isDraft.value && isHistoryKey && !historyPickerRef.value?.isOpen) {
-        const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+        const inner = markdown.field()
         if (inner) {
             const cursorPos = inner.selectionStart
             // ArrowUp requires cursor at the very start (position 0)
@@ -1331,7 +1283,7 @@ function openHistoryFromButton() {
     // If the picker just closed (via click-outside from this same click), skip reopening
     if (Date.now() - histLastCloseTime < 300) return
     if (historyPickerRef.value?.isOpen) return
-    const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+    const inner = markdown.field()
     const cursorPos = inner ? inner.selectionStart : 0
     histTriggerMode.value = 'pageup'
     histButtonMode.value = true
@@ -1383,7 +1335,7 @@ async function openAtFromButton() {
     if (Date.now() - atLastCloseTime < 300) return
     if (filePickerRef.value?.isOpen) return
 
-    const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+    const inner = markdown.field()
     const cursorPos = inner ? inner.selectionStart : messageText.value.length
 
     atButtonMode.value = true
@@ -1400,6 +1352,7 @@ async function openAtFromButton() {
  * A paste with no file is left to the textarea.
  */
 async function onPaste(event) {
+    const sessionId = props.sessionId
     const items = event.clipboardData?.items
     if (!items) return
 
@@ -1416,7 +1369,7 @@ async function onPaste(event) {
 
     event.preventDefault()
     for (const file of files) {
-        await addFile(file)
+        await addFile(file, sessionId)
     }
 }
 
@@ -1567,7 +1520,7 @@ async function handleSend(mode = settingsStore.getSendMode) {
             const result = await interruptAndWait({
                 interrupt: () => interruptSession(sessionId, { buffer: false }),
                 isWorking: () => readState()?.state === PROCESS_STATE.ASSISTANT_TURN,
-                watch: listener => watch(readState, listener),
+                watch: listener => watch(() => readState()?.state, listener),
             })
             if (composerUnmounted || props.sessionId !== sessionId) return
             if (result === 'timeout' || result === 'not-sent' || isDisabled.value
@@ -1736,23 +1689,8 @@ async function handleSend(mode = settingsStore.getSendMode) {
             }
             emit('sent', { sessionId: props.sessionId, projectId: props.projectId })
 
-            // Clear the textarea on successful send.
-            // Force-clear the Web Component's value property directly: Vue may skip
-            // re-pushing "" via :value.prop if it already pushed "" on a previous send
-            // (Vue's template binding deduplicates identical prop values).
-            messageText.value = questionSend ? (store.getDraftMessage(props.sessionId)?.message || '') : ''
-            if (textareaRef.value) {
-                // Force-clear both the Web Component property and its internal <textarea>.
-                // Setting wa.value alone may be ignored by the Lit setter's dedup check
-                // (if _value is already ""), and even when accepted, the Lit re-render
-                // with live() can be skipped if Vue's binding already pushed the same value.
-                // Directly clearing the inner textarea ensures the DOM is always updated.
-                textareaRef.value.value = messageText.value
-                const inner = textareaRef.value.shadowRoot?.querySelector('textarea')
-                if (inner) inner.value = messageText.value
-                await nextTick()
-                adjustTextareaHeight()
-            }
+            markdown.applyExternal(questionSend ? (store.getDraftMessage(props.sessionId)?.message || '') : '')
+
         }
     } finally {
         sendInProgress.value = false
@@ -1798,7 +1736,7 @@ function insertTextAtCursor(text, { focus = true, pad = false } = {}) {
         return
     }
 
-    const inner = textareaRef.value?.shadowRoot?.querySelector('textarea')
+    const inner = markdown.field()
     const current = messageText.value
     const pos = inner?.selectionStart ?? current.length
 
@@ -1820,11 +1758,11 @@ function insertTextAtCursor(text, { focus = true, pad = false } = {}) {
     // Position cursor after the inserted text and focus
     const newPos = pos + inserted.length
     nextTick(() => {
-        const innerEl = textareaRef.value?.shadowRoot?.querySelector('textarea')
+        const innerEl = markdown.field()
         if (innerEl) {
             innerEl.setSelectionRange(newPos, newPos)
         }
-        textareaRef.value?.focus()
+        markdown.focus()
     })
 }
 
@@ -1944,19 +1882,53 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             @dismiss="dismissAsyncQuestion"
             @keydown="onAsyncQuestionKeydown"
         />
+        <ComposerMarkdownToolbar
+            :formatted="formattedReady"
+            :busy="formattedBusy"
+            @mode="markdown.switchMode"
+            @format="markdown.format"
+            @capture-focus="markdown.captureToolbarFocus"
+        />
         <wa-textarea
+            v-show="!formattedReady"
             ref="textareaRef"
-            :id="textareaAnchorId"
+            :id="formattedReady ? undefined : textareaAnchorId"
+            :data-composer-focus="!formattedReady ? '' : null"
             :value.prop="messageText"
             :placeholder="placeholderText"
             :enterkeyhint="enterKeyHint"
             rows="3"
             resize="none"
             @input="onInput"
+            @beforeinput="markdown.onBeforeInput"
             @keydown="onKeydown"
             @paste="onPaste"
             @focus="adjustTextareaHeight"
+            @compositionstart="markdown.compositionStart"
+            @compositionend="markdown.compositionEnd"
         ></wa-textarea>
+        <ComposerFormattedEditor
+            v-if="wantsFormatted"
+            v-show="formattedReady"
+            :key="sessionId"
+            :id="formattedReady ? textareaAnchorId : undefined"
+            :source="messageText"
+            :class="{ 'composer-formatted-editor--has-questions': readyAsyncQuestionCount > 0 && !hideAsyncQuestions }"
+            :label="$t('composer.input.label')"
+            :placeholder="placeholderText"
+            :enter-key-hint="enterKeyHint"
+            :handlers="formattedHandlers"
+            @ready="markdown.editorReady"
+            @failed="markdown.fail()"
+        />
+        <ComposerLinkDialog ref="linkDialog" @save="markdown.saveLink" @closed="markdown.closeLink" />
+        <wa-callout v-if="markdownRecovery" variant="warning">
+            {{ $t('composer.markdown.useRaw') }}
+            <details v-if="markdownRecovery.candidate">
+                <summary>{{ $t('composer.markdown.recoverEdit') }}</summary>
+                <pre>{{ markdownRecovery.candidate }}</pre>
+            </details>
+        </wa-callout>
 
         <div v-if="asyncQuestionSendClassification.commandBlocked" class="async-question-notice" role="status">
             {{ $t('composer.errors.commandWithAnswers') }}
@@ -2267,6 +2239,62 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
 
 .message-input--has-questions > wa-textarea::part(textarea) {
     max-height: 20dvh;
+}
+
+.composer-formatted-editor {
+    border: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+    border-radius: var(--wa-border-radius-m);
+    background: var(--field-bg, var(--wa-color-surface-default));
+    min-height: 0;
+    max-height: 40dvh;
+    overflow: auto;
+}
+
+.composer-formatted-editor--has-questions {
+    max-height: 20dvh;
+}
+
+.composer-formatted-editor:focus-within {
+    border-color: var(--wa-color-brand-border-loud);
+    outline: var(--wa-focus-ring);
+}
+
+.composer-formatted-editor :deep(.ProseMirror) {
+    min-height: 3lh;
+    padding: var(--wa-space-xs) var(--wa-space-s);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    outline: none;
+}
+
+.composer-formatted-editor :deep(.ProseMirror > *) {
+    margin-block: 0 0.35em;
+}
+
+.composer-formatted-editor :deep(.ProseMirror > :last-child) {
+    margin-block-end: 0;
+}
+
+.composer-formatted-editor :deep(.ProseMirror[data-empty="true"]) {
+    position: relative;
+}
+
+.composer-formatted-editor :deep(.ProseMirror[data-empty="true"])::before {
+    position: absolute;
+    color: var(--wa-color-text-quiet);
+    content: attr(data-placeholder);
+    pointer-events: none;
+}
+
+.composer-formatted-editor :deep(.ProseMirror pre),
+.composer-formatted-editor :deep(.ProseMirror code) {
+    background: var(--wa-color-surface-raised);
+    font-family: var(--wa-font-family-code);
+}
+
+.composer-formatted-editor :deep(.ProseMirror blockquote) {
+    border-inline-start: var(--wa-border-width-m) solid var(--wa-color-surface-border);
+    padding-inline-start: var(--wa-space-s);
 }
 .async-question-header {
     display: flex;

@@ -6,6 +6,7 @@ import { parse, babelParse } from '@vue/compiler-sfc'
 import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { createSelectionCommentSendController } from '../../utils/selectionCommentSend.js'
 import { effectiveSendMode } from '../../utils/sendMode.js'
+import { useComposerMarkdown } from '../../composables/useComposerMarkdown.js'
 import { composerAttachmentsReady, sendComposerMessage, setAttachmentPayloadFields, snapshotAttachments } from '../../utils/composerAttachments.js'
 
 // Execute the actual composer methods with real Vue reactivity and a stubbed transport.
@@ -41,10 +42,11 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
         'activeModel', 'activePermissionMode', 'activeEffort', 'activeThinking', 'activeClaudeInChrome', 'activeFastMode', 'activeContextMax', 'asyncQuestionSnapshot', 'asyncQuestionDraft']) values[name] = ref(null)
     const inner = { selectionStart: 6, selectionEnd: 6, value: text, setSelectionRange() {} }
     const textareaRef = ref({ shadowRoot: { querySelector: () => inner }, focus: () => events.push('focus') })
+    const markdown = useComposerMarkdown({ messageText, textareaRef, settings: {}, sessionId: () => props.sessionId, measure() {} })
     Object.assign(values, {
         ref, computed, watch, nextTick, props, store, createSelectionCommentSendController, t: createAppI18n().global.t,
         composerAttachmentsReady, sendComposerMessage, setAttachmentPayloadFields, snapshotAttachments,
-        messageText, collapsed: ref(collapsed), textareaRef,
+        messageText, collapsed: ref(collapsed), textareaRef, markdown,
         effectiveSendMode, canChooseSendMode: ref(false), settingsStore: { getSendMode: 'queue' },
         session: ref({ provider: 'codex', title: 'Test' }),
         getProviderHelpers: () => ({ canSendMessage: () => true }),

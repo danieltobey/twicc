@@ -408,7 +408,7 @@ function handleGlobalKeydown(e) {
     // which makes e.key unreliable across layouts.
     if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyO' && SESSION_CHAT_ROUTES.has(route.name) && isShortcutEnabled(SHORTCUT.AGENT_SETTINGS)) {
         const active = document.activeElement
-        const inTextarea = active?.tagName === 'WA-TEXTAREA' && active.closest('.message-input') !== null
+        const inTextarea = active?.matches('.message-input [data-composer-focus]')
         // The agent-settings popover is identified by .settings-panel-presets,
         // which the global app SettingsPopover (sharing the .settings-popover
         // class) doesn't render.

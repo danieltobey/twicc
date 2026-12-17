@@ -112,7 +112,7 @@ export function focusChatPrimary(retries = 30) {
             ?.dispatchEvent(new CustomEvent('twicc:expand-composer'))
     }
 
-    const target = formTarget || document.querySelector('.message-input wa-textarea')
+    const target = formTarget || document.querySelector('.message-input [data-composer-focus]')
     if (!target) {
         if (retries > 0) setTimeout(() => focusChatPrimary(retries - 1), 50)
         return

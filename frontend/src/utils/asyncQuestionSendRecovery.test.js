@@ -370,6 +370,7 @@ it('production composer sends answers and attachment refs in one frame and keeps
     for (const setting of ['Model', 'PermissionMode', 'Effort', 'Thinking', 'ClaudeInChrome', 'FastMode', 'ContextMax']) {
         deps['selected' + setting] = ref(null); deps['active' + setting] = ref(null)
     }
+    deps.markdown = { applyExternal(text) { deps.messageText.value = text } }
     const send = new Function(...Object.keys(deps), `${source.slice(start, end)}; return handleSend`)(...Object.values(deps))
     await send()
     assert.equal(frames.length, 1)
@@ -488,6 +489,7 @@ function delayedComposer({ sendWsMessage, ...overrides } = {}) {
         emit() {},
         toast: { error: message => errors.push(message), warning: message => assert.fail(message) },
     }
+    deps.markdown = { applyExternal(text) { deps.messageText.value = text } }
     const widget = readFileSync(new URL('../components/message/AsyncQuestions.vue', import.meta.url), 'utf8')
         .split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm, '')
     h.state.getAsyncQuestionDraft = () => h.state.localState.asyncQuestionDrafts.s

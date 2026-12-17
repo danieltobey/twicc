@@ -459,7 +459,7 @@ function closeAndFocusTextarea() {
     // Pre-focus the textarea so vPopoverFocusFix lands focus there after
     // close — without this the focus would fall on a now-hidden element
     // inside the popover.
-    document.querySelector('.message-input wa-textarea')?.focus()
+    document.querySelector('.message-input [data-composer-focus]')?.focus()
     popoverRef.value?.hide()
 }
 
