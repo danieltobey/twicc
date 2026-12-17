@@ -1,6 +1,6 @@
 # Child-to-parent message queue — draft
 
-Status: draft, awaiting review. Daniel requested that subagent responses always queue rather than interrupt.
+Status: on hold at Daniel's request, 2026-12-16. The goal was to improve agent performance and efficiency.
 
 ## Problem
 

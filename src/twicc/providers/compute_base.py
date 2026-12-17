@@ -3604,6 +3604,8 @@ class BaseSessionCompute:
         affected_days: set[str] = set()
         seen_message_ids: set[str] = set()
         last_context_usage: int | None = None
+        token_total = None
+        reasoning_token_total = None
         first_timestamp: datetime | None = None
         last_started_at: datetime | None = None
         last_updated_at: datetime | None = None
@@ -3808,6 +3810,10 @@ class BaseSessionCompute:
             self.compute_item_cost_and_usage(
                 item, parsed, seen_message_ids, last_model,
             )
+            if (delta := getattr(item, 'token_total_delta', None)) is not None:
+                token_total = (token_total or 0) + delta
+            if (delta := getattr(item, 'reasoning_token_delta', None)) is not None:
+                reasoning_token_total = (reasoning_token_total or 0) + delta
             if item.context_usage is not None:
                 last_context_usage = item.context_usage
 
@@ -4208,6 +4214,9 @@ class BaseSessionCompute:
                 'compute_version': self.compute_version,
                 'user_message_count': user_message_count,
                 'context_usage': last_context_usage,
+                'token_total': token_total,
+                'token_total_complete': True,
+                'reasoning_token_total': reasoning_token_total,
                 'cwd': cwd_state.last,
                 **({'stated_cwd': cwd_state.stated} if cwd_state.stated != session.stated_cwd else {}),
                 'cwd_git_branch': last_cwd_git_branch,
@@ -5334,6 +5343,18 @@ class BaseSessionCompute:
             session, [(item, source_texts[item.line_num]) for item in items_only], promote=False,
             metadata=metadata, reused_compressed=reused_compressed, existing_line_nums=set(existing_by_line),
         )
+        # An uncomputed historical session must remain unknown until its full
+        # background recompute supplies a baseline.
+        if start_last_line == 0:
+            session.token_total_complete = True
+        if session.token_total_complete:
+            for item, _ in items_to_create:
+                if item.line_num not in inserted_line_nums:
+                    continue
+                if (delta := getattr(item, 'token_total_delta', None)) is not None:
+                    session.token_total = (session.token_total or 0) + delta
+                if (delta := getattr(item, 'reasoning_token_delta', None)) is not None:
+                    session.reasoning_token_total = (session.reasoning_token_total or 0) + delta
         append_history_facts(session.id, history.facts)
         if async_question_facts:
             from twicc.core.services.async_questions import apply_source_facts
@@ -5609,7 +5630,7 @@ class BaseSessionCompute:
             session.compacted = True
 
         session_update_fields = [
-            "last_offset", "last_line", "mtime", "context_usage",
+            "last_offset", "last_line", "mtime", "context_usage", "token_total", "token_total_complete", "reasoning_token_total",
             "cwd", "cwd_git_branch",
             "git_directory", "git_branch", "model", "slug", "created_at",
             "last_started_at", "last_updated_at", "last_new_content_at", "latest_message_at", "compacted",

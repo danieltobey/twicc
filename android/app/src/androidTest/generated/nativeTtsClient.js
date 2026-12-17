@@ -14901,7 +14901,16 @@ var Oh, kh, Ah, jh, Mh, Nh, Ph = o((() => {
 		"session.list.latestMessage.you": "나:",
 		"session.list.latestMessage.provider": "{provider}:",
 		"session.list.latestMessage.setting": "최근 메시지 표시",
-		"session.list.latestMessage.settingHint": "각 세션 제목 아래에 최근 메시지를 회색 줄로 표시합니다(간략히 보기 제외)."
+		"session.list.latestMessage.settingHint": "각 세션 제목 아래에 최근 메시지를 회색 줄로 표시합니다(간략히 보기 제외).",
+		"session.list.tokens": "토큰 {count}개",
+		"session.list.tokensTooltip": "캐시를 포함한 이 대화의 입력 및 출력 토큰입니다.",
+		"session.list.tokensReasoningTooltip": "캐시를 포함한 이 대화의 입력 및 출력 토큰입니다. 추론: 출력 토큰 {count}개.",
+		"session.list.tokenRate": "초당 {rate} 토큰",
+		"session.list.tokenRateTooltip": "네트워크와 전달 지연을 포함한 최근 측정 출력 속도입니다. ({date})",
+		"session.list.tokenRateUnavailable": "— 토큰/초",
+		"session.list.tokenRateUnavailableTooltip": "이 대화에 사용할 수 있는 신뢰할 만한 측정값이 없습니다.",
+		"session.list.tokensUnavailable": "— 토큰",
+		"session.list.tokensUnavailableTooltip": "아직 토큰 사용량을 확인할 수 없습니다."
 	};
 })), yg = /* @__PURE__ */ c({ default: () => _g }), bg = o((() => {
 	vg();

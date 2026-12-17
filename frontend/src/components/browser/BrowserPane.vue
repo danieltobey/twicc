@@ -135,6 +135,9 @@ const navStack = ref([])
 const navIndex = ref(-1)
 const NAV_STACK_MAX = 200
 let companionOrigin = null
+let companionDocumentId = null
+let loadCheckSequence = 0
+let pendingLoadCheck = null
 let helloGraceTimer = null
 // True once a companion connected: the fallback stack froze during that
 // session, so it must be reset when the pane later degrades to fallback mode.
@@ -147,10 +150,28 @@ function sendToCompanion(message) {
 }
 
 function clearHelloGraceTimer() {
+    pendingLoadCheck = null
     if (helloGraceTimer) {
         clearTimeout(helloGraceTimer)
         helloGraceTimer = null
     }
+}
+
+function resetCompanionPage(reason) {
+    resetSelectArea()
+    pageErrors.value = []
+    pageErrorTotal.value = 0
+    rejectPendingCapture(reason)
+}
+
+function waitForCompanion() {
+    companionStatus.value = 'waiting'
+    if (!hadCompanion) return
+    // The fallback stack predates companion-mode navigation. Start it from
+    // the current URL before the toolbar can use it, even during the wait.
+    hadCompanion = false
+    urlHistory.value = currentUrl.value ? [currentUrl.value] : []
+    historyIndex.value = urlHistory.value.length - 1
 }
 
 function onWindowMessage(event) {
@@ -162,15 +183,10 @@ function onWindowMessage(event) {
     if (!isCompanionMessage(data)) return
     if (data.type === 'hello') {
         companionOrigin = event.origin
+        companionDocumentId = typeof data.documentId === 'string' ? data.documentId : null
         companionStatus.value = 'present'
         hadCompanion = true
-        // A hello means a fresh document — any select-area overlay died with
-        // the old one, so the host flag must not claim the mode is still on.
-        resetSelectArea()
-        // Fresh document → the previous page's errors are gone.
-        pageErrors.value = []
-        pageErrorTotal.value = 0
-        rejectPendingCapture(t('browser.capture.errors.pageReloaded'))
+        resetCompanionPage(t('browser.capture.errors.pageReloaded'))
         clearHelloGraceTimer()
         // A connected companion is definitive proof the page is reachable and
         // embeddable — drop any banner a slower/raced probe put up.
@@ -180,6 +196,16 @@ function onWindowMessage(event) {
     }
     if (event.origin !== companionOrigin) return
     if (data.type === 'state') {
+        if (data.loadCheck !== undefined && data.loadCheck !== pendingLoadCheck) return
+        if (companionStatus.value === 'waiting') {
+            // A modern companion echoes the check for this load. An older one
+            // responds to the same ACK with its usual, untagged state.
+            if (pendingLoadCheck === null || (companionDocumentId !== null && data.loadCheck !== pendingLoadCheck)) return
+            clearHelloGraceTimer()
+            companionStatus.value = 'present'
+            hadCompanion = true
+            probeResult.value = null
+        }
         // The embedded page is untrusted: only adopt plain http(s) URLs. A
         // hostile page could report a javascript:/data: string that would
         // otherwise reach the UNsandboxed iframe src on a later fallback
@@ -254,22 +280,9 @@ function onWindowMessage(event) {
         // on `active` anyway against stale messages mid-teardown.
         if (props.active) emit('interact')
     } else if (data.type === 'bye') {
-        // Document going away (navigation / reload). Undetermined until the
-        // next document says hello or the post-load grace period expires.
-        companionStatus.value = 'waiting'
-        resetSelectArea()
-        pageErrors.value = []
-        pageErrorTotal.value = 0
-        rejectPendingCapture(t('browser.capture.errors.pageNavigating'))
-        // The frozen pre-companion stack becomes reachable the moment we
-        // leave 'present' — and this waiting window is exactly when users
-        // click Back ("page is taking too long"). Reset it NOW; clearing
-        // hadCompanion makes the absent-transition reset a pure lost-bye
-        // safety net (it must not re-wipe valid toolbar entries the user
-        // accumulates during the waiting window).
-        hadCompanion = false
-        urlHistory.value = currentUrl.value ? [currentUrl.value] : []
-        historyIndex.value = urlHistory.value.length - 1
+        if ((data.documentId ?? null) !== companionDocumentId) return
+        waitForCompanion()
+        resetCompanionPage(t('browser.capture.errors.pageNavigating'))
     }
 }
 
@@ -390,6 +403,8 @@ function showFrame(url) {
     loading.value = true
     companionStatus.value = 'waiting'
     clearHelloGraceTimer()
+    companionOrigin = null
+    companionDocumentId = null
     probeResult.value = null // clear a stale diagnosis right away
     probeCurrentUrl()
     persistUrlDebounced()
@@ -481,6 +496,7 @@ function clearBrowser() {
     loading.value = false
     companionStatus.value = 'absent'
     companionOrigin = null
+    companionDocumentId = null
     hadCompanion = false
     urlHistory.value = []
     historyIndex.value = -1
@@ -498,33 +514,26 @@ function onAddressSubmit() {
     navigate(inputUrl.value)
 }
 
-function onFrameLoad() {
+function onFrameLoad(event) {
+    if (event.target !== frameEl.value || !currentUrl.value) return
     // Fires even for framing-refused pages (the error document loads) — it
     // only means "network settled", not "content visible".
     loading.value = false
-    // Presence: a companion's hello normally arrives BEFORE load (deferred
-    // scripts run first). If it hasn't by now, give slow injectors a short
-    // grace, then declare absence. The probe re-runs on absence so a dead
-    // server is diagnosed even on companion-mode navigations (which skip
-    // showFrame and its probe call).
-    // Staying 'present' here trusts that a cross-document navigation reset us
-    // to 'waiting' via the old document's bye first (reliable for normal
-    // in-frame navigations). We can't observe load-start on a cross-origin
-    // frame, so a genuinely lost bye is the one case this can't self-heal —
-    // an accepted limit of the cross-origin model (recovered by a TwiCC reload).
-    if (companionStatus.value === 'present') return
+    // A departing document's bye may not reach this pane. Check the loaded
+    // document even if the previous one was connected. A fresh hello can also
+    // connect, including after a cross-origin move or a slow script injection.
     clearHelloGraceTimer()
+    waitForCompanion()
+    if (companionOrigin !== null) {
+        pendingLoadCheck = ++loadCheckSequence
+        sendToCompanion(hostMessage('ack', { loadCheck: pendingLoadCheck }))
+    }
     helloGraceTimer = setTimeout(() => {
-        helloGraceTimer = null
+        clearHelloGraceTimer()
         companionStatus.value = 'absent'
-        if (hadCompanion) {
-            // The fallback stack froze during the companion session — its
-            // entries predate it, and Back would jump to a long-gone page.
-            // Restart from the current URL: an honest degraded state.
-            hadCompanion = false
-            urlHistory.value = currentUrl.value ? [currentUrl.value] : []
-            historyIndex.value = urlHistory.value.length - 1
-        }
+        companionOrigin = null
+        companionDocumentId = null
+        resetCompanionPage(t('browser.capture.errors.pageReloaded'))
         probeCurrentUrl()
     }, HELLO_GRACE_MS)
 }

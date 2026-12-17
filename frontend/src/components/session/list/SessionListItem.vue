@@ -1006,7 +1006,17 @@ function handleMenuSelect(event) {
             <!-- Meta row (not shown for draft sessions, hidden in compact mode) -->
             <div v-if="!compactView && !session.draft" class="session-meta" :class="{ 'session-meta--no-cost': !showCosts }">
                 <template v-if="showCosts">
-                    <CostDisplay :id="rowId('session-cost')" :cost="session.total_cost" class="session-cost" />
+                    <span class="session-cost">
+                    <CostDisplay :id="rowId('session-cost')" :cost="session.total_cost" />
+                    <span v-if="session.token_total != null" :id="rowId('session-tokens')">{{ $t('session.list.tokens', { count: new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(session.token_total) }) }}</span>
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="session.token_total != null" :for="rowId('session-tokens')">{{ session.reasoning_token_total == null ? $t('session.list.tokensTooltip') : $t('session.list.tokensReasoningTooltip', { count: new Intl.NumberFormat(locale).format(session.reasoning_token_total) }) }}</AppTooltip>
+                    <span v-else :id="rowId('session-tokens-unavailable')">{{ $t('session.list.tokensUnavailable') }}</span>
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="session.token_total == null" :for="rowId('session-tokens-unavailable')">{{ $t('session.list.tokensUnavailableTooltip') }}</AppTooltip>
+                    <span v-if="session.output_token_rate != null" :id="rowId('session-token-rate')">{{ $t('session.list.tokenRate', { rate: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(session.output_token_rate) }) }}</span>
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="session.output_token_rate != null" :for="rowId('session-token-rate')">{{ $t('session.list.tokenRateTooltip', { date: session.output_token_rate_at ? formatDate(Date.parse(session.output_token_rate_at) / 1000, { smart: true }) : '—' }) }}</AppTooltip>
+                    <span v-else :id="rowId('session-token-rate-unavailable')">{{ $t('session.list.tokenRateUnavailable') }}</span>
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="session.output_token_rate == null" :for="rowId('session-token-rate-unavailable')">{{ $t('session.list.tokenRateUnavailableTooltip') }}</AppTooltip>
+                    </span>
                     <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('session-cost')">{{ $t('session.stats.cost.tooltip') }}</AppTooltip>
                 </template>
 
@@ -1596,7 +1606,7 @@ function handleMenuSelect(event) {
 
 .session-meta {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) max-content;
     align-items: center;
     justify-items: start;
     gap: var(--wa-space-xs);
@@ -1615,9 +1625,15 @@ function handleMenuSelect(event) {
 
 .session-mtime {
     justify-self: end;
+    white-space: nowrap;
 }
 .session-cost {
-    justify-self: center;
+    justify-self: stretch;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+.session-cost > span {
+    white-space: nowrap;
 }
 
 .session-meta--no-cost {

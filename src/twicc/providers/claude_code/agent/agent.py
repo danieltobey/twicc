@@ -2936,6 +2936,8 @@ class ClaudeCodeAgent(BaseAgent):
 
         # State variables when streaming is about assistant messages and thinking
         current_stream_message_id: str | None = None
+        output_started_at: float | None = None
+        output_tokens: int | None = None
         current_stream_block_index: int | None = None
         current_stream_block_type: str | None = None
         # Fallback: if AssistantMessage arrives after content_block_stop,
@@ -2976,6 +2978,12 @@ class ClaudeCodeAgent(BaseAgent):
                 # finished session in ASSISTANT_TURN forever.
                 if msg is None:
                     continue
+
+                # A result ends the turn even when its stream was interrupted.
+                # Late fragments must never extend that message's measurement.
+                if isinstance(msg, ResultMessage):
+                    output_started_at = None
+                    output_tokens = None
 
                 if isinstance(msg, RateLimitEvent):
                     self._note_rate_limit(msg.rate_limit_info)
@@ -3047,6 +3055,8 @@ class ClaudeCodeAgent(BaseAgent):
                         ):
                             # entering a new streaming message with id
                             current_stream_message_id = message_id
+                            output_started_at = time.monotonic() if msg.parent_tool_use_id is None else None
+                            output_tokens = None
                         case "content_block_start" if (
                             current_stream_message_id
                             and (block_index := event.get("index")) is not None
@@ -3097,8 +3107,31 @@ class ClaudeCodeAgent(BaseAgent):
                             last_finished_block_type = current_stream_block_type
                             current_stream_block_index = None
                             current_stream_block_type = None
+                        case "message_delta" if (msg.parent_tool_use_id is None and output_started_at is not None
+                                                  and isinstance(usage := event.get("usage"), dict)):
+                            count = usage.get("output_tokens")
+                            if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+                                output_tokens = count
                         case "message_stop" if current_stream_message_id:
+                            if msg.parent_tool_use_id is None and output_started_at is not None and output_tokens is not None:
+                                elapsed = time.monotonic() - output_started_at
+                                if elapsed >= 1 and output_tokens >= 20:
+                                    from twicc.providers.db_writer import broadcast_session_updated, run_under_db_write_lock
+                                    from twicc.core.models import Session
+
+                                    async def save_rate():
+                                        await sync_to_async(Session.objects.filter(pk=self.session_id).update)(
+                                            output_token_rate=output_tokens / elapsed, output_token_rate_at=datetime.now(UTC),
+                                        )
+
+                                    try:
+                                        await run_under_db_write_lock(save_rate)
+                                        await broadcast_session_updated(self.session_id)
+                                    except Exception:
+                                        logger.exception("Could not save output throughput for session %s", self.session_id)
                             current_stream_message_id = None
+                            output_started_at = None
+                            output_tokens = None
                             last_finished_block_index = None
                             last_finished_block_type = None
 

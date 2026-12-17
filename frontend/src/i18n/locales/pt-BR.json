@@ -5156,5 +5156,14 @@
     "session.list.latestMessage.you": "Você:",
     "session.list.latestMessage.provider": "{provider}:",
     "session.list.latestMessage.setting": "Mostrar a última mensagem",
-    "session.list.latestMessage.settingHint": "Uma linha cinza sob o título de cada sessão com a última mensagem (não na visualização compacta)."
+    "session.list.latestMessage.settingHint": "Uma linha cinza sob o título de cada sessão com a última mensagem (não na visualização compacta).",
+    "session.list.tokens": "{count} tokens",
+    "session.list.tokensTooltip": "Tokens de entrada e saída desta conversa, incluindo cache.",
+    "session.list.tokensReasoningTooltip": "Tokens de entrada e saída desta conversa, incluindo cache. Raciocínio: {count} tokens de saída.",
+    "session.list.tokenRate": "{rate} tokens/s",
+    "session.list.tokenRateTooltip": "Taxa de saída medida mais recente, incluindo latência de rede e entrega. ({date})",
+    "session.list.tokenRateUnavailable": "— tokens/s",
+    "session.list.tokenRateUnavailableTooltip": "Nenhuma medição confiável disponível para esta conversa.",
+    "session.list.tokensUnavailable": "— tokens",
+    "session.list.tokensUnavailableTooltip": "O uso de tokens ainda não está disponível."
 }

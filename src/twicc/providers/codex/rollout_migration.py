@@ -391,6 +391,8 @@ def _begin_replace_codex_history(job: ReplaceCodexHistoryJob) -> None:
     Session.objects.filter(id=job.session_id).update(
         last_offset=0, last_line=0, compressed_size=None, tasks={}, search_version=None, compute_version=None,
         items_cost_computed_through_at=None, user_message_count=0,
+        token_total=None, reasoning_token_total=None, token_total_complete=False,
+        output_token_rate=None, output_token_rate_at=None,
         history_epoch=F("history_epoch") + 1, content_storage_version=None, plaintext_verified_epoch=None,
     )
     from twicc.core.services.timeline_decisions import invalidate_semantic_decisions

@@ -8,7 +8,7 @@
 // in-page modes (select-area element outline).
 //
 // Trust model: the embedder is unknown at load time, so the initial `hello`
-// is payload-free and posted to '*'. The page URL only flows AFTER the host
+// carries only an ephemeral document ID and is posted to '*'. The page URL only flows AFTER the host
 // acks, targeted at the acked origin; commands are only honoured from it.
 // Loaded outside a frame (or twice), the script does nothing.
 import { createElementPicker } from '../element-select/picker'
@@ -29,6 +29,7 @@ if (window.parent !== window && !window.__twiccBrowserCompanion) {
 }
 
 function install() {
+    const documentId = crypto.getRandomValues(new Uint32Array(2)).join('-')
     let hostOrigin = null
     let stateScheduled = false
 
@@ -137,6 +138,10 @@ function install() {
         const message = event.data
         if (message.type === 'ack') {
             hostOrigin = event.origin
+            if (Number.isSafeInteger(message.loadCheck)) {
+                post(companionMessage('state', { ...currentState(), loadCheck: message.loadCheck }), hostOrigin)
+                return
+            }
             scheduleState()
             // Flush any errors captured before the host connected.
             if (errorLog.length) scheduleErrorPost()
@@ -312,11 +317,10 @@ function install() {
     window.addEventListener('pointerdown', reportInteraction, true)
     window.addEventListener('keydown', reportInteraction, true)
 
-    // Distinguish "navigating away" from "companion never present": the host
-    // flips to 'waiting' on bye and only declares absence after a post-load
-    // grace period with no hello.
+    // The host can show the transition before load. A delayed bye must never
+    // clear the connection to the replacement document.
     window.addEventListener('pagehide', () => {
-        if (hostOrigin) post(companionMessage('bye'), hostOrigin)
+        if (hostOrigin) post(companionMessage('bye', { documentId }), hostOrigin)
     })
 
     // bfcache restore: the host may have been remounted meanwhile — redo the
@@ -324,8 +328,8 @@ function install() {
     window.addEventListener('pageshow', (event) => {
         if (!event.persisted) return
         hostOrigin = null
-        post(companionMessage('hello'), '*')
+        post(companionMessage('hello', { documentId }), '*')
     })
 
-    post(companionMessage('hello'), '*')
+    post(companionMessage('hello', { documentId }), '*')
 }

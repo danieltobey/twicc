@@ -4952,6 +4952,15 @@ class CodexSessionCompute(BaseSessionCompute):
             return
 
         token_usage = to_token_usage(last_usage)
+        if session_id not in self._fork_fields:
+            self._fork_fields[session_id] = self._live_fork_fields(session_id)
+        # Copied parent lines still advance the dedup cursor above, but do
+        # not contribute to this chat's own usage totals.
+        if not is_copied_history(self._fork_fields[session_id], parsed_json) and (total_tokens := sum(token_usage)):
+            item.token_total_delta = total_tokens
+            reasoning = last_usage.get("reasoning_output_tokens")
+            if isinstance(reasoning, int) and not isinstance(reasoning, bool) and reasoning >= 0:
+                item.reasoning_token_delta = reasoning
         item.context_usage = calculate_line_context_usage(token_usage)
 
         if not current_model or item.timestamp is None:

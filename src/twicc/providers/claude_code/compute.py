@@ -2706,6 +2706,7 @@ class ClaudeCodeSessionCompute(BaseSessionCompute):
         # Claude Code writes multiple JSONL lines per API call when streaming).
         if msg_id and msg_id not in seen_message_ids:
             seen_message_ids.add(msg_id)
+            item.token_total_delta = sum(token_usage)
             model_info = extract_model_info(message.get("model", ""))
             if model_info:
                 model_id = f"anthropic/claude-{model_info.family}-{model_info.version}"

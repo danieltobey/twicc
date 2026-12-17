@@ -261,6 +261,10 @@ def serialize_session(session, *, artifacts_root=None):
         "unavailable_reason": session.unavailable_reason,
         # Cost and context usage fields
         "context_usage": session.context_usage,  # Current context usage in tokens
+        "token_total": session.token_total,
+        "reasoning_token_total": session.reasoning_token_total,
+        "output_token_rate": session.output_token_rate,
+        "output_token_rate_at": session.output_token_rate_at.isoformat() if session.output_token_rate_at else None,
         "self_cost": float(session.self_cost) if session.self_cost else None,  # Own items cost in USD
         "subagents_cost": float(session.subagents_cost) if session.subagents_cost else None,  # Sum of subagents cost
         "total_cost": float(session.total_cost) if session.total_cost else None,  # Total cost in USD

@@ -5156,5 +5156,14 @@
     "session.list.latestMessage.you": "Du:",
     "session.list.latestMessage.provider": "{provider}:",
     "session.list.latestMessage.setting": "Letzte Nachricht anzeigen",
-    "session.list.latestMessage.settingHint": "Eine graue Zeile unter dem Titel jeder Sitzung mit ihrer letzten Nachricht (nicht in der kompakten Ansicht)."
+    "session.list.latestMessage.settingHint": "Eine graue Zeile unter dem Titel jeder Sitzung mit ihrer letzten Nachricht (nicht in der kompakten Ansicht).",
+    "session.list.tokens": "{count} Token",
+    "session.list.tokensTooltip": "Eigene Eingabe- und Ausgabetoken einschließlich Cache.",
+    "session.list.tokensReasoningTooltip": "Eigene Eingabe- und Ausgabetoken einschließlich Cache. Denken: {count} Ausgabetoken.",
+    "session.list.tokenRate": "{rate} Token/s",
+    "session.list.tokenRateTooltip": "Zuletzt gemessener Ausgabedurchsatz einschließlich Netzwerk- und Übertragungslatenz. ({date})",
+    "session.list.tokenRateUnavailable": "— Token/s",
+    "session.list.tokenRateUnavailableTooltip": "Keine zuverlässige Messung für diesen Chat verfügbar.",
+    "session.list.tokensUnavailable": "— Token",
+    "session.list.tokensUnavailableTooltip": "Noch keine Token-Nutzung verfügbar."
 }

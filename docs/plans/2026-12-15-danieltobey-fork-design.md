@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 22. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46 in research.**
+Status: **revision 23. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46 implemented.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -820,13 +820,34 @@ Daniel declined a cost-share estimate of per-chat quota usage.
 
 Daniel declined estimated per-chat credit and quota usage.
 
-### F46. Per-chat token use and generation speed — research 2026-12-16
+### F46. Per-chat token use and generation speed — implemented 2026-12-16
 
-Daniel requested token usage and thinking-token speed alongside chat-list price.
-Codex reports reasoning-token counts as part of output usage. Claude's usage
-does not separately identify thinking tokens. Neither provider exposes raw
-thinking-token timing in the inspected live data. Research continues into
-available output throughput and its measurement boundaries.
+- Show each chat's own cumulative provider-reported token usage alongside price,
+  counting cached input once and output once. Codex's separately reported
+  reasoning tokens are a subset of output; Claude does not report a separate
+  thinking total. Identify unavailable data rather than presenting it as zero.
+- Show a recent measured output-token rate only when provider usage can be
+  paired with a measured generation interval. Label it as output throughput,
+  including network and delivery latency, not model compute speed. Never use
+  session or turn lifetime, tool wait time, or reasoning-summary text to infer
+  speed. Codex rate is unavailable where reliable call boundaries are absent.
+  For Claude, measure from the streamed message start to stop and pair the
+  provider's output count with that interval; require at least 20 output tokens
+  and one second. Retain the last valid sample and show its time in the tooltip.
+- Compute totals incrementally and backfill stored chats in background; deduplicate
+  provider usage, exclude copied Codex fork history, and handle restarts. Keep list rendering independent of transcript
+  size and retain no unbounded stream history. No new setting.
+- Verify both providers' duplicate and cached usage, historical recompute and
+  restart behavior, unavailable rates and measured interval pairing, plus list
+  display and localization.
+
+### Browser companion connection status
+
+- The plug reflects the currently loaded Browser document. After navigation
+  from an instrumented page to a page without the companion, it enters the
+  checking state and then shows the setup hint where applicable, even if the
+  departing document's signal was missed. Navigating back to an instrumented
+  page reconnects. Check both address-bar navigation and links inside the page.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 

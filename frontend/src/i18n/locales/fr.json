@@ -5156,5 +5156,14 @@
     "session.list.latestMessage.you": "Vous :",
     "session.list.latestMessage.provider": "{provider} :",
     "session.list.latestMessage.setting": "Afficher le dernier message",
-    "session.list.latestMessage.settingHint": "Une ligne grise sous le titre de chaque session avec son dernier message (pas en vue compacte)."
+    "session.list.latestMessage.settingHint": "Une ligne grise sous le titre de chaque session avec son dernier message (pas en vue compacte).",
+    "session.list.tokens": "{count} jetons",
+    "session.list.tokensTooltip": "Jetons entrants et sortants de cette conversation, cache compris.",
+    "session.list.tokensReasoningTooltip": "Jetons entrants et sortants de cette conversation, cache compris. Raisonnement : {count} jetons sortants.",
+    "session.list.tokenRate": "{rate} jetons/s",
+    "session.list.tokenRateTooltip": "Dernier débit de sortie mesuré, latence réseau et de livraison comprise. ({date})",
+    "session.list.tokenRateUnavailable": "— jetons/s",
+    "session.list.tokenRateUnavailableTooltip": "Aucune mesure fiable disponible pour cette conversation.",
+    "session.list.tokensUnavailable": "— jetons",
+    "session.list.tokensUnavailableTooltip": "Aucune utilisation de jetons disponible pour le moment."
 }

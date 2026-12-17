@@ -3238,6 +3238,13 @@ def _apply_update_session_payload(payload: UpdateSessionPayload, *, prepared=_UN
         if payload.reset_compute_version and payload.session.compute_version is not None:
             payload.session.compute_version = None
             update_fields.append("compute_version")
+        if payload.reset_compute_version and payload.items:
+            # Raw append does not compute usage. Do not expose a partial total
+            # or let live ingestion extend it before the background rebuild.
+            payload.session.token_total = None
+            payload.session.reasoning_token_total = None
+            payload.session.token_total_complete = False
+            update_fields.extend(("token_total", "reasoning_token_total", "token_total_complete"))
         payload.session.save(update_fields=update_fields)
 
         apply_contribution_changes([], [], before_sessions=[before_session],
