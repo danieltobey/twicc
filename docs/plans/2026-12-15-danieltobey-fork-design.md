@@ -716,6 +716,11 @@ visible side effect. Check the explanation, exact command, and approval controls
 Exercise the same presentation with non-shell approvals, with an overlong explanation,
 and with a request that carries no agent-written explanation.
 
+Claude's real Bash approval was checked 2026-12-16. Daniel saw the explanation,
+command and controls, approved it, and the command printed the expected text.
+The description was specified in the test prompt. A real Codex approval and
+agent-generated explanation remain to be checked.
+
 ### F42. Live agent and tool activity in the chat indicator *(fork)* — approved and implemented 2026-12-16
 
 1. While the agent is working, the existing chat indicator shows two live counts,
