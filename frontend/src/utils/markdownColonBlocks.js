@@ -30,6 +30,8 @@
 // `md-container-<type>` class, slugified (a class is an HTML attribute, and the
 // label is arbitrary text).
 
+import { spawnedSessionSenderSuffix } from './spawnedSessionReport.js'
+
 const COLON = 0x3A /* : */
 const SPACE = 0x20
 const TAB = 0x09
@@ -148,8 +150,14 @@ export function installColonBlocks(md) {
     }
     md.renderer.rules.container_close = () => '</div>'
 
-    md.renderer.rules.colon_line = (tokens, idx) => {
+    md.renderer.rules.colon_line = (tokens, idx, _options, env) => {
         const token = tokens[idx]
-        return `<div class="${classAttr('md-line', token.meta.type)}">${md.renderInline(token.info)}</div>`
+        const senderLabel = env?.spawnedSessionSenderLabel
+        const senderSuffix = senderLabel && token.level === 0 && token.map[0] === 0
+            ? spawnedSessionSenderSuffix(`:: ${token.info}`) : null
+        const label = senderSuffix
+            ? `${md.utils.escapeHtml(senderLabel)} ${md.renderInline(senderSuffix)}`
+            : md.renderInline(token.info)
+        return `<div class="${classAttr('md-line', token.meta.type)}">${label}</div>`
     }
 }

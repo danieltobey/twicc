@@ -75,7 +75,7 @@ import { isShortcutEnabled } from '../../../utils/shortcutGate'
 import { chatRowClasses } from '../../../utils/chatRowClasses.js'
 import { arrivalGradient, createMessageArrivalSampler } from '../../../utils/messageArrival.js'
 import { chatColumnStyle } from '../../../utils/chatColumn.js'
-import { collectChatActivity, getChatActivityDescendants } from '../../../utils/chatLiveActivity.js'
+import { collectChatActivity, getChatActivityChildren } from '../../../utils/chatLiveActivity.js'
 
 // All states should animate for the bottom process indicator
 const BOTTOM_INDICATOR_ANIMATE_STATES = ['assistant_turn', 'user_turn', 'dead']
@@ -301,7 +301,7 @@ const dockedActivityIndex = computed(() => {
 })
 const dockedActivity = computed(() => sessionRows.value[dockedActivityIndex.value])
 const liveActivity = computed(() => collectChatActivity(
-    store.processStates, props.sessionId, getChatActivityDescendants(store, props.sessionId),
+    store.processStates, props.sessionId, getChatActivityChildren(store, props.sessionId),
     store.hiddenProcessActivity[props.sessionId]))
 const readLiveActivity = () => liveActivity.value
 const showLiveActivity = computed(() => {
@@ -577,7 +577,16 @@ function gotoPendingRequest() {
 const showVirtualScroller = computed(() => {
     return !unavailableReason.value && !isComputePending.value && !hasError.value && !isLoading.value && (sessionRows.value.length > 0)
 })
-const showChatActivity = computed(() => showVirtualScroller.value && (dockedActivity.value || showLiveActivity.value))
+const showDockedActivity = computed(() => {
+    if (!dockedActivity.value || !dockedWorking.value) return !!dockedActivity.value
+    if (thinkingSubagents.value) return false
+    const process = processState.value
+    // Claude can hold its turn for deeper native agents. Its general-purpose
+    // label includes those holds even after the last direct child has stopped.
+    return process?.label_ui_message?.key !== 'backend.claude.waiting_subagents'
+        || process.activity === undefined || !!process.activity?.agent || !!process.pending_requests?.length
+})
+const showChatActivity = computed(() => showVirtualScroller.value && (showDockedActivity.value || showLiveActivity.value))
 
 // The skeleton covers the load and the initial positioning (one instance per reveal
 // phase), never with a callout, the error panel or an empty session.
@@ -2906,7 +2915,7 @@ defineExpose({
                 :class="{ 'initial-scrolling': reveal.hidden.value, 'has-navigation': navigation.hasNavigation.value }">
                 <div class="chat-activity-line">
                     <SessionItem
-                        v-if="dockedActivity && !(dockedWorking && thinkingSubagents)"
+                        v-if="showDockedActivity"
                         :key="sessionId + ':' + dockedActivity.lineNum"
                         :content="getParsedContent(dockedActivity)"
                         :kind="dockedActivity.kind"
@@ -2920,7 +2929,7 @@ defineExpose({
                     />
                     <WorkingAssistantMessage v-if="thinkingSubagents" :session-id="sessionId" :thinking-subagents="thinkingSubagents" />
                     <ChatLiveActivity v-if="showLiveActivity" :key="sessionId" :read-activity="readLiveActivity"
-                        :cover-status="thinkingSubagents > 0 || (dockedWorking && !processState?.pending_requests?.length)" />
+                        :cover-status="thinkingSubagents > 0 || (dockedWorking && showDockedActivity && !processState?.pending_requests?.length)" />
                 </div>
             </div>
 

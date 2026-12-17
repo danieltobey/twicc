@@ -687,16 +687,48 @@ class ClaudeCodeAgent(BaseAgent):
         return [
             current.get(task_id, AgentActivity(task_id, name=preview(description)))
             for task_id, description in (*self._live_background_tasks.items(), *self._activity_foreground_agents.items())
+            if task_id not in self._activity_nested_agents
         ]
 
-    def activity_background_tools(self) -> list[ToolActivity]:
-        return [
-            ToolActivity(shell.tool_use_id or f"shell:{task_id}", "Bash", preview(shell.command or shell.description))
-            for task_id, shell in self._live_shell_tasks.items() if shell.backgrounded
-        ]
+    def activity_excluded_native_count(self) -> int:
+        return len(self._activity_nested_agents.intersection(self._live_background_tasks))
 
-    def _note_activity_tool(self, tool_id: str, name: str, data: dict) -> None:
+    def _activity_shell_owner(self, shell: _ShellTask) -> str | None:
+        if shell.owner is ShellOwner.MAIN:
+            return self.session_id
+        if (shell.owner_ref and shell.owner_ref not in self._activity_nested_agents
+                and shell.owner_ref not in self._activity_nested_launches):
+            return shell.owner_ref
+        return None
+
+    def activity_background_tools(self) -> tuple[list[tuple[str, ToolActivity]], int]:
+        tools = []
+        excluded = 0
+        for task_id, shell in self._live_shell_tasks.items():
+            if not shell.backgrounded:
+                continue
+            owner = self._activity_shell_owner(shell)
+            if owner is None:
+                excluded += 1
+                continue
+            identifier = shell.tool_use_id or f"shell:{task_id}"
+            if owner != self.session_id:
+                identifier = f"{owner}:{identifier}"
+            tools.append((owner, ToolActivity(identifier, "Bash", preview(shell.command or shell.description))))
+        return tools, excluded
+
+    def _note_activity_tool(self, tool_id: str, name: str, data: dict, *, owner: str | None = None) -> None:
+        owner = owner or self.session_id
         if name in ("Agent", "Task"):
+            if owner != self.session_id:
+                if task_id := self._agent_by_tool_use.get(tool_id):
+                    if task_id not in self._activity_nested_agents:
+                        self._activity_nested_agents.add(task_id)
+                        self._live_activity.clear_agent(task_id)
+                        self._schedule_activity_refresh()
+                else:
+                    self._activity_nested_launches.add(tool_id)
+                return
             if tool_id in self._agent_by_tool_use or tool_id in self._activity_foreground_agents:
                 return
             if data or tool_id not in self._activity_agent_launches:
@@ -706,15 +738,22 @@ class ClaudeCodeAgent(BaseAgent):
                 )
         if name == "mcp__twicc__create_session":
             return
-        if self._live_activity.tool(self.session_id, tool_id, name, filter_tool_input(name, data)):
+        if owner != self.session_id and (
+            owner in self._activity_nested_agents
+            or owner not in self._live_background_tasks and owner not in self._activity_foreground_agents
+        ):
+            return
+        owner = self._activity_tool_owners.setdefault(tool_id, owner)
+        if self._live_activity.tool(owner, tool_id, name, filter_tool_input(name, data)):
             self._schedule_activity_refresh()
 
-    def _complete_activity_tool(self, tool_id: str, response: object) -> None:
+    def _complete_activity_tool(self, tool_id: str, response: object, *, owner: str | None = None) -> None:
         if self._activity_foreground_agents.pop(tool_id, None) is not None:
             self._live_activity.clear_agent(tool_id)
             self._schedule_activity_refresh()
         self._activity_agent_launches.pop(tool_id, None)
-        if self._live_activity.complete_tool(self.session_id, tool_id, text_parts(response)):
+        owner = self._activity_tool_owners.pop(tool_id, owner or self.session_id)
+        if self._live_activity.complete_tool(owner, tool_id, text_parts(response)):
             self._schedule_activity_refresh()
 
     def _note_activity_message(self, msg: object) -> None:
@@ -723,11 +762,14 @@ class ClaudeCodeAgent(BaseAgent):
             owner = self.session_id
             if parent_id:
                 owner = self._agent_by_tool_use.get(parent_id, parent_id)
+                if parent_id in self._activity_nested_launches or owner in self._activity_nested_agents:
+                    return
                 if owner == parent_id and parent_id in self._activity_agent_launches:
                     name, model, effort = self._activity_agent_launches[parent_id]
                     self._activity_foreground_agents[parent_id] = name or ""
                     self._live_activity.note_agent(owner, name=name, model=model, effort=effort)
                     self._live_activity.discard_tool(self.session_id, parent_id)
+                    self._activity_tool_owners.pop(parent_id, None)
                 elif owner not in self._live_background_tasks and owner not in self._activity_foreground_agents:
                     return
             self._live_activity.note_agent(owner, model=msg.model)
@@ -736,12 +778,14 @@ class ClaudeCodeAgent(BaseAgent):
                 self._live_activity.note_message(owner, msg.message_id or msg.uuid, text)
             for block in msg.content:
                 if isinstance(block, ToolUseBlock) and isinstance(block.input, dict):
-                    self._note_activity_tool(block.id, block.name, block.input)
+                    self._note_activity_tool(block.id, block.name, block.input, owner=owner)
             self._schedule_activity_refresh()
         elif isinstance(msg, UserMessage) and isinstance(msg.content, list):
+            parent_id = msg.parent_tool_use_id
+            owner = self._agent_by_tool_use.get(parent_id, parent_id) if parent_id else self.session_id
             for block in msg.content:
                 if isinstance(block, ToolResultBlock):
-                    self._complete_activity_tool(block.tool_use_id, block.content)
+                    self._complete_activity_tool(block.tool_use_id, block.content, owner=owner)
 
     async def discard_active_tool(self, tool_use_id: str) -> bool:
         """Remove an active-tool entry by id and broadcast if it existed.
@@ -1353,7 +1397,7 @@ class ClaudeCodeAgent(BaseAgent):
                 tool_name = input_data.get("tool_name", "") or ""
                 tool_input = input_data.get("tool_input")
                 if tool_use_id and tool_name and isinstance(tool_input, dict):
-                    self._note_activity_tool(tool_use_id, tool_name, tool_input)
+                    self._note_activity_tool(tool_use_id, tool_name, tool_input, owner=input_data.get("agent_id"))
                 # Deny the recurring ``rg -r<letter>`` mistake (``-r`` is
                 # ``--replace``, not ``--recursive``) so the call is re-run
                 # without the glued ``r``. Applies to subagent Bash too.
@@ -1385,7 +1429,9 @@ class ClaudeCodeAgent(BaseAgent):
 
             async def _post_tool_use(input_data: dict, tool_use_id: str | None, context: Any) -> dict:
                 if tool_use_id:
-                    self._complete_activity_tool(tool_use_id, input_data.get("tool_response") or input_data.get("error"))
+                    self._complete_activity_tool(
+                        tool_use_id, input_data.get("tool_response") or input_data.get("error"), owner=input_data.get("agent_id"),
+                    )
                 if tool_use_id and tool_use_id in self._active_tools:
                     self._active_tools.pop(tool_use_id, None)
                     # event = input_data.get("hook_event_name", "PostToolUse")
@@ -1974,6 +2020,9 @@ class ClaudeCodeAgent(BaseAgent):
         self._agent_by_tool_use: dict[str, str] = {}
         self._activity_agent_launches: dict[str, tuple] = {}
         self._activity_foreground_agents: dict[str, str] = {}
+        self._activity_nested_launches: set[str] = set()
+        self._activity_nested_agents: set[str] = set()
+        self._activity_tool_owners: dict[str, str] = {}
         self._agent_labels: dict[str, str] = {}
         self._tool_use_parents: OrderedDict[str, tuple[str | None, str | None]] = OrderedDict()
         self._subagent_run_ended_at: dict[str, float] = {}
@@ -1996,7 +2045,7 @@ class ClaudeCodeAgent(BaseAgent):
         """Owner resolution at the shell ``task_started`` (spec §5.2)."""
         tool_use_id = data.get("tool_use_id") if isinstance(data.get("tool_use_id"), str) else None
         parent, command = self._tool_use_parents.pop(tool_use_id, (None, None)) if tool_use_id else (None, None)
-        agent_id = self._agent_by_tool_use.get(parent) if parent else None
+        agent_id = self._agent_by_tool_use.get(parent, parent) if parent else None
         if agent_id:
             owner, owner_ref = ShellOwner.SUBAGENT, agent_id
         elif data.get("owned_by_subagent") is True:
@@ -2085,6 +2134,7 @@ class ClaudeCodeAgent(BaseAgent):
                 self._live_activity.clear_agent(owner)
             self._activity_foreground_agents.clear()
             self._activity_agent_launches.clear()
+            self._activity_tool_owners.clear()
             self._first_user_turn_reached = True
             self._first_turn_done_event.set()
         elif new_state == AgentState.DEAD:
@@ -2201,9 +2251,14 @@ class ClaudeCodeAgent(BaseAgent):
                 self._live_background_tasks[task_id] = data.get("description") or ""
                 self._agent_labels[task_id] = data.get("description") or ""
                 agent_tool_use_id = data.get("tool_use_id")
+                if (data.get("owned_by_subagent") is True or parent and parent[0]
+                        or isinstance(agent_tool_use_id, str) and agent_tool_use_id in self._activity_nested_launches):
+                    self._activity_nested_agents.add(task_id)
                 if isinstance(agent_tool_use_id, str) and agent_tool_use_id:
                     self._agent_by_tool_use[agent_tool_use_id] = task_id
+                    self._activity_nested_launches.discard(agent_tool_use_id)
                     self._live_activity.discard_tool(self.session_id, agent_tool_use_id)
+                    self._activity_tool_owners.pop(agent_tool_use_id, None)
                     name, model, effort = self._activity_agent_launches.pop(agent_tool_use_id, (None, None, None))
                     self._activity_foreground_agents.pop(agent_tool_use_id, None)
                     prior = self._live_activity.agents.get(agent_tool_use_id)
@@ -2268,12 +2323,13 @@ class ClaudeCodeAgent(BaseAgent):
 
         record = self._forget_shell_task(task_id)
         if record is not None and record.backgrounded:
-            if self.state == AgentState.ASSISTANT_TURN and isinstance(data.get("summary"), str):
+            owner = self._activity_shell_owner(record)
+            if owner and self.state == AgentState.ASSISTANT_TURN and isinstance(data.get("summary"), str):
                 tool_id = record.tool_use_id or f"shell:{task_id}"
                 self._live_activity.tool(
-                    self.session_id, tool_id, "Bash", {"command": record.command or record.description},
+                    owner, tool_id, "Bash", {"command": record.command or record.description},
                 )
-                self._complete_activity_tool(tool_id, data["summary"])
+                self._complete_activity_tool(tool_id, data["summary"], owner=owner)
             logger.debug(
                 "Session %s: background shell %s stopped",
                 self.session_id, task_id,

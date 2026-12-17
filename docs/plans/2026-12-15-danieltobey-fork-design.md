@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 21. F1–F4, F6, F8–F32 and F35–F43 are built on `daniel`. F33–F34 requested.**
+Status: **revision 22. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46 in research.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -104,6 +104,14 @@ open an issue first).
   the existing confirmation when crons or background shells are running). Tooltip =
   the menu's label ("Archive" / "Stop … and archive").
 - Clicking it never opens the session or starts a drag.
+- When the open chat is archived, open the next visible unarchived chat in
+  the current sidebar order. At the end, use the nearest preceding visible
+  unarchived chat. If the archived chat was hidden by a filter or collapsed
+  section, use the first visible unarchived chat. With no eligible chat,
+  return to the current project or workspace without an open chat. Keep
+  the sidebar filters and selection mode. Apply the same behavior to the
+  row button, menus and batch archives, skipping chats also being archived.
+  A failed archive restores the chat and shows the error in place.
 - Archived rows (visible with "Show archived") show an **Unarchive** button in the
   same spot. Drafts show no button (they use Delete).
 - Same size and colour as the other row icons; touch target at least 32 px.
@@ -589,13 +597,13 @@ near the column edge, where the width adjuster can intercept the pointer.
   unavailable. A matching build shows no prompt.
 - Settings: no new settings.
 
-### F33. Context usage after Codex compaction — requested 2026-12-15
+### F33. Context usage after Codex compaction — implemented 2026-12-15
 
 - Show the context size Codex reports in its post-compaction token snapshot
   immediately, even when the cumulative billing total has not changed.
 - Preserve cost deduplication and replace the snapshot with the next measured usage.
 
-### F34. Task difficulty slider — requested 2026-12-15
+### F34. Task difficulty slider — implemented 2026-12-15
 
 - Offer ten positions across the full difficulty range in both model pickers.
 - Start at the position just above the midpoint, with the displayed position and
@@ -624,6 +632,8 @@ near the column edge, where the width adjuster can intercept the pointer.
   and attachments. Apply to existing and incoming reports for both providers.
   Keep their original provider role and conversation boundaries. Ordinary user
   messages and quoted sender headers keep their usual presentation.
+  Display the sender label as “Message from this agent’s spawned session” and
+  preserve the original header in the transcript and copied Markdown.
 - Apply the two-minute background fade across the entire message stream,
   including user and assistant messages, commentary, thinking, tools and results,
   group headings, notices, separators, attachments and the gaps between rows.
@@ -680,6 +690,8 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Verify both providers in a turn with at least two tool calls. Check mixed
   and single-kind counts, expansion and live updates, interleaving through completion and
   reload without duplicates, and previously stored output is accessible.
+  With timeline notices present, verify that delimiters open and close independently
+  and that a live delimiter stays open when its commentary is saved.
   Exercise collapsed bodies in a long session and verify that appending to the
   live row does not re-render historical Markdown.
 - The existing metadata response carries one compact field with flags and
@@ -730,10 +742,12 @@ agent-generated explanation remain to be checked.
 
 1. While the agent is working, the existing chat indicator shows two live counts,
    for example “2 agents · 3 tools”. Show both counts, including zero. Scope the
-   counts to this chat and work spawned from it. Count the active chat agent,
-   running native subagents and running descendant TwiCC agents once each.
+   counts to this chat agent and its direct children. Count the active chat
+   agent, its running direct native subagents and its running directly
+   spawned TwiCC agents once each. Exclude grandchildren and unrelated chats.
    Idle agents and agents waiting for user input are excluded. Count tool calls
-   still in progress, including identifiable background commands still running.
+   still in progress that belong to this agent or one of those direct
+   children, including identifiable background commands still running.
    An agent-launch call represented in the agent count is counted there once.
 2. The indicator opens a compact popover by click, tap, or keyboard. It updates
    while open and closes with Escape or an outside click. Fit the popover to the
@@ -752,14 +766,15 @@ agent-generated explanation remain to be checked.
 5. Enabled by default with no new setting. Use provider live events and existing
    stored metadata where available. Keep the counts current without polling or
    scanning the transcript. Support Claude and Codex. If the provider reports an
-   active count without per-entry details, preserve the count and indicate that
-   some details are unavailable. Hidden TwiCC sessions contribute counts only,
+   active count in scope without per-entry details, preserve the count and
+   indicate that some details are unavailable. Directly spawned hidden TwiCC
+   sessions contribute counts for their own agent and tools only,
    consistent with their exclusion from the visible session feed. Keep approval
    prompts available in the chat.
 
 6. When the main agent is available for input and children are still working,
    show “Subagent is thinking…” or “Subagents are thinking…” in place of the
-   provider's thinking label. Include native and spawned agents. Keep the
+   provider's thinking label. Include direct native and spawned agents. Keep the
    counts and popover available. Restore the provider label when the main agent
    resumes. Pending prompts and tool-only work retain their own status.
 
@@ -767,7 +782,9 @@ Verify in an isolated browser session with both providers, including an agent
 working alone, concurrent child agents and tools, a background command,
 streaming and completion-only tool output, missing metadata, and cleanup at turn
 end. Check chat switching, keyboard opening and Escape, and phone width. Verify
-that unrelated chats do not affect either count.
+that grandchildren and unrelated chats affect neither count nor the popover.
+Open a directly spawned chat and verify that its own direct children and tools
+become visible there.
 
 Provider limits observed in the implementation: a resumed agent can have an
 empty preview until its first new text. Claude can omit native effort, a
@@ -802,6 +819,14 @@ Daniel declined a cost-share estimate of per-chat quota usage.
 ### F45. Chat-list credits and current quota usage — dropped 2026-12-16
 
 Daniel declined estimated per-chat credit and quota usage.
+
+### F46. Per-chat token use and generation speed — research 2026-12-16
+
+Daniel requested token usage and thinking-token speed alongside chat-list price.
+Codex reports reasoning-token counts as part of output usage. Claude's usage
+does not separately identify thinking tokens. Neither provider exposes raw
+thinking-token timing in the inspected live data. Research continues into
+available output throughput and its measurement boundaries.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -922,11 +947,15 @@ and `~/.twicc/.env`). Untouched.
   with simulated Claude and Codex process events on desktop and a 360 px touch
   viewport. Checked native and spawned agents, tool previews and completion,
   missing details, approvals, chat changes, scrolling, keyboard and turn cleanup.
+  Checked direct-child tool ownership and counts by opening the parent and
+  child chats independently.
 - F36: Chromium verified two-minute expiry and smooth row boundaries in light
   and dark themes. Checked historical and incoming child reports for both
   providers, along with Markdown, attachments and ordinary user messages.
 - F40: replayed both providers in Chromium with the mixed “3 tools, 4 commentary”
   group, separate disclosures, single-kind labels and streamed final replies.
+  Timeline notices before and between groups, late notice loading, and live
+  commentary saved while open were verified in Simplified and Conversation.
 - F43: desktop and 360 px touch Chromium checks covered all six heading types,
   persisted choices, search, nesting, keyboard navigation, changing dates and
   pins, and automatic and manual loading with simulated API pages.

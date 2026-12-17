@@ -75,6 +75,8 @@ class LiveActivity:
         self.tools: dict[tuple[str, str], ToolActivity] = {}
         self.completed_tool: dict | None = None
         self.completed_key: tuple[str, str] | None = None
+        self.own_completed_tool: dict | None = None
+        self.own_completed_key: tuple[str, str] | None = None
         self._full_messages: set[str] = set()
         self._full_outputs: set[tuple[str, str]] = set()
 
@@ -122,9 +124,13 @@ class LiveActivity:
         self.tools.pop((owner, identifier), None)
         self._full_outputs.discard((owner, identifier))
 
+    def clear_completions(self) -> None:
+        self.completed_tool = self.own_completed_tool = None
+        self.completed_key = self.own_completed_key = None
+
     def tool(self, owner: str, identifier: str, name: str, data: dict) -> bool:
         key = (owner, identifier)
-        if key == self.completed_key:
+        if key == self.completed_key or key == self.own_completed_key:
             return False
         old = self.tools.get(key)
         row = ToolActivity(
@@ -156,16 +162,23 @@ class LiveActivity:
         self._full_outputs.discard(key)
         if row is None:
             # The final SDK message can enrich a completion first seen in a hook.
+            changed = False
             if key == self.completed_key and self.completed_tool and response and self.completed_tool["response"] != response:
                 self.completed_tool = {**self.completed_tool, "response": response}
-                return True
-            return False
+                changed = True
+            if key == self.own_completed_key and self.own_completed_tool and response and self.own_completed_tool["response"] != response:
+                self.own_completed_tool = {**self.own_completed_tool, "response": response}
+                changed = True
+            return changed
         completed_at = (datetime.now(UTC) if at is None else datetime.fromtimestamp(at, UTC)).isoformat()
-        if self.completed_tool is not None and completed_at < self.completed_tool["completed_at"]:
-            return True
-        self.completed_tool = {
+        completed = {
             **row._asdict(), "response": response or row.response,
             "completed_at": completed_at,
         }
-        self.completed_key = key
+        if self.completed_tool is None or completed_at >= self.completed_tool["completed_at"]:
+            self.completed_tool = completed
+            self.completed_key = key
+        if owner == self.root_id and (self.own_completed_tool is None or completed_at >= self.own_completed_tool["completed_at"]):
+            self.own_completed_tool = completed
+            self.own_completed_key = key
         return True

@@ -2,7 +2,7 @@ export const MARKDOWN_RENDER_CANCELLED = Symbol('markdownRenderCancelled')
 
 const sameInput = (left, right) => left && right
     && left.source === right.source && left.theme === right.theme && left.slashTag === right.slashTag
-    && left.inlineContextKey === right.inlineContextKey
+    && left.inlineContextKey === right.inlineContextKey && left.senderLabel === right.senderLabel
 
 /** Own one document operation and one replaceable latest request. */
 export function createMarkdownRenderCoordinator({ render, commit, onError, onState, schedule = queueMicrotask }) {
@@ -67,6 +67,7 @@ export function createMarkdownRenderCoordinator({ render, commit, onError, onSta
     function request(input) {
         if (disposed) return
         const snapshot = { source: input.source, theme: input.theme, slashTag: input.slashTag }
+        if (input.senderLabel) snapshot.senderLabel = input.senderLabel
         if (input.inlineContext) {
             snapshot.inlineContext = input.inlineContext
             snapshot.inlineContextKey = input.inlineContextKey

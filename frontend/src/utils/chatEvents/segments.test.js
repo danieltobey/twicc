@@ -24,8 +24,9 @@ test('twenty tools split into independent ten-item controls without mutating sou
 test('split children inherit only their overlapping parent, across recovery and mode changes', () => {
     const first = project(tools(), [cut(12)], [], [2])
     const mixed = setEventSegmentExpanded(first.segments, 12, false)
-    const next = project(tools(), [cut(12), cut(17)], mixed)
+    const next = project(tools(), [cut(12), cut(17)], mixed, [2, 12])
     assert.deepEqual(next.segments.map(s => s.expanded), [true, false, false])
+    assert.deepEqual(next.expandedHeads, [2], 'a closed segment takes precedence over an old expansion key')
     for (const mode of ['normal', 'debug', 'conversation', 'simplified']) {
         const again = project(tools(), [cut(12), cut(17)], next.segments)
         computeVisualItems(again.items, mode, again.expandedHeads)

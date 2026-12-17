@@ -53,6 +53,14 @@ export function isStoppable(processState) {
     )
 }
 
+function requestSessionArchive(store, projectId, sessionId) {
+    // These UI entry points start the request without awaiting it. The store
+    // restores optimistic state before rejecting.
+    store.setSessionArchived(projectId, sessionId, true).catch(error => {
+        toast.error(error?.uiMessage ?? localUiMessage('session.data.errors.updateSession'))
+    })
+}
+
 /**
  * Execute the actual kill + optional archive for a session.
  * Also sets the per-session "stopping" flag in the store for UI feedback.
@@ -65,7 +73,7 @@ function doKill(store, sessionId, { archive = false, projectId = null } = {}) {
     killProcess(sessionId)
     if (archive) {
         const pid = projectId ?? store.getSession(sessionId)?.project_id
-        if (pid) store.setSessionArchived(pid, sessionId, true)
+        if (pid) requestSessionArchive(store, pid, sessionId)
     }
     return true
 }
@@ -93,7 +101,7 @@ export function stopSessionProcessUnconfirmed(sessionId, { archive = false } = {
     if (!isStoppable(processState)) {
         // Archive-only path: no running process, just archive if requested.
         if (archive && projectId && session && !session.archived) {
-            store.setSessionArchived(projectId, sessionId, true)
+            requestSessionArchive(store, projectId, sessionId)
             return true
         }
         return false

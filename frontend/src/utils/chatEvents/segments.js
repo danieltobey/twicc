@@ -143,6 +143,7 @@ export function projectEventSegments({ items, boundaries, previous = [], expande
 
     // Projected copies, by position in `items` (an item with a prefix and a suffix is in two segments).
     const projected = new Array(items.length)
+    const expandedSegmentHeads = []
     function clone(index) {
         if (!projected[index]) {
             const original = items[index], copy = { ...original }
@@ -154,6 +155,10 @@ export function projectEventSegments({ items, boundaries, previous = [], expande
     }
     for (let s = 0; s < segments.length; s++) {
         const segment = segments[s]
+        if (!segment.internal) {
+            expandedSet.delete(segment.head)
+            if (segment.expanded) expandedSegmentHeads.push(segment.head)
+        }
         for (const index of segmentIndexes[s]) {
             const original = items[index], item = clone(index)
             if (original.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
@@ -178,8 +183,10 @@ export function projectEventSegments({ items, boundaries, previous = [], expande
             }
         }
     }
+    // External segments own their head's expansion. Other heads, including
+    // commentary delimiters created by the transcript projection, use the store's keys.
+    for (const head of expandedSegmentHeads) expandedSet.add(head)
     const stableSegments = segments.length === previous.length && segments.every((segment, i) => segment === previous[i]) ? previousInput : segments
     return { items: items.map((item, index) => projected[index] ?? item), segments: stableSegments,
-        expandedHeads: [...new Set([...expandedGroups.filter(head => head < 0 && !groups.has(head)),
-            ...segments.filter(s => s.expanded && !s.internal).map(s => s.head)])], internalTransfers, retiredRemaining }
+        expandedHeads: [...expandedSet], internalTransfers, retiredRemaining }
 }

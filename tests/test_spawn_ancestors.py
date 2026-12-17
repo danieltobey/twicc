@@ -19,7 +19,7 @@ from twicc.agent.states import AgentInfo, AgentState
 from twicc.asgi import WSConsumer, broadcast_process_state
 from twicc.core.enums import Provider
 from twicc.core.models import Project, Session, SessionType
-from twicc.core.spawn_ancestors import clear_spawn_ancestors_cache, get_spawn_ancestors
+from twicc.core.spawn_ancestors import clear_spawn_ancestors_cache, get_spawn_ancestors, get_spawn_parent
 from twicc.pending_session_attributes import (
     pop_pending_session_attributes,
     set_pending_session_attributes,
@@ -77,6 +77,8 @@ def _info(session_id, state=AgentState.ASSISTANT_TURN):
 def test_the_chain_runs_from_the_parent_up_to_the_root(project):
     _tree(project)
 
+    assert get_spawn_parent("worker") == "manager"
+    assert get_spawn_parent("root") is None
     assert get_spawn_ancestors("worker") == ("manager", "root")
     assert get_spawn_ancestors("manager") == ("root",)
     assert get_spawn_ancestors("sibling") == ("root",)
@@ -90,17 +92,20 @@ def test_a_chain_read_from_rows_is_cached(project):
     # spawned_by is immutable: the rows are not read again.
     Session.objects.filter(id__in=["worker", "manager"]).delete()
     assert get_spawn_ancestors("worker") == ("manager", "root")
+    assert get_spawn_parent("worker") == "manager"
 
 
 def test_a_session_without_a_row_reads_its_parent_from_the_pending_attributes(project):
     _tree(project)
     set_pending_session_attributes("new-worker", spawned_by_id="manager", spawn_root_id="root")
     try:
+        assert get_spawn_parent("new-worker") == "manager"
         assert get_spawn_ancestors("new-worker") == ("manager", "root")
     finally:
         pop_pending_session_attributes("new-worker")
 
     # Not cached: the pending entry is gone and there is still no row.
+    assert get_spawn_parent("new-worker") is None
     assert get_spawn_ancestors("new-worker") == ()
 
 

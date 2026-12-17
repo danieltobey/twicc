@@ -137,6 +137,21 @@ test('a line block owns its line and nothing else', () => {
     ])
 })
 
+test('the translated child-report label changes only the first rendered header', () => {
+    const md = makeMd()
+    const header = ':: message from your spawned session `child` ("**Worker**")'
+    const source = `${header}\n\n> ${header}\n\n${header}\n\nReport **body**`
+    const senderLabel = 'Message from this agent’s spawned session'
+    const html = md.render(source, { spawnedSessionSenderLabel: senderLabel })
+    assert.match(html, /Message from this agent’s spawned session <code>child<\/code> \(&quot;<strong>Worker<\/strong>&quot;\)/)
+    assert.equal(html.split(senderLabel).length, 2)
+    assert.equal(html.split('message from your spawned session').length, 3)
+    assert.match(html, /Report <strong>body<\/strong>/)
+    assert.equal(topLevelBlocks(md, source)[0], header)
+    assert.match(md.render(source), /message from your spawned session/)
+    assert.doesNotMatch(md.render(':: message from a sibling session `sibling`', { spawnedSessionSenderLabel: senderLabel }), /this agent/)
+})
+
 test('a line block needs no blank line under it', () => {
     const md = makeMd()
     const html = md.render(':: message from another session `abc`\nhello')

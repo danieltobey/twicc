@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from claude_agent_sdk import AssistantMessage, TextBlock, ToolResultBlock, UserMessage
+from claude_agent_sdk import AssistantMessage, SystemMessage, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage
 
 from twicc.agent import hidden_activity
 from twicc.agent.live_activity import LiveActivity, PREVIEW_LIMIT
@@ -51,8 +51,6 @@ def test_stream_previews_preserve_a_natural_ellipsis_and_bound_long_responses():
 
 @pytest.mark.asyncio
 async def test_claude_native_agent_background_shell_and_tool_result():
-    from claude_agent_sdk import SystemMessage
-
     agent = _claude()
     agent._note_activity_tool("launch", "Agent", {"subagent_type": "Explore", "effort": "low"})
     await agent._update_live_tasks(SystemMessage("task_started", {
@@ -125,24 +123,95 @@ def test_codex_native_status_streaming_and_final_response():
 
 
 @pytest.mark.asyncio
-async def test_hidden_child_totals_reach_only_visible_ancestors_without_duplicates(monkeypatch):
+async def test_claude_scopes_native_activity_to_the_direct_child():
+    agent = _claude()
+    agent._note_activity_tool("launch", "Agent", {})
+    await agent._update_live_tasks(SystemMessage("task_started", {
+        "task_id": "child", "task_type": "local_agent", "tool_use_id": "launch",
+    }))
+
+    def note_message(parent, *content):
+        message = AssistantMessage(content=list(content), model="sonnet", parent_tool_use_id=parent)
+        agent._note_shell_notice_stream(message)
+        agent._note_activity_message(message)
+
+    note_message("launch", ToolUseBlock("nested-launch", "Agent", {}), ToolUseBlock("child-shell", "Bash", {"command": "child"}))
+    await agent._update_live_tasks(SystemMessage("task_started", {
+        "task_id": "grandchild", "task_type": "local_agent", "tool_use_id": "nested-launch",
+    }))
+    note_message("nested-launch", ToolUseBlock("nested-shell", "Bash", {"command": "nested"}))
+    for task, tool in [("direct-bg", "child-shell"), ("nested-bg", "nested-shell")]:
+        await agent._update_live_tasks(SystemMessage("task_started", {
+            "task_id": task, "task_type": "local_bash", "tool_use_id": tool, "is_backgrounded": True,
+        }))
+
+    agent._note_activity_tool("own-running", "Read", {"file_path": "root.txt"})
+    agent._note_activity_tool("own-done", "Read", {})
+    agent._complete_activity_tool("own-done", "root result")
+    agent._note_activity_tool("child-done", "Read", {}, owner="child")
+    agent._complete_activity_tool("child-done", "direct result", owner="child")
+    agent._note_activity_tool("nested-done", "Read", {}, owner="grandchild")
+    agent._complete_activity_tool("nested-done", "nested result", owner="grandchild")
+    live = _activity(agent)
+    assert [row["id"] for row in live["agents"]] == ["child"]
+    assert live["agent_count"] == 2
+    assert live["tool_count"] == 2
+    assert {row["id"] for row in live["tools"]} == {"own-running", "child:child-shell"}
+    assert live["completed_tool"]["response"] == "direct result"
+    assert live["own_tools"]["tool_count"] == 1
+    assert live["own_tools"]["completed_tool"]["response"] == "root result"
+
+
+def test_codex_filters_native_grandchildren_and_retains_the_roots_completion():
+    agent = _codex()
+    agent._note_sub_agent_activity(SimpleNamespace(
+        kind="started", agent_thread_id="child", agent_path="/root/review",
+    ))
+
+    def command(owner, identifier, method):
+        agent._note_activity_event(owner, method, SimpleNamespace(
+            item=SimpleNamespace(id=identifier, type="commandExecution", command=owner, aggregated_output=owner),
+        ))
+
+    command("root", "own-completed", "item/completed")
+    command("child", "child-completed", "item/completed")
+    command("grandchild", "nested-completed", "item/completed")
+    command("root", "own-running", "item/started")
+    command("child", "child-running", "item/started")
+    command("grandchild", "nested-running", "item/started")
+    live = _activity(agent)
+    assert [row["id"] for row in live["agents"]] == ["child"]
+    assert live["agent_count"] == 2
+    assert live["tool_count"] == 2
+    assert {row["id"] for row in live["tools"]} == {"own-running", "child:child-running"}
+    assert live["completed_tool"]["id"] == "child:child-completed"
+    assert live["own_tools"]["tool_count"] == 1
+    assert live["own_tools"]["completed_tool"]["id"] == "own-completed"
+
+
+@pytest.mark.asyncio
+async def test_hidden_totals_reach_only_visible_direct_parents_without_details(monkeypatch):
     monkeypatch.setattr(hidden_activity, "_sources", {})
     monkeypatch.setattr(hidden_activity, "_totals", {})
-    chains = {"child": ("private-parent", "root"), "sibling": ("root",)}
-    monkeypatch.setattr(hidden_activity, "get_spawn_ancestors", chains.__getitem__)
-    monkeypatch.setattr(hidden_activity, "read_hidden_session_ids", lambda owners: set(owners) & {"private-parent"})
+    parents = {"grandchild": "private-child", "private-child": "root", "sibling": "root"}
+    monkeypatch.setattr(hidden_activity, "get_spawn_parent", parents.__getitem__)
+    monkeypatch.setattr(hidden_activity, "read_hidden_session_ids", lambda owners: set(owners) & {"private-child"})
     layer = SimpleNamespace(group_send=AsyncMock())
     monkeypatch.setattr(hidden_activity, "get_channel_layer", lambda: layer)
-    row = {"agent_count": 2, "tool_count": 1, "secret": "hidden command"}
+    row = {"agent": {"id": "hidden"}, "agent_count": 4, "tool_count": 3,
+           "own_tools": {"tool_count": 1}, "secret": "hidden command"}
+    infos = [SimpleNamespace(session_id=identifier, activity=row) for identifier in parents]
+    assert hidden_activity.snapshot(infos, set(parents)) == {"root": {"agent_count": 2, "tool_count": 2}}
 
-    await hidden_activity.update_hidden_activity("child", row)
-    await hidden_activity.update_hidden_activity("child", row)
+    await hidden_activity.update_hidden_activity("grandchild", row)
+    await hidden_activity.update_hidden_activity("private-child", row)
+    await hidden_activity.update_hidden_activity("private-child", row)
     await hidden_activity.update_hidden_activity("sibling", row)
-    await hidden_activity.update_hidden_activity("child", None)
+    await hidden_activity.update_hidden_activity("private-child", None)
     await hidden_activity.update_hidden_activity("sibling", None)
 
     assert [call.args[1]["data"] for call in layer.group_send.await_args_list] == [
         {"type": "process_hidden_activity", "session_id": "root", "activity": counts}
-        for counts in [{"agent_count": 2, "tool_count": 1}, {"agent_count": 4, "tool_count": 2},
-                       {"agent_count": 2, "tool_count": 1}, None]
+        for counts in [{"agent_count": 1, "tool_count": 1}, {"agent_count": 2, "tool_count": 2},
+                       {"agent_count": 1, "tool_count": 1}, None]
     ]

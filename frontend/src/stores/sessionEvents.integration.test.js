@@ -78,6 +78,65 @@ function fixture(t, provider = 'codex', items = tools(provider)) {
         state: () => store.localState.sessionEventHistory.s }
 }
 for (const provider of ['claude_code', 'codex']) {
+    test(`${provider}: commentary delimiters open alongside timeline notices before and after stream retirement`, async t => {
+        const user = line => message(line, { kind: 'user_message' })
+        const commentary = (line, id) => message(line, { model_output: 9,
+            content: JSON.stringify(provider === 'codex'
+                ? { type: 'event_msg', payload: { type: 'item_completed', item: { type: 'AgentMessage', id } } }
+                : { type: 'assistant', uuid: id, message: { id, content: [{ type: 'text', text: 'Progress' }] } }) })
+        const tool = (line, head) => message(line, {
+            kind: provider === 'codex' ? 'tool_use' : 'content_items',
+            model_output: provider === 'codex' ? 0 : 4,
+            display_level: DISPLAY_LEVEL.COLLAPSIBLE, group_head: head, group_tail: 5,
+        })
+        const f = fixture(t, provider, [user(1), commentary(2, 'progress-2'), tool(3, 3),
+            tool(4, 3), commentary(5, 'progress-5'), message(6, { model_output: 17 }), user(7)])
+        await f.complete([event(1, 0), event(2, 4)])
+        const row = line => f.rows().find(item => item.lineNum === line)
+        for (const mode of [DISPLAY_MODE.SIMPLIFIED, DISPLAY_MODE.CONVERSATION]) {
+            f.settings.getDisplayMode = mode
+            f.store.recomputeVisualItems('s')
+            assert.equal(row(2).commentaryCount, 1)
+            assert.equal(row(4).commentaryCount, 1)
+            assert.equal(row(2).isExpanded, false)
+            assert.equal(row(4).isExpanded, false)
+            f.store.toggleExpandedGroup('s', 2)
+            assert.equal(row(2).isExpanded, true)
+            assert.equal(row(3).kind, provider === 'codex' ? 'tool_use' : 'content_items')
+            assert.equal(row(4).isExpanded, false)
+            f.store.toggleExpandedGroup('s', 2)
+            assert.equal(row(2).isExpanded, false)
+            f.store.expandGroup('s', 4)
+            f.store.recomputeVisualItems('s')
+            assert.equal(row(4).isExpanded, true)
+            assert.equal(row(5).commentary, true)
+            f.store.toggleExpandedGroup('s', 4)
+            assert.equal(row(5), undefined)
+
+            const streamLine = SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum
+            const id = `live-${mode}`
+            f.store.processStates.s = { state: PROCESS_STATE.ASSISTANT_TURN }
+            f.store.localState.streamingBlocks.s = {
+                messageId: id, blocks: [{ blockIndex: 0, blockType: 'text', uuid: id, stopped: false, text: 'Progress' }],
+            }
+            f.store.recomputeVisualItems('s')
+            assert.equal(row(streamLine).isExpanded, false)
+            f.store.toggleExpandedGroup('s', streamLine)
+            assert.equal(row(streamLine).isExpanded, true)
+            const real = commentary(f.store.sessionItems.s.length + 1, id)
+            f.store.sessionItems.s.push(real)
+            f.store._retireStreamingBlocks('s', [real])
+            f.store.processStates.s = { state: PROCESS_STATE.USER_TURN }
+            f.store.recomputeVisualItems('s')
+            assert.equal(row(streamLine), undefined)
+            assert.equal(row(real.line_num).isExpanded, true)
+            assert.equal(row(real.line_num).commentaryCount, 1)
+            f.store.toggleExpandedGroup('s', real.line_num)
+            assert.equal(row(real.line_num).isExpanded, false)
+            f.store.sessionItems.s.push(user(real.line_num + 1))
+        }
+    })
+
     test(`${provider}: complete pagination, failed truncated recovery and inherited independent segment states`, async t => {
         const f = fixture(t, provider), initial = [...Array.from({ length: 200 }, (_, i) => event(i + 1)), event(201, 16)]
         await f.complete(initial)

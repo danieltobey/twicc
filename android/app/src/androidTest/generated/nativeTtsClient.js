@@ -12200,6 +12200,7 @@ var Oh, kh, Ah, jh, Mh, Nh, Ph = o((() => {
 		"session.load.loading": "세션을 불러오는 중...",
 		"session.load.notFound": "세션을 찾을 수 없습니다",
 		"session.markdown.details": "자세히",
+		"session.markdown.spawnedSessionSender": "이 에이전트가 시작한 세션의 메시지",
 		"session.messages.emptyAssistant": "*{provider}이(가) 여기에 추가할 내용이 없었습니다.*",
 		"session.messages.encryptedPrompt": "프롬프트가 Codex에 의해 암호화되어 있어 표시할 수 없습니다.",
 		"session.notifications.activityTimeout": "{provider}이(가) 정지했습니다: 3시간 동안 활동이 없습니다",

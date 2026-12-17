@@ -7,20 +7,20 @@ const EMPTY = Object.freeze([])
 
 // One index per store. Only ancestry and membership invalidate it. In
 // particular, a tool output delta in one branch cannot wake another branch.
-export function getChatActivityDescendants(store, sessionId) {
+export function getChatActivityChildren(store, sessionId) {
     if (!indexes.has(store)) {
         indexes.set(store, computed(previous => {
             const next = new Map()
             for (const [id, process] of Object.entries(store.processStates)) {
                 if (process.synthetic || store.sessions[id]?.hidden) continue
-                for (const ancestor of process.spawn_ancestors ?? EMPTY) {
-                    if (!next.has(ancestor)) next.set(ancestor, [])
-                    next.get(ancestor).push(id)
-                }
+                const parent = process.spawn_ancestors?.[0]
+                if (!parent) continue
+                if (!next.has(parent)) next.set(parent, [])
+                next.get(parent).push(id)
             }
-            for (const [id, descendants] of next) {
+            for (const [id, children] of next) {
                 const old = previous?.get(id)
-                if (old?.length === descendants.length && old.every((child, i) => child === descendants[i])) {
+                if (old?.length === children.length && old.every((child, i) => child === children[i])) {
                     next.set(id, old)
                 }
             }
@@ -30,29 +30,32 @@ export function getChatActivityDescendants(store, sessionId) {
     return indexes.get(store).value.get(sessionId) ?? EMPTY
 }
 
-export function collectChatActivity(processStates, sessionId, descendants, hiddenActivity) {
+export function collectChatActivity(processStates, sessionId, children, hiddenActivity) {
     const sources = []
-    // The ancestor's private aggregate already covers the full subtree.
+    // Each hidden direct child supplies only its own agent and tools.
     let agentCount = hiddenActivity?.agent_count ?? 0
     let toolCount = hiddenActivity?.tool_count ?? 0
     let detailsMissing = agentCount > 0 || toolCount > 0
     let mainAgentRunning = false
 
-    for (const id of [sessionId, ...descendants]) {
+    for (const id of [sessionId, ...children]) {
         const process = processStates[id]
         if (!process || process.synthetic) continue
         const activity = process.activity
+        const mainProcess = id === sessionId
         const inTurn = process.state === PROCESS_STATE.ASSISTANT_TURN
         const rootWorking = inTurn && !process.pending_requests?.length
         const rootAgent = rootWorking ? activity?.agent ?? (activity === undefined ? { id } : null) : null
-        if (id === sessionId) mainAgentRunning = !!rootAgent
-        const agents = activity?.agents ?? EMPTY
-        const tools = activity?.tools ?? EMPTY
+        if (mainProcess) mainAgentRunning = !!rootAgent
+        const agents = mainProcess ? activity?.agents ?? EMPTY : EMPTY
+        const toolActivity = mainProcess ? activity : activity?.own_tools ?? activity
+        const tools = toolActivity?.tools ?? EMPTY
         const knownAgents = agents.length + Number(!!rootAgent)
         const excludedRoot = Number(!rootWorking && !!activity?.agent)
-        const agentTotal = Math.max(knownAgents, (activity?.agent_count ?? 0) - excludedRoot)
-        const toolTotal = Math.max(tools.length, activity?.tool_count ?? (activity === undefined ? backgroundShellCount(process) : 0))
-        const completed = inTurn ? activity?.completed_tool : null
+        const agentTotal = mainProcess ? Math.max(knownAgents, (activity?.agent_count ?? 0) - excludedRoot) : knownAgents
+        const legacyShellCount = activity === undefined && mainProcess ? backgroundShellCount(process) : 0
+        const toolTotal = Math.max(tools.length, toolActivity?.tool_count ?? legacyShellCount)
+        const completed = inTurn ? toolActivity?.completed_tool : null
         if (knownAgents || tools.length || completed) {
             sources.push({ id, process, rootAgent, agents, tools, completed })
         }

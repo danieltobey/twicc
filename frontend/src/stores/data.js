@@ -651,29 +651,12 @@ function isDebugForced(localState, sessions, sessionId) {
 /**
  * Base MRU eligibility: the session exists in the store, isn't hidden, and isn't
  * a subagent (subagents are reached through their parent, never standalone).
- * Archived state is intentionally NOT considered here — the two MRU consumers
- * diverge on it: the Ctrl+` switcher keeps archived sessions (this predicate),
- * the post-archive fallback drops them (`isSwitchableSession`).
+ * The Ctrl+` switcher keeps archived sessions.
  * @param {object|undefined} session
  * @returns {boolean}
  */
 function isMruEligible(session) {
     return !!session && !session.hidden && !session.parent_session_id
-}
-
-/**
- * Whether a session is a valid target for the post-archive auto-navigation
- * fallback (`getNextMruPath`). Like `isMruEligible` but archived sessions are
- * excluded: after archiving the current session we must land on a *non*-archived
- * one, never bounce onto another archived session. The Ctrl+` switcher
- * deliberately uses the looser `isMruEligible` instead — it lets you jump back
- * to a session you just archived (MRU = the last sessions you were on, whatever
- * their state).
- * @param {object|undefined} session
- * @returns {boolean}
- */
-function isSwitchableSession(session) {
-    return isMruEligible(session) && !session.archived
 }
 
 export const useDataStore = defineStore('data', {
@@ -7596,26 +7579,6 @@ export const useDataStore = defineStore('data', {
         },
 
         /**
-         * Find the next MRU path to navigate to.
-         * Returns the path of the most recent entry whose session (if any)
-         * is not archived and not a subagent.
-         * @param {string|null} excludeSessionId - Session to exclude (typically the one being archived)
-         * @returns {string|null} The path to navigate to, or null if none found
-         */
-        getNextMruPath(excludeSessionId = null) {
-            for (const entry of this.localState.mruPaths) {
-                if (entry.sessionId === excludeSessionId) continue
-                // Entries without a session (project pages) are always valid
-                if (!entry.sessionId) return entry.path
-                // Entries with a session: check the session is still reachable
-                // (shared predicate with the Ctrl+` switcher, see above).
-                if (!isSwitchableSession(this.sessions[entry.sessionId])) continue
-                return entry.path
-            }
-            return null
-        },
-
-        /**
          * Set the archived state of a session.
          * @param {string} projectId - The project ID
          * @param {string} sessionId - The session ID
@@ -7641,11 +7604,6 @@ export const useDataStore = defineStore('data', {
                     session.pinned = null
                 }
             }
-
-            // Note: archived sessions are intentionally KEPT in the MRU stack so
-            // the Ctrl+` switcher can still jump back to a session you just
-            // archived (the switcher's getter filters by isMruEligible, which
-            // allows archived; the post-archive auto-nav fallback excludes them).
 
             // Build the PATCH payload
             const patchData = { archived }

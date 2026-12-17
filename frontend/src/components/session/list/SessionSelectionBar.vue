@@ -203,7 +203,7 @@ function requestArchive() {
     const { processCount, cronCount, shellCount } = batchProcessStats(targets)
     if (processCount === 0) {
         for (const s of targets) {
-            store.setSessionArchived(s.project_id, s.id, true)
+            stopSessionProcessUnconfirmed(s.id, { archive: true })
         }
         return
     }

@@ -16,4 +16,6 @@ test('block keys encode context, slash mode, Mermaid theme and exact source', ()
     assert.notEqual(key('/go'), key('/go', 'dark', true))
     assert.notEqual(key('x', 'dark', false, '["a","b"]'), key('x["a"', 'dark', false, '"b"]'))
     assert.notEqual(key('x'), key('x', 'dark', false, '{"A":"/new"}'))
+    assert.notEqual(markdownBlockCacheKey({ source: 'header', senderLabel: 'Message' }),
+        markdownBlockCacheKey({ source: 'header', senderLabel: 'Nachricht' }))
 })

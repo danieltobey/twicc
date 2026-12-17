@@ -389,6 +389,10 @@ const sectionLayout = computed(previous => {
     }
 })
 const sessions = computed(previous => retainSessionArray(previous, sectionLayout.value.visibleSessions))
+// Keep the displayed order through the synchronous archive update, which can
+// unpin or move the current row before the replacement is chosen.
+let renderedSessions = sessions.value
+watch(sessions, rows => { renderedSessions = rows }, { flush: 'post' })
 const scrollerRows = computed(() => sectionLayout.value.rows)
 const manualPagination = computed(() => sectionLayout.value.tailFolded)
 
@@ -1134,6 +1138,8 @@ function handleListKeydown(event) {
 // Expose methods for parent component access via ref
 defineExpose({
     handleKeyNavigation,
+    getVisibleSessions: () => sessions.value,
+    getRenderedSessions: () => renderedSessions,
     // The number of listed sessions, before the search query (a home module
     // hides itself, or shows its own empty text, when there is none).
     sessionCount: computed(() => allSessions.value.length),

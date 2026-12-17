@@ -54,6 +54,7 @@ import BulkArchiveConfirmDialog from '../components/sidebar/BulkArchiveConfirmDi
 import { flatProjectGroups } from '../utils/projectTree'
 import { useHomeDirectory } from '../composables/useHomeDirectory'
 import { sessionRouteLocation } from '../utils/sessionRoute'
+import { archiveSuccessor } from '../utils/archiveSuccessor.js'
 import { artifactBookmarkRouteLocation } from '../utils/artifactBookmark'
 import AppTooltip, { hideAllTooltips } from '../components/ui/AppTooltip.vue'
 import SidebarUsagePanel from '../components/usage/SidebarUsagePanel.vue'
@@ -707,15 +708,17 @@ function handleSelectorSelect(event) {
     }
 }
 
+function sessionsRootLocation() {
+    const query = activeWorkspaceId.value ? { workspace: activeWorkspaceId.value } : {}
+    return isAllProjectsMode.value
+        ? { name: 'projects-all', query }
+        : { name: 'project', params: { projectId: projectId.value }, query }
+}
+
 // Handle session selection (toggle: clicking already-selected session deselects it)
 function handleSessionSelect(session) {
     if (session.id === sessionId.value) {
-        // Deselect: navigate back to project root (keep workspace if active)
-        if (isAllProjectsMode.value) {
-            router.push({ name: 'projects-all', query: activeWorkspaceId.value ? { workspace: activeWorkspaceId.value } : {} })
-        } else {
-            router.push({ name: 'project', params: { projectId: projectId.value } })
-        }
+        router.push(sessionsRootLocation())
     } else {
         // Preserve the current frame (prefix mode + current project filter +
         // workspace); only the session id changes. The shared helper carries the
@@ -1005,24 +1008,30 @@ onBeforeUnmount(() => {
 
 // Track all route changes for MRU (Most Recently Used) navigation.
 // Stores the full path (including sub-routes like /files, /git, /terminal)
-// so we can restore the exact view when navigating back after archiving.
+// so the MRU switcher can restore the exact view.
 watch(() => route.fullPath, (newPath) => {
     store.touchMruPath(newPath, sessionId.value)
 }, { immediate: true })
 
-// Navigate to previous MRU path when the current session gets archived.
-// Uses a computed to reactively track the archived state of the current session,
-// so this works regardless of where the archive action was triggered
-// (session list menu, session header button, etc.).
-// Only reacts when a session transitions from non-archived to archived while
-// we are viewing it, not when navigating to a session that was already archived
-// (e.g. from search results).
-//
-// The key challenge: when navigating to a session in a different project, the
-// session data isn't in the store yet. The computed returns null (not loaded),
-// then when loadSessions() completes, it flips to true. We must not treat this
-// as an "archive action" — we use a three-state computed (null/false/true) and
-// a flag that tracks whether we've ever seen the session as non-archived.
+// All archive entry points update the same store state. Wait for an optimistic
+// local archive of the open chat to settle before leaving it.
+const pendingArchives = new Map()
+store.$onAction(({ name, args, after, onError }) => {
+    if (name !== 'setSessionArchived' || !args[2] || args[1] !== sessionId.value) return
+    const id = args[1]
+    const pending = pendingArchives.get(id) ?? new Set()
+    pendingArchives.set(id, pending)
+    const { promise, resolve } = Promise.withResolvers()
+    pending.add(promise)
+    const settle = () => {
+        pending.delete(promise)
+        if (!pending.size) pendingArchives.delete(id)
+        resolve()
+    }
+    after(settle)
+    onError(settle)
+})
+
 const currentSessionArchived = computed(() => {
     if (!sessionId.value) return null
     const session = store.sessions[sessionId.value]
@@ -1030,36 +1039,24 @@ const currentSessionArchived = computed(() => {
     return session.archived ?? false
 })
 
-// Tracks whether we've confirmed that the current session was non-archived
-// after its data loaded. Only redirect when this is true (meaning the session
-// was actively archived while we were viewing it).
-let sessionConfirmedNonArchived = false
-
-watch(sessionId, () => {
-    // When navigating between two non-archived sessions in the same project,
-    // currentSessionArchived stays false (no value change), so its watcher
-    // won't fire to re-confirm the flag. We must check immediately here.
-    const archived = currentSessionArchived.value
-    sessionConfirmedNonArchived = archived === false
-})
-
-watch(currentSessionArchived, (archived) => {
-    if (archived === null) return  // session not loaded yet, ignore
-    if (!archived) {
-        // Session is loaded and not archived — record this so we can
-        // detect a future false→true transition as an archive action.
-        sessionConfirmedNonArchived = true
-        return
+watch([sessionId, currentSessionArchived], async ([id, archived], [oldId, wasArchived], onCleanup) => {
+    if (!id || id !== oldId || wasArchived !== false || !archived) return
+    const location = router.currentRoute.value
+    const filter = sessionsSearchQuery.value
+    const previousRows = sessionListRef.value?.getRenderedSessions() ?? []
+    let current = true
+    onCleanup(() => { current = false })
+    while (current && pendingArchives.has(id)) {
+        await Promise.all(pendingArchives.get(id))
     }
-    // archived is true — only redirect if we previously saw it as non-archived
-    if (!sessionConfirmedNonArchived) return
-    if (showArchivedSessions.value) return  // session stays visible, no need to navigate
-
-    const nextPath = store.getNextMruPath(sessionId.value)
-    if (nextPath) {
-        router.push(nextPath)
-    }
-}, { immediate: true })
+    // Include the rest of a synchronous bulk or broadcast archive and ensure
+    // the list has received any new filter settings before reading it.
+    await nextTick()
+    if (!current || router.currentRoute.value !== location || !store.sessions[id]?.archived) return
+    const visibleRows = sessionListRef.value?.getVisibleSessions() ?? []
+    const successor = archiveSuccessor(id, filter === sessionsSearchQuery.value ? previousRows : visibleRows, visibleRows)
+    router.push(successor ? sessionRouteLocation(successor, route) : sessionsRootLocation())
+}, { flush: 'sync' })
 
 // Redirect away from workspace if it becomes non-activable, archived (when hidden), or deleted
 watch(

@@ -106,7 +106,8 @@ const tagSlashCommand = computed(() =>
     <div class="text-content" :class="{ 'assistant-presentation': transcriptControls?.assistantPresentation?.value }"
         :role="role" :tabindex="useMessageControls ? 0 : undefined"
         @pointerenter="showOverlay" @pointerleave="onPointerLeave" @focusin="showOverlay" @focusout="onFocusOut">
-        <MarkdownContent :source="displayText" :summary-context="summaryContext" :summary-active="summaryActive" :speakable="role === 'assistant'" :inline-context="display.inlineContext" :tag-slash-command="tagSlashCommand">
+        <MarkdownContent :source="displayText" :summary-context="summaryContext" :summary-active="summaryActive" :speakable="role === 'assistant'" :inline-context="display.inlineContext" :tag-slash-command="tagSlashCommand"
+            :spawned-session-report="transcriptControls?.assistantPresentation?.value">
             <template v-if="useMessageControls" #message-controls="{ showRaw, toggleRaw, copySource }">
                 <div ref="overlayRef" class="message-hover-controls" popover="manual" @pointerleave="onPointerLeave">
                     <MessageTimestamp :timestamp="transcriptControls.timestamp.value" inline />

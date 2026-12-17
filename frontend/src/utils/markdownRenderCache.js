@@ -12,6 +12,6 @@ export function markdownReferenceContextKey(references) {
     return JSON.stringify(deterministic(references ?? {}))
 }
 
-export function markdownBlockCacheKey({ source, referenceContext, theme, slashTag }) {
-    return JSON.stringify([source, referenceContext, MERMAID_FENCE_RE.test(source) ? theme : null, Boolean(slashTag)])
+export function markdownBlockCacheKey({ source, referenceContext, theme, slashTag, senderLabel }) {
+    return JSON.stringify([source, referenceContext, MERMAID_FENCE_RE.test(source) ? theme : null, Boolean(slashTag), senderLabel ?? null])
 }

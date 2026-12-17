@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { computed, reactive } from 'vue'
-import { activityPreview, chatActivityRows, collectChatActivity, getChatActivityDescendants } from './chatLiveActivity.js'
+import { activityPreview, chatActivityRows, collectChatActivity, getChatActivityChildren } from './chatLiveActivity.js'
 
 const active = (id, fields = {}) => ({
     state: 'assistant_turn',
@@ -9,7 +9,7 @@ const active = (id, fields = {}) => ({
     ...fields,
 })
 
-test('combines the root and unloaded descendants across projects and isolates unrelated updates', () => {
+test('combines only the root and unloaded direct children across projects', () => {
     const store = reactive({
         processStates: {
             root: active('root', { provider: 'codex' }),
@@ -21,19 +21,21 @@ test('combines the root and unloaded descendants across projects and isolates un
         },
         sessions: { hidden: { hidden: true } },
     })
-    const scopedIds = computed(() => getChatActivityDescendants(store, 'root'))
+    const scopedIds = computed(() => getChatActivityChildren(store, 'root'))
     const activity = computed(() => collectChatActivity(store.processStates, 'root', scopedIds.value))
-    assert.deepEqual(scopedIds.value, ['child', 'grandchild'])
+    assert.deepEqual(scopedIds.value, ['child'])
     const before = activity.value
-    assert.equal(before.agentCount, 3)
+    assert.equal(before.agentCount, 2)
     assert.equal(chatActivityRows(before.sources, store.sessions).agents[1].name, 'Worker')
 
     store.processStates.unrelated.activity = { agent_count: 2 }
     store.processStates.branch = active('branch', { spawn_ancestors: ['unrelated'] })
+    store.processStates.grandchild.activity = { agent_count: 2 }
     assert.strictEqual(activity.value, before)
+    assert.deepEqual(getChatActivityChildren(store, 'child'), ['grandchild'])
     delete store.processStates.child
-    assert.deepEqual(scopedIds.value, ['grandchild'])
-    assert.equal(activity.value.agentCount, 2)
+    assert.deepEqual(scopedIds.value, [])
+    assert.equal(activity.value.agentCount, 1)
 })
 
 test('preserves count-only work, excludes blocked and idle agents, and keeps the latest current-turn result', () => {
@@ -79,7 +81,7 @@ test('preserves literal opening lines and truncates provider text before renderi
     assert.equal(activityPreview(null), '')
 })
 
-test('uses only the selected ancestor’s hidden totals, including with no live root', () => {
+test('uses only the selected parent’s hidden totals, including with no live root', () => {
     const processStates = { child: active('child', { spawn_ancestors: ['root'] }) }
     const hidden = { root: { agent_count: 2, tool_count: 4 }, child: { agent_count: 1, tool_count: 3 } }
     const root = collectChatActivity(processStates, 'root', ['child'], hidden.root)
@@ -90,6 +92,34 @@ test('uses only the selected ancestor’s hidden totals, including with no live 
     const child = collectChatActivity(processStates, 'child', [], hidden.child)
     assert.equal(child.agentCount, 2)
     assert.equal(child.toolCount, 3)
+})
+
+test('a spawned chat contributes its main agent and own tools, without promoting its native children', () => {
+    const child = active('child', {
+        activity: {
+            agent: null, agents: [{ id: 'grandchild' }], agent_count: 2,
+            tools: [{ id: 'own' }, { id: 'nested' }], tool_count: 3,
+            completed_tool: { id: 'nested-completed', completed_at: '2026-12-16T22:00:02Z' },
+            own_tools: {
+                tools: [{ id: 'own' }], tool_count: 1,
+                completed_tool: { id: 'own-completed', completed_at: '2026-12-16T22:00:01Z' },
+            },
+        },
+    })
+    const processes = { child }
+    const parentScope = collectChatActivity(processes, 'root', ['child'])
+    assert.equal(parentScope.agentCount, 0)
+    assert.equal(parentScope.toolCount, 1)
+    assert.equal(parentScope.detailsMissing, false)
+    assert.equal(parentScope.thinkingSubagents, 0)
+    const parentRows = chatActivityRows(parentScope.sources, {})
+    assert.deepEqual(parentRows.tools.map(tool => tool.id), ['own'])
+    assert.equal(parentRows.completed.id, 'own-completed')
+
+    const childScope = collectChatActivity(processes, 'child', [])
+    assert.equal(childScope.thinkingSubagents, 2)
+    assert.equal(childScope.toolCount, 3)
+    assert.equal(chatActivityRows(childScope.sources, {}).completed.id, 'nested-completed')
 })
 
 test('an explicit activity clear is authoritative even before process state updates', () => {

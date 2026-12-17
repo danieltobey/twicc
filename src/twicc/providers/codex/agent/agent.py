@@ -1886,6 +1886,7 @@ class CodexAgent(BaseAgent):
             if (
                 activity_outputs and process_id in activity_outputs and key in self._live_shells
                 and self.state == AgentState.ASSISTANT_TURN
+                and self._is_activity_owner(thread_id)
             ):
                 output, at = activity_outputs[process_id]
                 tracked = self._live_shells[key]
@@ -3681,15 +3682,21 @@ class CodexAgent(BaseAgent):
     def activity_excluded_native_count(self) -> int:
         return len(self._activity_waiting_children.intersection(self._live_subagents))
 
-    def activity_background_tools(self) -> list[ToolActivity]:
-        return [
-            ToolActivity(
-                shell.item_id if thread_id == self.session_id and shell.item_id else (
-                    f"{thread_id}:{shell.item_id or 'shell:' + process_id}"),
-                "exec_command", preview(shell.command),
-            )
-            for (thread_id, process_id), shell in self._live_shells.items()
-        ]
+    def _is_activity_owner(self, thread_id: str) -> bool:
+        # The root stream and resume relay record only first-level children.
+        # The SDK's unfiltered notification stream also carries grandchildren.
+        return thread_id == self.session_id or thread_id in self._subagent_paths
+
+    def activity_background_tools(self) -> tuple[list[tuple[str, ToolActivity]], int]:
+        tools = []
+        for (thread_id, process_id), shell in self._live_shells.items():
+            if not self._is_activity_owner(thread_id):
+                continue
+            identifier = shell.item_id or f"shell:{process_id}"
+            if thread_id != self.session_id:
+                identifier = f"{thread_id}:{identifier}"
+            tools.append((thread_id, ToolActivity(identifier, "exec_command", preview(shell.command))))
+        return tools, len(self._live_shells) - len(tools)
 
     def _queue_native_activity(self, event: Any) -> None:
         # Runs on the SDK's stdout reader. The root stream already forwards
@@ -3714,7 +3721,8 @@ class CodexAgent(BaseAgent):
         from ..canonical import completed_item
         from ..compute import rollout_line_epoch
 
-        if self.state == AgentState.DEAD or owner == self.session_id and self.state != AgentState.ASSISTANT_TURN:
+        if (self.state == AgentState.DEAD or not self._is_activity_owner(owner)
+                or owner == self.session_id and self.state != AgentState.ASSISTANT_TURN):
             return
         activity = self._live_activity
         changed = False
@@ -3747,7 +3755,7 @@ class CodexAgent(BaseAgent):
 
     def _note_activity_event(self, owner: str, method: str, payload: Any) -> None:
         activity = getattr(self, "_live_activity", None)
-        if activity is None or self.state == AgentState.DEAD:
+        if activity is None or self.state == AgentState.DEAD or not self._is_activity_owner(owner):
             return
         item = getattr(payload, "item", None)
         inner = getattr(item, "root", item)

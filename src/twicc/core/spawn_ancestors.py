@@ -29,6 +29,13 @@ def _parent_of(session_id: str) -> tuple[str | None, bool]:
     return found.values["spawned_by_id"], found.from_row
 
 
+def get_spawn_parent(session_id: str) -> str | None:
+    """Read only the direct parent, reusing a cached ancestry chain when present."""
+    if (cached := _cache.get(session_id)) is not None:
+        return cached[0] if cached else None
+    return _parent_of(session_id)[0]
+
+
 def get_spawn_ancestors(session_id: str) -> tuple[str, ...]:
     """The ids from the session's parent up to its spawn root (sync).
 

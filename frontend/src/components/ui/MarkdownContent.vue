@@ -56,6 +56,7 @@ const props = defineProps({
         type: Boolean,
         default: false
     },
+    spawnedSessionReport: Boolean,
     // Opt-in collapsible table of contents at the very top (closed by default).
     // Enabled by the file-preview panes (Files / Plan / Git .md diffs) where the
     // rendered document can be long; left off for chat, tips, changelog, etc.
@@ -101,6 +102,7 @@ const inlineRenderingContext = computed(() => {
         && provided.sourceSessionId === context.sessionId ? context : null
 })
 const inlineContextKey = computed(() => inlineRenderingContext.value ? JSON.stringify(inlineRenderingContext.value) : undefined)
+const spawnedSessionSenderLabel = computed(() => props.spawnedSessionReport ? t('session.markdown.spawnedSessionSender') : null)
 function artifactPlacement(block) {
     const runtime = unref(providedInlineContext)?.runtime
     return inlineArtifactPlacement(block.inlineContext, block.span, runtime)
@@ -558,15 +560,18 @@ async function postProcessIn(root, theme, src, isCurrent) {
 
 // Render one block to its final HTML, memoized by source (plus the active theme
 // for mermaid blocks).
-async function renderOneBlock(src, env, theme, slashTag, referenceContext, cacheEntries, isCurrent) {
+async function renderOneBlock(src, env, theme, slashTag, referenceContext, cacheEntries, isCurrent, senderLabel) {
     if (!isCurrent()) return MARKDOWN_RENDER_CANCELLED
-    const key = markdownBlockCacheKey({ source: src, referenceContext, theme, slashTag })
+    const key = markdownBlockCacheKey({ source: src, referenceContext, theme, slashTag, senderLabel })
     const cached = cacheEntries.get(key) ?? renderCache.get(key)
     if (cached !== undefined) {
         cacheEntries.set(key, cached)
         return cached
     }
-    const renderedHtml = await renderBlockToHtml(src, slashTag ? { ...env, tagLeadingSlashCommand: true } : env)
+    const renderEnv = slashTag || senderLabel
+        ? { ...env, tagLeadingSlashCommand: slashTag, spawnedSessionSenderLabel: senderLabel }
+        : env
+    const renderedHtml = await renderBlockToHtml(src, renderEnv)
     if (!isCurrent()) return MARKDOWN_RENDER_CANCELLED
     const tmp = document.createElement('div')
     tmp.innerHTML = renderedHtml
@@ -624,7 +629,7 @@ async function renderDocument(input, { isCurrent }) {
             continue
         }
         const html = await renderOneBlock(block.src, env, input.theme, input.slashTag && i === 0,
-            referenceContext, cacheEntries, isCurrent)
+            referenceContext, cacheEntries, isCurrent, i === 0 ? input.senderLabel : null)
         if (!isCurrent() || html === MARKDOWN_RENDER_CANCELLED) return MARKDOWN_RENDER_CANCELLED
         const n = occurrences.get(block.hash) ?? 0
         occurrences.set(block.hash, n + 1)
@@ -661,10 +666,11 @@ const coordinator = createMarkdownRenderCoordinator({
         else console.error(error)
     },
 })
-watch([() => props.source, mermaidTheme, () => props.tagSlashCommand, inlineContextKey], ([source, theme, slashTag, inlineContextKey]) => {
-    toolRevision++
-    coordinator.request({ source, theme, slashTag, inlineContext: inlineRenderingContext.value, inlineContextKey })
-}, { immediate: true, flush: 'sync' })
+watch([() => props.source, mermaidTheme, () => props.tagSlashCommand, inlineContextKey, spawnedSessionSenderLabel],
+    ([source, theme, slashTag, inlineContextKey, senderLabel]) => {
+        toolRevision++
+        coordinator.request({ source, theme, slashTag, inlineContext: inlineRenderingContext.value, inlineContextKey, senderLabel })
+    }, { immediate: true, flush: 'sync' })
 watch(eligible, value => {
     if (!value) toolRevision++
     coordinator.setEligible(value)

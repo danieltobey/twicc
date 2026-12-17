@@ -58,6 +58,20 @@ test('snapshots and coalesces source theme slash changes in one microtask', asyn
     assert.equal(h.scheduled.length, 0)
 })
 
+test('a translated sender label rerenders without changing the Markdown source', async () => {
+    const h = harness()
+    const source = ':: message from your spawned session `worker`'
+    const request = senderLabel => h.coordinator.request({ ...input(source), senderLabel })
+    h.coordinator.setEligible(true)
+    request('Message from this agent’s spawned session')
+    h.drain()
+    request('Message d’une session lancée par cet agent')
+    assert.equal(h.operations[0].ownership.isCurrent(), false)
+    h.operations[0].resolve(); await settle(); h.drain()
+    h.operations[1].resolve(); await settle()
+    assert.deepEqual(h.commits, [{ ...input(source), senderLabel: 'Message d’une session lancée par cet agent' }])
+})
+
 for (const showBeforeSettlement of [true, false]) test(`hidden updates resume latest; show before settlement=${showBeforeSettlement}`, async () => {
     const h = harness(); h.coordinator.request(input('A')); h.coordinator.setEligible(true); h.drain()
     h.coordinator.setEligible(false); h.coordinator.request(input('B')); h.coordinator.request(input('C'))

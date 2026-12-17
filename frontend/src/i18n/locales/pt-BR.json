@@ -2455,6 +2455,7 @@
     "session.load.loading": "Carregando sessão...",
     "session.load.notFound": "Sessão não encontrada",
     "session.markdown.details": "Detalhes",
+    "session.markdown.spawnedSessionSender": "Mensagem de uma sessão iniciada por este agente",
     "session.messages.emptyAssistant": "*{provider} não tinha nada a acrescentar aqui.*",
     "session.messages.encryptedPrompt": "O prompt é criptografado pelo Codex e não pode ser mostrado.",
     "session.notifications.activityTimeout": "{provider} parou: sem atividade por 3 horas",

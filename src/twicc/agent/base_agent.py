@@ -1227,8 +1227,7 @@ class BaseAgent(StopOriginMixin):
         self.state = new_state
         if new_state == AgentState.USER_TURN:
             self._live_activity.clear_tools(self.session_id)
-            self._live_activity.completed_tool = None
-            self._live_activity.completed_key = None
+            self._live_activity.clear_completions()
         elif new_state == AgentState.ASSISTANT_TURN and old_state != new_state:
             self._live_activity.set_root_settings(self.agent_settings.selected_model, self.agent_settings.effort)
         self.state_changed_at = time.time()
@@ -1987,8 +1986,9 @@ class BaseAgent(StopOriginMixin):
     def activity_native_agents(self) -> list[AgentActivity]:
         return []
 
-    def activity_background_tools(self) -> list[ToolActivity]:
-        return []
+    def activity_background_tools(self) -> tuple[list[tuple[str, ToolActivity]], int]:
+        """Return the scoped background tools with owners and the excluded count."""
+        return [], 0
 
     def activity_excluded_native_count(self) -> int:
         return 0
@@ -2006,22 +2006,37 @@ class BaseAgent(StopOriginMixin):
         agents = self.activity_native_agents()
         # Providers give background rows the same id as the foreground call
         # when known. Retain the live call's input/output while it exists.
-        background_tools = self.activity_background_tools()
-        tools = {row.id: row for row in background_tools}
-        tools.update((row.id, row) for row in current.tools.values())
+        background_tools, excluded_shells = self.activity_background_tools()
+        tools = {row.id: (owner, row) for owner, row in background_tools}
+        tools.update((row.id, (owner, row)) for (owner, _), row in current.tools.items())
         completed = current.completed_tool if self.state == AgentState.ASSISTANT_TURN else None
         counts = background or {}
         agent_count = int(root is not None) + max(
             len(agents), counts.get("subagents", 0) - self.activity_excluded_native_count(),
         )
-        tool_count = len(tools) + max(0, counts.get("shells", 0) - len(background_tools))
+        tool_count = len(tools) + max(0, counts.get("shells", 0) - len(background_tools) - excluded_shells)
         if not (agent_count or tool_count or completed):
             return None
-        return {
+        tool_rows = []
+        own_tools = []
+        for owner, row in tools.values():
+            payload = row._asdict()
+            tool_rows.append(payload)
+            if owner == self.session_id:
+                own_tools.append(payload)
+        snapshot = {
             "agent": root, "agents": [row._asdict() for row in agents], "agent_count": agent_count,
-            "tools": [row._asdict() for row in tools.values()], "tool_count": tool_count,
+            "tools": tool_rows, "tool_count": tool_count,
             "completed_tool": completed,
         }
+        # A spawned session's parent can show the session's own work while its
+        # native subagents are outside the parent's direct-child scope.
+        own_completed = current.own_completed_tool if self.state == AgentState.ASSISTANT_TURN else None
+        if len(own_tools) != tool_count or own_completed != completed:
+            snapshot["own_tools"] = {
+                "tools": own_tools, "tool_count": len(own_tools), "completed_tool": own_completed,
+            }
+        return snapshot
 
     def _schedule_activity_refresh(self) -> None:
         """Coalesce activity changes without writing the process row."""
