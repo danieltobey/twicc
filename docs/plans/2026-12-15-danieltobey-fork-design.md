@@ -785,40 +785,13 @@ Verify by folding and reopening multiple groups, reloading, searching, moving a
 chat between groups, and loading older chats with groups folded. Exercise touch,
 keyboard navigation and nested agents.
 
-### F44. Compare pace by project and chat *(fork)* — draft 2026-12-16
+### F44. Compare pace by project and chat — dropped 2026-12-16
 
-1. In the quota popover, open a breakdown for the selected provider, quota
-   period and pace window. Rank projects by estimated contribution to the
-   provider's pace. Expand a project to see chats ranked by contribution.
-   Show chat titles and highlight the current chat.
-2. The provider reports account-wide quota. Label the allocation as estimated
-   and explain that it uses each chat's share of recorded model cost in the
-   same period. For example, a provider at 1.5× and a project with 40% of
-   recorded costs gives an estimated 0.6× contribution. Show both figures
-   per row. Use the same elapsed interval as the selector, accounting for resets.
-3. Count each recorded cost once. Include native agent work under its chat
-   and separate spawned TwiCC sessions as their own chats. Aggregate hidden
-   work without exposing its titles. Keep providers separate. Indicate missing
-   data when costs or pace are unavailable. No new setting or provider polling.
-4. Load the breakdown on demand. Refresh when the selected window or provider
-   snapshot changes while open. Verify two projects, overlapping chats, native
-   and spawned agents, differing windows, a reset, and sparse data.
+Daniel declined a cost-share estimate of per-chat quota usage.
 
-### F45. Chat-list credits and current quota usage *(fork)* — draft 2026-12-16
+### F45. Chat-list credits and current quota usage — dropped 2026-12-16
 
-1. Alongside each chat's price and time, show its estimated contribution to the
-   current five-hour and weekly allowances, e.g. “5h ~2.1% · 7d ~0.8%”.
-   Use F44's recorded-cost allocation over each current quota window, independent
-   of the selected pace lookback. Use the chat's own provider and mark estimates.
-2. Show estimated extra credits consumed in the current week when balance or
-   usage history supports a measured change. Allocate each observed debit by
-   recorded cost share for that interval. Exclude top-ups and resets. Show
-   unavailable when there is insufficient data. Use the provider's reported
-   units. Never convert the displayed API-equivalent price to credits.
-3. Keep the information compact, with the full breakdown accessible at narrow
-   widths. Reuse existing quota updates and batch lookups across visible chats.
-   Verify independent resets, concurrent chats, no activity, missing data and
-   narrow layouts.
+Daniel declined estimated per-chat credit and quota usage.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -969,7 +942,5 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q11~~ Memory of the choice (F28): per device, default Queue. Approved 2026-12-15.
 - ~~Q12~~ All chat-list sections fold with per-device memory and temporary
   expansion during search. Approved 2026-12-16 (F43).
-- Q13 (F44). Use recorded cost shares to estimate project and chat contributions
-  in an expandable breakdown inside the quota popover?
-- Q14 (F45). Show estimated contributions to both current allowances alongside
-  price and time, plus estimated extra credits used this week where measurable?
+- ~~Q13~~ Dropped the estimated project and chat pace breakdown.
+- ~~Q14~~ Dropped estimated per-chat quota and credit usage.
