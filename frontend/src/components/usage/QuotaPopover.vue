@@ -54,7 +54,7 @@ function cyclePeriod() {
 </script>
 
 <template>
-    <AppTooltip ref="tooltip" hoist force interactive lazy class="quota-popover" :trigger="trigger" @wa-show="reset">
+    <AppTooltip ref="tooltip" hoist force interactive dismiss-on-outside-press lazy class="quota-popover" :trigger="trigger" @wa-show="reset">
         <QuotaTooltipContent
             v-bind="data"
             :provider="shownProvider"

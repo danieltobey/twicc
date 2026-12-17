@@ -76,8 +76,9 @@ function unregisterDeferredAnchor(id, mount) {
  *   - interactive: When true, the tooltip holds controls the pointer must be
  *     able to reach (buttons, links). Adds a grace period before it closes,
  *     cancelled as soon as the pointer lands on it. See cancelPendingHide.
+ *   - dismissOnOutsidePress: Light-dismiss even when the trigger is hover/focus.
  *   - keepOpenOn: Id of an element whose pointer press does not dismiss a
- *     click-triggered tooltip (see handleOutsidePointerDown). For a control
+ *     click-triggered tooltip (see handlePointerDown). For a control
  *     that changes what the tooltip shows, like the quota provider switch.
  *   - lazy: Mount the slot on show and remove it after the hide animation.
  *   - deferred: Mount the wa-tooltip itself on the first hover or focus of its
@@ -131,6 +132,10 @@ const props = defineProps({
         default: false,
     },
     interactive: {
+        type: Boolean,
+        default: false,
+    },
+    dismissOnOutsidePress: {
         type: Boolean,
         default: false,
     },
@@ -246,7 +251,7 @@ function cancelPendingHide() {
 }
 
 /**
- * Light-dismiss for click-triggered and manual tooltips.
+ * Light-dismiss for click-triggered, manual and opt-in hover tooltips.
  *
  * wa-tooltip has no backdrop and no outside-click handling: once open, it only
  * closes on a second click on its own anchor, on Escape, or — for interactive
@@ -268,13 +273,20 @@ function cancelPendingHide() {
  * composedPath() is required for both: the tooltip renders its content in a
  * shadow root, so event.target alone never resolves to it.
  */
-function handleOutsidePointerDown(event) {
+let pointerDownInside = false
+
+function clearPointerDown() {
+    pointerDownInside = false
+}
+
+function handlePointerDown(event) {
     const el = tooltipEl.value
     if (!el) {
         return
     }
     const path = event.composedPath()
-    if (path.includes(el) || (el.anchor && path.includes(el.anchor))) {
+    pointerDownInside = path.includes(el)
+    if (!dismissesOnOutsidePress() || pointerDownInside || (el.anchor && path.includes(el.anchor))) {
         return
     }
     if (props.keepOpenOn && path.some(node => node.id === props.keepOpenOn)) {
@@ -284,25 +296,44 @@ function handleOutsidePointerDown(event) {
     el.hide()
 }
 
-let watchingOutside = false
-
-function startOutsideWatch() {
-    // Read the trigger off the element: it can change at runtime (the sidebar
-    // quota tooltips swap hover for click on touch devices).
-    const trigger = tooltipEl.value?.trigger
-    if (watchingOutside || !trigger?.split(' ').some(value => value === 'click' || value === 'manual')) {
-        return
+function preserveFocusTransfer(event) {
+    const el = tooltipEl.value
+    if (!el?.open || event.target !== el.anchor) return
+    // Web Awesome closes immediately on anchor blur. A control can receive the
+    // focus, or a press on non-focusable tooltip content can clear it.
+    if (el.contains(event.relatedTarget) || (!event.relatedTarget && pointerDownInside)) {
+        event.stopPropagation()
     }
-    document.addEventListener('pointerdown', handleOutsidePointerDown, { capture: true })
-    watchingOutside = true
 }
 
-function stopOutsideWatch() {
-    if (!watchingOutside) {
+let watchingPointer = false
+
+function dismissesOnOutsidePress() {
+    const trigger = tooltipEl.value?.trigger
+    return props.dismissOnOutsidePress || trigger?.split(' ').some(value => value === 'click' || value === 'manual')
+}
+
+function startPointerWatch() {
+    if (watchingPointer || !(props.interactive || dismissesOnOutsidePress())) {
         return
     }
-    document.removeEventListener('pointerdown', handleOutsidePointerDown, { capture: true })
-    watchingOutside = false
+    document.addEventListener('pointerdown', handlePointerDown, { capture: true })
+    if (props.interactive) {
+        document.addEventListener('pointerup', clearPointerDown, { capture: true })
+        document.addEventListener('pointercancel', clearPointerDown, { capture: true })
+    }
+    watchingPointer = true
+}
+
+function stopPointerWatch() {
+    if (!watchingPointer) {
+        return
+    }
+    document.removeEventListener('pointerdown', handlePointerDown, { capture: true })
+    document.removeEventListener('pointerup', clearPointerDown, { capture: true })
+    document.removeEventListener('pointercancel', clearPointerDown, { capture: true })
+    clearPointerDown()
+    watchingPointer = false
 }
 
 function handleShow(event) {
@@ -319,8 +350,9 @@ function handleShow(event) {
             }
         }
         openInteractiveTooltips.add(tooltipEl.value)
+        document.addEventListener('blur', preserveFocusTransfer, { capture: true })
     }
-    startOutsideWatch()
+    startPointerWatch()
 }
 
 function handleAfterHide(event) {
@@ -329,7 +361,8 @@ function handleAfterHide(event) {
     }
     contentMounted.value = false
     openInteractiveTooltips.delete(tooltipEl.value)
-    stopOutsideWatch()
+    document.removeEventListener('blur', preserveFocusTransfer, { capture: true })
+    stopPointerWatch()
 }
 
 let listeningEl = null
@@ -343,13 +376,13 @@ function stopListening() {
     listeningEl.removeEventListener('wa-after-hide', handleAfterHide)
     mountedTooltips.delete(listeningEl)
     openInteractiveTooltips.delete(listeningEl)
-    stopOutsideWatch()
+    document.removeEventListener('blur', preserveFocusTransfer, { capture: true })
+    stopPointerWatch()
     listeningEl = null
 }
 
-// The show/hide listeners are bound for every tooltip — the outside dismiss is
-// keyed on the trigger, not on `interactive` — while the grace period the
-// pointer needs to reach the tooltip only concerns the interactive ones.
+// Every tooltip needs its lifecycle listeners. Only interactive tooltips need
+// to cancel their scheduled dismissal when the pointer reaches the content.
 watch([tooltipEl, () => props.interactive], ([el, interactive]) => {
     stopListening()
     contentMounted.value = !!el?.open

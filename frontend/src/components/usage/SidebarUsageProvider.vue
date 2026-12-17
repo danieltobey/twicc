@@ -62,19 +62,18 @@ function usedCells(source) {
     }
 }
 
-// The rate the pace gauge shows, following the popover's selection: the whole window's, or a recent
-// window's when it was picked and has a real measure (else the whole window's).
-function selectedPaceRate(data, period) {
+// Resolve the same effective selection as the popover, including when a saved
+// lookback is temporarily unavailable.
+function selectedPace(data, period) {
     if (!data) return null
     const chosen = getSelectedPace(props.provider, period)
-    return chosen === 'window'
-        ? data.burnRate
-        : getRecentPaceOptions(data).find(({ key }) => key === chosen)?.rate ?? data.burnRate
+    const recent = chosen === 'window' ? null : getRecentPaceOptions(data).find(({ key }) => key === chosen)
+    return recent ?? { rate: data.burnRate, duration: t('usage.quota.pace.window') }
 }
 
-const selectedRates = computed(() => ({
-    'five-hour': selectedPaceRate(fiveHour.value, 'five-hour'),
-    'seven-day': selectedPaceRate(sevenDay.value, 'seven-day'),
+const selectedPaces = computed(() => ({
+    'five-hour': selectedPace(fiveHour.value, 'five-hour'),
+    'seven-day': selectedPace(sevenDay.value, 'seven-day'),
 }))
 
 // The gauge takes the colour of the pace it shows (its band), red when the quota is used up.
@@ -96,7 +95,7 @@ const rows = computed(() => {
         const elapsedPct = remainingMs > 0 && remainingMs <= data.windowMs
             ? 100 * (1 - remainingMs / data.windowMs)
             : null
-        const rate = selectedRates.value[period]
+        const { rate, duration } = selectedPaces.value[period]
         const pace = paceGaugeState(rate)
         result.push({
             key: period,
@@ -107,6 +106,7 @@ const rows = computed(() => {
             timeLeft: time ? formatQuotaDuration(time.leftMs, { wholeDays: true }) : '',
             elapsedPct,
             pace,
+            paceDuration: duration,
             paceText: pace ? formatPace(rate) : '',
             paceColor: paceColor(data, rate),
         })
@@ -143,8 +143,12 @@ const rows = computed(() => {
                 <span v-if="row.elapsedPct != null" class="usage-track-time" :style="{ '--elapsed': row.elapsedPct + '%' }" aria-hidden="true"></span>
             </div>
             <span class="usage-percent">{{ row.percent }}</span>
-            <span v-if="row.pace" :id="`${row.id}-pace`" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.paceColor, '--pace-pos': row.pace.position }" @mouseover.stop="cancelPendingDetails(row.key)"></span>
-            <span v-else class="usage-pace-none" @mouseover.stop="cancelPendingDetails(row.key)"></span>
+            <span class="usage-pace-cell" @mouseover.stop="cancelPendingDetails(row.key)">
+                <template v-if="row.pace">
+                    <span :id="`${row.id}-pace`" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.paceColor, '--pace-pos': row.pace.position }"></span>
+                    <span class="usage-pace-value">{{ row.paceText }}</span>
+                </template>
+            </span>
         </div>
 
         <AppTooltip :for="nameId" class="usage-overlay" hoist force :trigger="trigger">
@@ -158,7 +162,7 @@ const rows = computed(() => {
             </div>
         </AppTooltip>
         <!-- Above its icon: to the right, it would cover the rows. -->
-        <AppTooltip v-if="isStale" :for="staleId" hoist force interactive placement="top-start" class="usage-overlay usage-stale-popover" :trigger="trigger">
+        <AppTooltip v-if="isStale" :for="staleId" hoist force interactive dismiss-on-outside-press placement="top-start" class="usage-overlay usage-stale-popover" :trigger="trigger">
             <QuotaStaleContent :quota="quota" />
         </AppTooltip>
         <template v-for="row in rows" :key="row.key">
@@ -166,9 +170,9 @@ const rows = computed(() => {
                 {{ $t('usage.quota.timeLeft', { duration: row.timeLeft }) }}
             </AppTooltip>
             <AppTooltip v-if="row.pace" :for="`${row.id}-pace`" class="usage-overlay" hoist trigger="hover">
-                {{ row.paceText }}
+                {{ row.paceDuration }}
             </AppTooltip>
-            <AppTooltip v-if="row.key === 'extra'" :ref="tip => setDetailTip(row.key, tip)" :for="row.id" class="usage-overlay" hoist force interactive :placement="tooltipPlacement" :trigger="trigger">
+            <AppTooltip v-if="row.key === 'extra'" :ref="tip => setDetailTip(row.key, tip)" :for="row.id" class="usage-overlay" hoist force interactive dismiss-on-outside-press :placement="tooltipPlacement" :trigger="trigger">
                 <QuotaExtraUsageContent :quota="quota" />
             </AppTooltip>
             <QuotaPopover
@@ -262,9 +266,14 @@ const rows = computed(() => {
 }
 /* Pace gauge: centre line = on pace; the marker sits at its position, and the whole
    track takes the colour when the marker is pegged at an end. */
+.usage-pace-cell {
+    display: flex;
+    align-items: center;
+    gap: var(--wa-space-2xs);
+}
 .usage-pace {
     position: relative;
-    justify-self: stretch;
+    flex: none;
     width: 3rem;
     height: 0.45rem;
     border-radius: var(--wa-border-radius-pill);
@@ -306,9 +315,13 @@ const rows = computed(() => {
     font-weight: var(--wa-font-weight-semibold);
 }
 /* Keep the usage bars readable as the sidebar narrows. */
+@container sidebar (width <= 17rem) {
+    .usage-pace-value {
+        display: none;
+    }
+}
 @container sidebar (width <= 13.5rem) {
-    .usage-pace,
-    .usage-pace-none {
+    .usage-pace-cell {
         display: none;
     }
 }

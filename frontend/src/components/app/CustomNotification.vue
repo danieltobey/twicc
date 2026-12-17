@@ -68,6 +68,7 @@ const mergedStyle = computed(() => ({
 }))
 
 const secondsRemaining = ref(null)
+const initialSeconds = ref(null)
 const messageRef = ref(null)
 const actionTarget = shallowRef(null)
 let actionObserver = null
@@ -85,7 +86,8 @@ function cancelDismissal() {
 function startDismissal() {
     cancelDismissal()
     const duration = props.item.props?.dismissAfter
-    if (!Number.isFinite(duration) || duration <= 0) return
+    initialSeconds.value = Number.isFinite(duration) && duration > 0 ? Math.ceil(duration / 1000) : null
+    if (initialSeconds.value === null) return
     const deadline = Date.now() + duration
     const updateCountdown = () => { secondsRemaining.value = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) }
     updateCountdown()
@@ -166,7 +168,12 @@ function onPointerEnter(event) {
                 <Teleport :to="actionTarget || 'body'" :disabled="!actionTarget">
                     <wa-button v-if="!hideClose && !item.props?.persistent && CloseIcon && item.type !== 'promise'"
                         size="small" appearance="outlined" class="notification-dismiss" @click="item.clear">
-                        {{ $t('session.questions.dismiss') }}<template v-if="secondsRemaining !== null"> ({{ secondsRemaining }})</template>
+                        <span class="notification-dismiss-label">
+                            <span v-if="initialSeconds !== null" class="notification-dismiss-measure" aria-hidden="true">
+                                {{ $t('session.questions.dismiss') }} ({{ initialSeconds }})
+                            </span>
+                            <span>{{ $t('session.questions.dismiss') + (secondsRemaining === null ? '' : ` (${secondsRemaining})`) }}</span>
+                        </span>
                     </wa-button>
                 </Teleport>
             </div>
@@ -212,5 +219,19 @@ function onPointerEnter(event) {
     display: flex;
     justify-content: flex-end;
     margin-top: var(--wa-space-s);
+}
+
+/* Size to the initial countdown while centering the visible label at every tick
+   and after hover removes the number. Use equal-width digits for the reserve. */
+.notification-dismiss-label {
+    display: inline-grid;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+.notification-dismiss-label > span {
+    grid-area: 1 / 1;
+}
+.notification-dismiss-measure {
+    visibility: hidden;
 }
 </style>

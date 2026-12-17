@@ -6,7 +6,7 @@ import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 
 const source = readFileSync(new URL('./AppTooltip.vue', import.meta.url), 'utf8')
 
-function fixture(trigger = 'manual', runtime = null, keepOpenOn = null) {
+function fixture(trigger = 'manual', runtime = null, keepOpenOn = null, dismissOnOutsidePress = false) {
     const document = new EventTarget()
     const element = new EventTarget()
     element.trigger = trigger
@@ -26,7 +26,7 @@ function fixture(trigger = 'manual', runtime = null, keepOpenOn = null) {
     const createApi = runtime?.createApi || runInNewContext(`${script}\n(function() { ${setup}\n;return {tooltipEl, hideAllTooltips, onTooltipDismissal, show, hide, setTrigger, isOpen: typeof isOpen === 'function' ? isOpen : undefined} })`, {
         // Native lifecycle serialization has its own integration tests.
         document, clearTimeout, Set, serializeTooltipTransitions: () => {},
-        defineProps: () => ({ force: true, interactive: true, keepOpenOn }), defineExpose: () => {},
+        defineProps: () => ({ force: true, interactive: true, keepOpenOn, dismissOnOutsidePress }), defineExpose: () => {},
         useSettingsStore: () => ({ isTouchDevice: true }), computed: fn => ({ get value() { return fn() } }),
         ref: () => ({ value: null }), watch: (_, callback) => { watcher = callback },
         onBeforeUnmount: callback => { cleanup = callback },
@@ -66,6 +66,17 @@ test('a press on the keepOpenOn element does not dismiss a click tooltip', () =>
     f.api.show()
     f.press([{ id: 'switch' }, {}]); assert.equal(f.element.hiddenCount, 0)
     f.press([{ id: 'other' }]); assert.equal(f.element.hiddenCount, 1)
+    f.cleanup()
+})
+
+test('hover tooltips can opt into dismissal on an outside press', () => {
+    const f = fixture('hover focus', null, null, true)
+    f.api.show()
+    f.press([f.element.anchor])
+    f.press([{}, f.element])
+    assert.equal(f.element.hiddenCount, 0)
+    f.press([{}])
+    assert.equal(f.element.hiddenCount, 1)
     f.cleanup()
 })
 

@@ -304,8 +304,9 @@ Replaces the one-provider card at the bottom left of the sidebar.
   popover), and "3 min. ago" (now in the tooltip on the provider name). The stale-data
   warning icon stays, next to the provider name, with its refresh popup.
 - Hovering the period or percentage opens F13's popover on that provider and
-  period. Keep tap access on touch devices. Show just one popup at a time. The popover's
-  switches change only the popover.
+  period. Keep tap access on touch devices. Pressing inside the popover keeps it open
+  for interaction, and pressing outside dismisses it. Show just one popup at a time.
+  The popover's switches change only the popover.
 - Extra usage, when TwiCC shows it today, is a third row in that provider's block on the
   same grid. "Hide the 5-hour quota" still applies.
 - Narrow sidebar: hide text as space runs out. At 150 px
@@ -331,9 +332,12 @@ should change color." Extends F14.
 - **Pegged:** when the rate is ≤ ½× or ≥ 2×, the whole track takes the severity colour
   (green at the left end, red at the right end), the marker stays at the end.
 - No gauge while there is no measurable pace (the window has just started, or no reset yet). A rate of 0 (nothing used) is measurable: the marker is pegged left.
-- Hovering the sidebar gauge shows its selected pace multiplier ("2.1×").
-- Keep the gauge visible while room permits. Narrow layouts follow F14.
-- No new text, so no new translations (the hover text is the number).
+- Show the selected pace multiplier ("2.1×") beside each gauge. Hovering the gauge
+  shows the effective selected window ("Quota Window" or a compact duration such
+  as "6 h"). Keep both synchronized with the popover for each provider and quota
+  period, including when a missing recent reading falls back to the quota window.
+- Keep the gauge visible while room permits. Hide its multiplier before the gauge
+  as the sidebar narrows. Narrow layouts follow F14.
 
 ### F19. Tighter gaps in the composer's settings chip *(fork)* — approved 2026-12-15
 
@@ -606,7 +610,8 @@ near the column edge, where the width adjuster can intercept the pointer.
   Put it at the end of the notification's action row, or on a right-aligned row
   when the notification has no other actions.
 - Timed notifications show the remaining seconds on Dismiss. Hovering a notification
-  cancels its automatic dismissal and removes the countdown.
+  cancels its automatic dismissal and removes the countdown. Dismiss retains the
+  width of its initial countdown label as seconds tick down and after hover.
 
 ### F36. Session rows and message controls — requested 2026-12-15
 
