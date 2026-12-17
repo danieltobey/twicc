@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 20. F1–F4, F6, F8–F32 and F35–F42 are built on `daniel`. F33–F34 requested. F43 in review.**
+Status: **revision 21. F1–F4, F6, F8–F32 and F35–F43 are built on `daniel`. F33–F34 requested.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -185,14 +185,19 @@ open an issue first).
 - Keyboard/accessibility: handles are focusable separators (`role="separator"`,
   `aria-valuenow` in characters); Left/Right arrows change the width by 5.
 
-### F11. Waiting-for-input popup: full panel width + Dismiss *(PR)*
+### F11. Waiting-for-input layout and Dismiss *(PR)*
 
 The popup is TwiCC's pending-request form (agent questions and permission requests),
 shown above the message box.
 
-- **Width:** the popup always spans the **full chat panel width**, ignoring the centred
-  column (F6), in its normal, minimized and maximized states. The message box and the
-  goal bar stay in the column. With F6 off nothing changes.
+- **Permission requests** in normal and minimized views sit directly above the input, aligned to its width,
+  below the activity indicator. Reserve vertical space in the layout so the
+  transcript shrinks and grows as the request appears and closes. Maintain F23
+  bottom following and preserve the reading position when scrolled up.
+  Keep the approval controls reachable on narrow and short screens. Explicit
+  Maximize opens the existing full-session overlay.
+- Agent questions retain the full chat panel width in normal, minimized and
+  maximized states. The message box and goal bar stay in the column.
 - **Dismiss button** in the popup header, next to the existing minimize/maximize
   buttons (icon ✕, tooltip "Dismiss: the agent keeps waiting").
   - Hides the popup **completely** (not even the minimized bar). **Nothing is sent to
@@ -245,8 +250,11 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
 - **Time bar:** labels above it, "Time **4h 33m** gone" left and "**27m** left" right, in
   time, never a percentage. Neutral colour, nothing drawn on top (no red stripes). Keeps
   counting between data refreshes. Hidden when the period hasn't started.
-- **Pace:** three boxes, "Quota Window", then the two recent windows ("Last 2 h" and
-  "Last 30 min" for 5 hours; "Last 24 h" and "Last 6 h" for 7 days), each a multiplier like "1.1×" in its
+- **Pace:** start with "Quota Window". For five-hour quotas follow it with
+  2 hours and 30 minutes. For weekly quotas follow it with 24 hours, 6 hours,
+  2 hours and 30 minutes in that order. Use weekly utilization and the full
+  weekly allowance for each weekly rate so a change in work pace or agent effort
+  becomes visible quickly. Each option shows a multiplier like "1.1×" in its
   severity colour. 1× = using quota exactly as fast as time passes. A recent window with
   no data is left out, as today; the label gives the span really measured ("Last 1 h
   10 min" is possible). No explanatory text.
@@ -262,8 +270,8 @@ their bars for consistency."
   small bar), with the text on top of it. A thin centre line marks on pace (1×); a marker, darker than the strip's
   fill, sits at the pace's position (½×–2×, log scale) under the text. Pegged at either end:
   the marker becomes a wide block at that end. No gauge while the pace isn't measurable
-  (e.g. "Not started"). **No hover text** on the gauge, here or in the mini panel (amends F18).
-- **Pace boxes select the pace shown:** the three boxes listed in F13 are buttons. The selected box has a heavier border and its
+  (e.g. "Not started"). The detailed gauge has no hover text. F18 covers sidebar hover.
+- **Pace boxes select the pace shown:** the options listed in F13 are buttons. The selected box has a heavier border and its
   rate drives the strip's gauge. Default "Quota Window". The choice is shared by popovers
   for the same provider and period and kept while the page is open. **Each provider and
   period has its own selection** (Daniel, 2026-12-15). **It also drives the
@@ -275,26 +283,32 @@ their bars for consistency."
   through the text); on the amber fill the ink is dark, for contrast.
 - Unchanged: wording and translations (no new text), the pace boxes, costs, buttons.
 
-### F14. Sidebar usage panel: both providers, with time left *(fork)* — approved 2026-12-15
+### F14. Sidebar usage panel with time markers *(fork)* — revised 2026-12-16
 
 Replaces the one-provider card at the bottom left of the sidebar.
 
 - One block per enabled provider that has usage data (Claude, then Codex), separated by
   a line. No provider switch in the panel any more.
 - **One grid for the whole panel**, so every element lines up in columns across all rows:
-  provider name | period ("5h", "7d", in bold, ahead of the bar; changed 2026-12-15) | bar | % used | time left | pace gauge (F18). The text right of the
+  provider name | period ("5h", "7d", in bold, ahead of the bar; changed 2026-12-15) | bar | % used | pace gauge (F18). The text right of the
   bars is **left-aligned** in its columns, except the percentage, which is
   **right-aligned** (so the digits line up).
-- Bar: quota used, in F13's severity colour. Time left: "27m", "2h 10m", and whole days
-  from 48 hours up ("5d").
+- Bar: quota used, in F13's severity colour. Show time remaining on bar hover
+  alone, with no separate time-left column in the sidebar.
+- Draw a thin contrasting vertical marker across each five-hour and weekly usage
+  bar at the elapsed fraction of its quota window. Update with the existing clock,
+  independently of the pace selection. Keep it visible over the fill and the
+  empty track in either theme and at narrow widths. Omit it without a known
+  active window. Extra credits have no such quota marker.
 - Removed from the panel: the time bar, the red stripes and the "×1.6" figure (all in the
   popover), and "3 min. ago" (now in the tooltip on the provider name). The stale-data
   warning icon stays, next to the provider name, with its refresh popup.
-- Hovering a row opens F13's popover on that provider and period. The popover's
+- Hovering the period or percentage opens F13's popover on that provider and
+  period. Keep tap access on touch devices. Show just one popup at a time. The popover's
   switches change only the popover.
 - Extra usage, when TwiCC shows it today, is a third row in that provider's block on the
   same grid. "Hide the 5-hour quota" still applies.
-- Narrow sidebar: "time left" goes first (below 13.5rem), then the other text; at 150 px
+- Narrow sidebar: hide text as space runs out. At 150 px
   the provider's icon replaces its name.
 - The home page's quota cards keep their current layout. Their provider switch, which only
   the sidebar used, is gone.
@@ -306,7 +320,7 @@ Replaces the one-provider card at the bottom left of the sidebar.
 Daniel, 2026-12-15: "let's do the marker, 1/2x to 2x. when a marker is pegged, the whole bar
 should change color." Extends F14.
 
-- A sixth column on F14's grid, after "time left": a small **pace gauge** on every 5h and 7d
+- A fifth column on F14's grid, after the percentage: a small **pace gauge** on every 5h and 7d
   row (not on extra usage, which has no pace).
 - The gauge is a short track with a **centre line = on pace (1×)** and a **marker**. Left of
   the centre = using quota slower than time passes; right = faster.
@@ -317,10 +331,8 @@ should change color." Extends F14.
 - **Pegged:** when the rate is ≤ ½× or ≥ 2×, the whole track takes the severity colour
   (green at the left end, red at the right end), the marker stays at the end.
 - No gauge while there is no measurable pace (the window has just started, or no reset yet). A rate of 0 (nothing used) is measurable: the marker is pegged left.
-- Default (not yet seen by Daniel): hovering the gauge shows the exact multiplier ("2.1×").
-  The popover already shows it too.
-- Narrow sidebar: the gauge goes first, below 17rem (272 px); then "time left" (13.5rem) and
-  the rest as in F14.
+- Hovering the sidebar gauge shows its selected pace multiplier ("2.1×").
+- Keep the gauge visible while room permits. Narrow layouts follow F14.
 - No new text, so no new translations (the hover text is the number).
 
 ### F19. Tighter gaps in the composer's settings chip *(fork)* — approved 2026-12-15
@@ -370,8 +382,12 @@ end of the chat is visible in the chat window."
   the end of the chat is visible in the chat window** at that moment ("visible" = within a few pixels of
   the very bottom, as the existing at-bottom test). If he is reading higher up, nothing moves.
 - When the end is visible, sending places the sent message in the upper half of the view as before.
-  When new messages arrive and the end was visible just before the update, the view follows
-  the end of the conversation, including as a reply grows. Scrolling up stops the follow
+  When the end was visible before a received message, jump directly to the new
+  bottom. Keep following continuously across rapid messages, streaming text,
+  tool rows, delayed measurements and changes to the visible chat height.
+  Content growth and the program's own scroll adjustments must never cancel
+  follow. Use the actual end of the messages, including when a send added
+  temporary space below them. Scrolling up stops the follow
   immediately. Returning to the end allows the next update to follow again (Q7).
 - Applies to the main chat, on a send and on new items arriving. Not to explicit navigation (End key
   F22, scroll buttons, opening a chat, etc.).
@@ -598,10 +614,19 @@ near the column edge, where the width adjuster can intercept the pointer.
   from session rows. Put process, pending and unread indicators ahead of the latest
   message, preserving their states and tooltips. Keep the time and cost values.
 - Add a copy icon to the message hover controls, using the existing Markdown copy action.
-- Newly sent or received text messages show a bright background across their full
-  virtual row, including the vertical space up to adjacent separators and tool
-  indicators. It fades to transparent over two minutes from their timestamp,
-  including after scrolling.
+- Display reports carrying TwiCC's “your spawned session” sender header with
+  assistant alignment, typography and background. Preserve attribution, Markdown
+  and attachments. Apply to existing and incoming reports for both providers.
+  Keep their original provider role and conversation boundaries. Ordinary user
+  messages and quoted sender headers keep their usual presentation.
+- Apply the two-minute background fade across the entire message stream,
+  including user and assistant messages, commentary, thinking, tools and results,
+  group headings, notices, separators, attachments and the gaps between rows.
+  Blend adjacent row tints vertically so each message transitions smoothly to
+  the next. Use each entry's timestamp and carry neighboring colors through
+  untimed elements. Preserve text contrast, selection and interactive controls.
+  Scrolling or reopening a disclosure uses the current age. Check both themes,
+  mixed row types, scrolling, expansion and expiry.
 
 ### F37. Agent reply notification preview — requested 2026-12-15
 
@@ -628,27 +653,34 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Verify that switching the setting hides and restores the complete panel, including
   at narrow widths, and that the choice persists after reloading.
 
-### F40. Keep model output visible while tools run *(fork)* — approved and implemented 2026-12-16
+### F40. Group commentary with tools *(fork)* — revised by Daniel 2026-12-16
 
-- Show streamed assistant text from Claude and Codex as it arrives, including
-  commentary between tool calls. Keep completed commentary in the same position
-  in the transcript after the tool or turn ends. Final replies keep their
-  regular chat bubbles.
-- Give intermediate output its own expandable chat rows in every transcript
-  mode so reading it never requires expanding tool calls or results. Start
-  commentary open and provider-supplied thinking summaries collapsed. Show a
+- Place Claude and Codex commentary inside the existing tools delimiter, in
+  transcript order. Count commentary entries separately from tool calls. Show
+  “3 tools, 4 commentary” for a mixed group, “3 tools” for tools alone and
+  “4 commentary” for commentary alone. Count each entry once across updates.
+  Final replies keep their regular chat bubbles outside the group.
+- Start commentary collapsed. Simplified and Conversation group commentary
+  with tools. Expanding a group reveals individually expandable commentary
+  and tool rows. Conversation keeps its usual Show Details behavior for
+  tool-only turns. Normal, Debug and expanded Conversation display individual
+  commentary disclosures inline, initially collapsed.
+  Stream updates into open bodies. Keep provider thinking summaries collapsed. Show a
   thinking row as soon as summary text is available and update its body while
   open. Use the provider's available stream and stored transcript for both.
 - No new setting. Reuse the existing stream, transcript and virtual list. A
   collapsed body must not mount its Markdown renderer. Each update should
   touch only the changing output row, with no extra polling, transcript copy,
   or retained second copy of the completed stream.
-- Verify both providers in a turn with at least two tool calls. Check that live
-  output is readable with tools closed, interleaving survives completion and
+- Verify both providers in a turn with at least two tool calls. Check mixed
+  and single-kind counts, expansion and live updates, interleaving through completion and
   reload without duplicates, and previously stored output is accessible.
   Exercise collapsed bodies in a long session and verify that appending to the
   live row does not re-render historical Markdown.
-- The existing metadata response carries one compact flag field. The existing
+- The existing metadata response carries one compact field with flags and
+  Claude block counts. Migration 0200 widens the Django field in state only.
+  Until background processing fills in the counts, older unloaded Claude
+  rows count once per flagged type. Loaded rows use the actual blocks. The existing
   background compute fills it for stored conversations after upgrade. This keeps
   off-screen message bodies lazy and leaves streaming deltas on the row-local path.
 - Verified with both providers' replayed streams in Chromium, metadata-only
@@ -696,9 +728,10 @@ and with a request that carries no agent-written explanation.
 2. The indicator opens a compact popover by click, tap, or keyboard. It updates
    while open and closes with Escape or an outside click. Fit the popover to the
    viewport and scroll its content when there are many entries.
-3. Show one row per running agent with its name or role when available, model,
-   reasoning effort, and the opening lines of its latest visible assistant
-   message. Use the settings for that agent's running turn. Label missing
+3. Show one row per running agent with its name or role when available, model
+   and reasoning effort. Reveal the opening lines of its latest visible assistant
+   message only while the cursor hovers over that agent's row. Keep other agents'
+   previews hidden and avoid layout jumps. Use the settings for that agent's running turn. Label missing
    metadata as unavailable and leave missing previews empty.
 4. Show one row per running tool with its tool name and the opening lines of the
    command or a concise input summary for non-command tools. Include the opening
@@ -714,6 +747,12 @@ and with a request that carries no agent-written explanation.
    consistent with their exclusion from the visible session feed. Keep approval
    prompts available in the chat.
 
+6. When the main agent is available for input and children are still working,
+   show “Subagent is thinking…” or “Subagents are thinking…” in place of the
+   provider's thinking label. Include native and spawned agents. Keep the
+   counts and popover available. Restore the provider label when the main agent
+   resumes. Pending prompts and tool-only work retain their own status.
+
 Verify in an isolated browser session with both providers, including an agent
 working alone, concurrent child agents and tools, a background command,
 streaming and completion-only tool output, missing metadata, and cleanup at turn
@@ -727,7 +766,7 @@ state can still count as active. Codex code-mode calls show the opening of
 the script supplied to the tool. Previews use new events and incremental
 transcript records. They never tail shell logs or reload previous turns.
 
-### F43. Collapsible chat list sections *(fork)* — draft 2026-12-16
+### F43. Collapsible chat list sections *(fork)* — approved and implemented 2026-12-16
 
 1. Each existing sidebar chat section heading, including pinned, cross-filter,
    selected and date groups, toggles the rows under it by click, tap, Enter or
@@ -738,11 +777,48 @@ transcript records. They never tail shell logs or reload previous turns.
    section choices when search clears. Collapsing a section keeps the current
    chat open and preserves nested agent tree expansion choices.
 3. Retain message ordering, section membership updates and access to older pages.
-   Keyboard navigation skips hidden rows. No new settings panel control.
+   Keyboard navigation and bulk selection skip hidden rows. When the last
+   loaded section is folded, “Load more sessions” fetches one page per click.
+   An expanded last section keeps automatic loading. No new settings panel control.
 
 Verify by folding and reopening multiple groups, reloading, searching, moving a
 chat between groups, and loading older chats with groups folded. Exercise touch,
 keyboard navigation and nested agents.
+
+### F44. Compare pace by project and chat *(fork)* — draft 2026-12-16
+
+1. In the quota popover, open a breakdown for the selected provider, quota
+   period and pace window. Rank projects by estimated contribution to the
+   provider's pace. Expand a project to see chats ranked by contribution.
+   Show chat titles and highlight the current chat.
+2. The provider reports account-wide quota. Label the allocation as estimated
+   and explain that it uses each chat's share of recorded model cost in the
+   same period. For example, a provider at 1.5× and a project with 40% of
+   recorded costs gives an estimated 0.6× contribution. Show both figures
+   per row. Use the same elapsed interval as the selector, accounting for resets.
+3. Count each recorded cost once. Include native agent work under its chat
+   and separate spawned TwiCC sessions as their own chats. Aggregate hidden
+   work without exposing its titles. Keep providers separate. Indicate missing
+   data when costs or pace are unavailable. No new setting or provider polling.
+4. Load the breakdown on demand. Refresh when the selected window or provider
+   snapshot changes while open. Verify two projects, overlapping chats, native
+   and spawned agents, differing windows, a reset, and sparse data.
+
+### F45. Chat-list credits and current quota usage *(fork)* — draft 2026-12-16
+
+1. Alongside each chat's price and time, show its estimated contribution to the
+   current five-hour and weekly allowances, e.g. “5h ~2.1% · 7d ~0.8%”.
+   Use F44's recorded-cost allocation over each current quota window, independent
+   of the selected pace lookback. Use the chat's own provider and mark estimates.
+2. Show estimated extra credits consumed in the current week when balance or
+   usage history supports a measured change. Allocate each observed debit by
+   recorded cost share for that interval. Exclude top-ups and resets. Show
+   unavailable when there is insufficient data. Use the provider's reported
+   units. Never convert the displayed API-equivalent price to credits.
+3. Keep the information compact, with the full breakdown accessible at narrow
+   widths. Reuse existing quota updates and batch lookups across visible chats.
+   Verify independent resets, concurrent chats, no activity, missing data and
+   narrow layouts.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -838,7 +914,8 @@ and `~/.twicc/.env`). Untouched.
   regrow the window, drag back.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
-- F20: verify the 2 h / 30 min and 24 h / 6 h lookbacks with recorded usage.
+- F20: verify five-hour 2 h / 30 min and weekly 24 h / 6 h / 2 h / 30 min
+  lookbacks with recorded usage, including a recent rate change and a reset.
   Check that changing Claude's five-hour pace leaves Claude's seven-day
   selection and the Codex selections independent.
 - F23: open an existing conversation at the end and append a reply, then grow
@@ -862,6 +939,14 @@ and `~/.twicc/.env`). Untouched.
   with simulated Claude and Codex process events on desktop and a 360 px touch
   viewport. Checked native and spawned agents, tool previews and completion,
   missing details, approvals, chat changes, scrolling, keyboard and turn cleanup.
+- F36: Chromium verified two-minute expiry and smooth row boundaries in light
+  and dark themes. Checked historical and incoming child reports for both
+  providers, along with Markdown, attachments and ordinary user messages.
+- F40: replayed both providers in Chromium with the mixed “3 tools, 4 commentary”
+  group, separate disclosures, single-kind labels and streamed final replies.
+- F43: desktop and 360 px touch Chromium checks covered all six heading types,
+  persisted choices, search, nesting, keyboard navigation, changing dates and
+  pins, and automatic and manual loading with simulated API pages.
 - Live check in your Firefox after install: Enter sends, button archives, flat look.
 
 ## Open questions
@@ -882,5 +967,9 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q10~~ Keys (F28): Enter uses the chosen mode and Ctrl/Cmd+Enter uses the other mode.
   With Send with Enter disabled, Ctrl/Cmd+Enter uses the chosen mode. Approved 2026-12-15.
 - ~~Q11~~ Memory of the choice (F28): per device, default Queue. Approved 2026-12-15.
-- Q12 (F43). Approve folding all chat-list sections with per-device memory
-  and temporary expansion during search?
+- ~~Q12~~ All chat-list sections fold with per-device memory and temporary
+  expansion during search. Approved 2026-12-16 (F43).
+- Q13 (F44). Use recorded cost shares to estimate project and chat contributions
+  in an expandable breakdown inside the quota popover?
+- Q14 (F45). Show estimated contributions to both current allowances alongside
+  price and time, plus estimated extra credits used this week where measurable?

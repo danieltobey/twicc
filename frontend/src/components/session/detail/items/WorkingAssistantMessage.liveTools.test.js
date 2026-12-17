@@ -95,7 +95,8 @@ function setup(t, { mode = DISPLAY_MODE.NORMAL, items = [user(1), text(2)], sess
                 failedSends: {}, optimisticMessages: {}, sessionDebugOverride: {}, sessionExpandedGroups: {}, sessionDetailedBlocks: {},
                 streamingBlocks: {}, sessionVisualItems: {}, visualItemCache: {}, workingToolVisibility: {}, workingTools: {} },
         }),
-        getters: { getSession: state => id => state.sessions[id], getPendingRequests: () => () => [], ...built.getters },
+        getters: { getSession: state => id => state.sessions[id],
+            getPendingRequests: state => id => state.processStates[id]?.pending_requests ?? [], ...built.getters },
         actions: { ...built.actions, recomputeVisualItems(sessionId) { recomputes++; return built.actions.recomputeVisualItems.call(this, sessionId) } },
     })(createPinia())
     current = store
@@ -129,6 +130,26 @@ test('the Codex request limit label is a complete sentence', async t => {
     v.props.labelUiMessage = { key: 'backend.codex.retryAfterRequestLimit', params: { time: '09:23' } }
     await v.elapse(0)
     assert.equal(v.line(), 'Codex reports a request limit. Retrying around 09:23')
+})
+
+test('the thinking phrase follows active subagents and yields to a pending approval', async t => {
+    const v = setup(t)
+    v.props.thinkingSubagents = 1
+    await v.elapse(0)
+    assert.equal(v.line(), 'Subagent is thinking')
+
+    v.props.thinkingSubagents = 2
+    await v.elapse(0)
+    assert.equal(v.line(), 'Subagents are thinking')
+
+    v.store.processStates.main.pending_requests = [{ request_type: 'tool_approval' }]
+    await v.elapse(0)
+    assert.equal(v.line(), 'Claude is waiting for your approval')
+
+    v.store.processStates.main.pending_requests = []
+    v.props.thinkingSubagents = 0
+    await v.elapse(0)
+    assert.equal(v.line(), 'Claude is thinking')
 })
 
 test('a process_tools message updates the line without rebuilding the visual item list', async t => {

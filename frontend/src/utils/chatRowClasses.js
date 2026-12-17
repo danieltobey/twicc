@@ -10,7 +10,7 @@
 //
 //     <DaySeparator v-if="item.isDaySeparator" />                     -> .day-separator
 //     <SessionEventNotice v-else-if="item.isSessionEvent" />          -> .session-event-notice (SessionItemsList only)
-//     <div v-else-if="!hasContent(item)" />                           -> placeholder
+//     <div v-else-if="!hasContent(item) && item.commentaryCount == null" /> -> placeholder
 //     <template v-else-if="item.isGroupHead">
 //         <GroupToggle />                                             -> .group-toggle, first child
 //         <SessionItem v-if="<head shown>" :kind="item.kind" />       -> .session-item[data-kind]
@@ -18,7 +18,8 @@
 //     <SessionItem v-else :kind="item.kind" />                        -> .session-item[data-kind]
 
 import { computed, isReactive, toRaw } from 'vue'
-import { hasContent } from './parsedContent.js'
+import { getParsedContent, hasContent } from './parsedContent.js'
+import { isSpawnedSessionReport } from './spawnedSessionReport.js'
 
 // Whether an item's content is loaded, read through one cached computed per item: the
 // scroller's render reads it for every row and its next row, and a streaming row's parsed
@@ -50,13 +51,14 @@ export function chatRowShape(item, options) {
     const shape = { day: false, notice: false, toggle: false, toggleLast: false, user: false }
     if (item.isDaySeparator) shape.day = true
     else if (options.events && item.isSessionEvent) shape.notice = true
-    else if (!isContentLoaded(item)) { /* placeholder: none of the classes */ }
+    else if (item.commentaryCount == null && !isContentLoaded(item)) { /* placeholder: none of the classes */ }
     else if (item.isGroupHead) {
-        const shown = !!options.headShown(item)
+        const shown = isContentLoaded(item) && !!options.headShown(item)
         shape.toggle = true
         shape.toggleLast = !shown
         shape.user = shown && item.kind === 'user_message'
     } else shape.user = item.kind === 'user_message'
+    if (shape.user && isSpawnedSessionReport(getParsedContent(item))) shape.user = false
     return shape
 }
 
@@ -82,6 +84,7 @@ export function chatRowClasses(item, neighbors, options) {
     if (own.notice) classes.push('chat-row--notice')
     if (own.toggle) classes.push('chat-row--toggle-first')
     if (own.toggleLast) classes.push('chat-row--toggle-last')
+    if (own.toggle && item.detailToggleFor != null) classes.push('group-controls-row')
     if (!next) classes.push('chat-row--last')
     else {
         if (next.user) classes.push('chat-row--next-user')

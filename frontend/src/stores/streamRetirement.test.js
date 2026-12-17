@@ -209,6 +209,19 @@ test('thinking replacement preserves expanded state and clears stale parsed cont
     assert.deepEqual([...f.store.localState.sessionExpandedGroups[f.sessionId]], [9])
     assert.equal(getParsedContent(f.store.sessionItems[f.sessionId][0]).payload.summary.length, 2)
 })
+
+test('commentary retirement transfers an open delimiter and body to the persisted line', () => {
+    const f = makeRetirementFixture()
+    start(f)
+    const synthetic = SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum
+    f.store.setDetailOpen(f.sessionId, `commentary:${synthetic}:0`, true)
+    f.store.localState.sessionExpandedGroups[f.sessionId] = [synthetic]
+    f.store.addSessionItems(f.sessionId, [item()])
+    assert.equal(current(f), undefined)
+    assert.equal(f.store.isDetailOpen(f.sessionId, 'commentary:1:0'), true)
+    assert.equal(f.store.isDetailOpen(f.sessionId, `commentary:${synthetic}:0`), false)
+    assert.deepEqual([...f.store.localState.sessionExpandedGroups[f.sessionId]], [1])
+})
 test('provider resolves from process state', () => {
     const f = makeRetirementFixture()
     delete f.store.sessions[f.sessionId]

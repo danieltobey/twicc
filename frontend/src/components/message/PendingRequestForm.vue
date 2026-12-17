@@ -266,7 +266,7 @@ watch(() => props.pendingRequest?.request_id, (newId, oldId) => {
 </script>
 
 <template>
-    <div ref="wrapperRef" class="footer-block pending-request-block">
+    <div ref="wrapperRef" class="footer-block pending-request-block" :class="{ 'pending-question-block': requestType === 'ask_user_question' }">
     <!--
         Shell-only component. Per-provider rendering lives in the
         ``bodyComponent`` resolved by ``session.provider`` (Claude vs
@@ -467,6 +467,16 @@ wa-divider {
 
 .pending-request-title {
     flex: 1;
+}
+
+/* Approval controls can wrap when the composer column is narrow. */
+.pending-request-block:not(.pending-question-block) .pending-request-header {
+    flex-wrap: wrap;
+}
+
+.pending-request-block:not(.pending-question-block) .pending-request-title {
+    flex-basis: 8rem;
+    overflow-wrap: anywhere;
 }
 
 .pending-count-badge {

@@ -164,7 +164,8 @@ const activeWorkspaceId = computed(() => {
 
 // Tree mode is off while a query is active: the results are the flat blocks, each session
 // classified and sorted by its own state.
-const treeActive = computed(() => props.showAsTree && !props.searchQuery.trim())
+const isSearching = computed(() => !!props.searchQuery.trim())
+const treeActive = computed(() => props.showAsTree && !isSearching.value)
 
 // All four sidebar blocks, from the shared block stages (the command palette's
 // "Go to Session…" sub-picker runs the same stages once). Each stage is its own
@@ -185,9 +186,8 @@ const { blocks: sessionBlocks } = useSidebarSessionBlocks(() => ({
 
 const extraSessionId = computed(() => sessionBlocks.value.extra?.id ?? null)
 
-// Flat list consumed by the virtual scroller:
+// Flat list before section folding:
 //   [extra?, ...crossFilterPinned, ...crossFilterActive, ...natural]
-// Section separators live in the template, keyed off `separatorBeforeIds`.
 const naturalBlock = computed(() => sessionBlocks.value.natural)
 const natural = computed(previous => {
     const candidates = props.sessionFilter ? props.sessionFilter(naturalBlock.value) : naturalBlock.value
@@ -282,7 +282,7 @@ const allSessions = computed(previous => {
 
 // Filtered sessions based on the search query. Fuzzy by default; exact
 // substring when the query is wrapped/prefixed with `"` or `'`.
-const sessions = computed(previous => {
+const matchingSessions = computed(previous => {
     const query = props.searchQuery.trim()
     if (!query) return allSessions.value
 
@@ -292,62 +292,105 @@ const sessions = computed(previous => {
     return retainSessionArray(previous, next)
 })
 
-// One labeled separator before each group of the list (replacing the old
-// inter-block wa-dividers). The top blocks each form a section; the `natural`
-// block is sub-bucketed pinned → active → date threshold (Last 24 hours, then
-// the bulk-archive "older than <X>" cutoffs — each marking exactly what the
-// matching archive option would select).
-//
-// A Map of session id -> separator props ({ label, prefix?, title? }), consumed
-// in the scroller slot to render a <SidebarListSeparator> *before* the matching
-// item. Classification is built over every session, then walked over the filtered
-// `sessions` so a separator lands on the first *visible* session of each section
-// (search stays correct). Two adjacent separators are intentionally not
-// deduplicated for now.
-const separatorBeforeIds = computed(() => {
+// Every block has a heading. The natural block has one pinned section and
+// sections by date. Descendants inherit the section of their root.
+const sectionByRoot = computed(() => {
     const { extra, crossFilterPinned, crossFilterActive } = sessionBlocks.value
-    const rootIds = tree.value ? new Set(tree.value.rootIds) : null
+    const currentTree = tree.value
     const nowMs = Date.now()
-
-    // id -> { sectionKey, entry } — entry is the separator to render before the
-    // section's first visible session.
     const classified = new Map()
     if (extra) classified.set(extra.id, { sectionKey: 'extra', entry: { label: t('session.list.sections.selected') } })
+    const pinnedElsewhere = { sectionKey: 'xpinned', entry: { label: t('session.list.sections.pinnedElsewhere') } }
     for (const s of crossFilterPinned) {
-        classified.set(s.id, { sectionKey: 'xpinned', entry: { label: t('session.list.sections.pinnedElsewhere') } })
+        classified.set(s.id, pinnedElsewhere)
     }
+    const activeElsewhere = { sectionKey: 'xactive', entry: { label: t('session.list.sections.activeElsewhere') } }
     for (const s of crossFilterActive) {
-        classified.set(s.id, { sectionKey: 'xactive', entry: { label: t('session.list.sections.activeElsewhere') } })
+        classified.set(s.id, activeElsewhere)
     }
-    for (const s of natural.value) {
-        // Tree mode: only the roots are classified, from their effective state.
-        if (rootIds && !rootIds.has(s.id)) continue
-        const effective = rootIds ? tree.value.nodes.get(s.id).effective : null
-        let sectionKey, entry
+    const pinned = { sectionKey: 'n-pinned', entry: { label: t('session.list.sections.pinned') } }
+    const roots = currentTree ? currentTree.rootIds.map(id => currentTree.nodes.get(id).session) : natural.value
+    for (const s of roots) {
+        const effective = currentTree?.nodes.get(s.id).effective
         if (effective ? effective.pinned : s.pinned) {
-            sectionKey = 'n-pinned'
-            entry = { label: t('session.list.sections.pinned') }
+            classified.set(s.id, pinned)
         } else {
             const bucket = dateBucketSeparator(effective ? effective.dateKey : sessionMessageTime(s), nowMs)
-            sectionKey = `n-${bucket.key}`
-            entry = bucket.entry
-        }
-        classified.set(s.id, { sectionKey, entry })
-    }
-
-    // A separator marks the first visible session of each section.
-    const map = new Map()
-    let prevSection = null
-    for (const session of sessions.value) {
-        const c = classified.get(session.id)
-        if (!c) continue
-        if (c.sectionKey !== prevSection) {
-            prevSection = c.sectionKey
-            map.set(session.id, c.entry)
+            classified.set(s.id, { sectionKey: `n-${bucket.key}`, entry: bucket.entry })
         }
     }
-    return map
+    return classified
 })
+
+const SECTION_STORAGE_KEY = 'twicc.sidebarSessionSections.collapsed'
+function loadCollapsedSections() {
+    if (props.embedded) return new Set()
+    try {
+        const saved = JSON.parse(localStorage.getItem(SECTION_STORAGE_KEY))
+        if (Array.isArray(saved)) return new Set(saved.filter(key => typeof key === 'string'))
+    } catch {
+        // Local storage may be unavailable.
+    }
+    return new Set()
+}
+const collapsedSections = shallowRef(loadCollapsedSections())
+const sectionsCanCollapse = computed(() => !props.embedded && !isSearching.value)
+
+function toggleSection(sectionKey) {
+    if (!sectionsCanCollapse.value) return
+    const next = new Set(collapsedSections.value)
+    if (!next.delete(sectionKey)) next.add(sectionKey)
+    collapsedSections.value = next
+    try {
+        localStorage.setItem(SECTION_STORAGE_KEY, JSON.stringify([...next]))
+    } catch {
+        // The choice still applies to this list.
+    }
+}
+
+// Headings have their own virtual row and stable key. The sessions-only view
+// drives chat navigation and selection, including ranges across headings.
+const sectionLayout = computed(previous => {
+    const rows = []
+    const visibleSessions = []
+    const headingIndices = []
+    const headings = new Map()
+    const headingEntries = new Map()
+    const collapsed = sectionsCanCollapse.value ? collapsedSections.value : null
+    const classified = sectionByRoot.value
+    let section
+    let folded = false
+    let hasFoldedSection = false
+    for (const session of matchingSessions.value) {
+        const heading = classified.get(session.id)
+        if (heading && heading.sectionKey !== section) {
+            section = heading.sectionKey
+            folded = collapsed?.has(section) ?? false
+            hasFoldedSection ||= folded
+            headingIndices.push(rows.length)
+            const row = previous?.headings.get(section) ?? { id: `section:${section}`, sectionKey: section }
+            headings.set(section, row)
+            headingEntries.set(section, heading.entry)
+            rows.push(row)
+        }
+        if (!folded) {
+            rows.push(session)
+            visibleSessions.push(session)
+        }
+    }
+    return {
+        rows: retainSessionArray(previous?.rows, rows),
+        visibleSessions,
+        headings,
+        headingEntries,
+        headingIndices,
+        hasFoldedSection,
+        tailFolded: folded,
+    }
+})
+const sessions = computed(previous => retainSessionArray(previous, sectionLayout.value.visibleSessions))
+const scrollerRows = computed(() => sectionLayout.value.rows)
+const manualPagination = computed(() => sectionLayout.value.tailFolded)
 
 // Pagination state
 const hasMore = computed(() => store.hasMoreSessions(props.projectId))
@@ -370,8 +413,8 @@ const SCROLLER_BUFFER = 300
 // Reference to the VirtualScroller component
 const scrollerRef = ref(null)
 
-// Keyboard navigation: highlighted item index (-1 = none)
-const highlightedIndex = ref(-1)
+// Keep the highlight on the same session as other sections shift its index.
+const highlightedId = ref(null)
 
 // Number of items to jump for PageUp/PageDown
 const PAGE_SIZE = 10
@@ -380,7 +423,7 @@ const PAGE_SIZE = 10
 // arrives; a session that appears live enters alone. Declared before the sessionId
 // watchers: the scrolling one runs during setup and holds the cascade's start.
 const cascade = useListCascade({
-    items: sessions,
+    items: scrollerRows,
     getKey: (s) => s.id,
     sourceSize: () => allSessions.value.length,
     scopeKey: () => props.projectId,
@@ -391,17 +434,17 @@ const cascade = useListCascade({
 // was archived stays for its exit animation (it fades, slides out and folds its height), so the rows
 // below glide up instead of jumping. Not for a scope, search or filter change: those lists just swap.
 const exits = useListExit({
-    items: sessions,
+    items: scrollerRows,
     getKey: (s) => s.id,
     // A row that only leaves the list because its parent collapsed is still a tree node: no exit.
-    isEligible: (s) => !!store.sessions[s.id]?.archived && (!tree.value || !tree.value.nodes.has(s.id)),
+    isEligible: (s) => !s.sectionKey && !!store.sessions[s.id]?.archived && (!tree.value || !tree.value.nodes.has(s.id)),
     scopeKey: () => [props.projectId, props.searchQuery, props.showArchived, props.showArchivedProjects,
-        props.showActiveAcrossFilters, activeWorkspaceId.value, props.showAsTree].join('|'),
+        props.showActiveAcrossFilters, activeWorkspaceId.value, props.showAsTree, ...collapsedSections.value].join('|'),
     getVisibleRange: () => scrollerRef.value?.getVisibleRange() ?? null,
     getHeight: (key) => scrollerRef.value?.getItemHeight(key) ?? 0,
 })
 const { displayItems } = exits
-const rowClass = (session) => exits.exitClass(session) ?? cascade.itemClass(session)
+const rowClass = (item) => item.sectionKey ? null : exits.exitClass(item) ?? cascade.itemClass(item)
 
 // The gliding ink's own state classes, from what the rows render (a class on the ink: a
 // `:has()` on the list made every DOM mutation of the page restyle it):
@@ -416,7 +459,7 @@ function inkClass(rendered) {
         'glide-ink--selected-active': selectedActiveRows.size > 0,
     }
 }
-const rowStyle = (session) => exits.exitStyle(session) ?? cascade.itemStyle(session)
+const rowStyle = (item) => item.sectionKey ? null : exits.exitStyle(item) ?? cascade.itemStyle(item)
 
 // Gliding open-row fill (visual refresh step 6a-bis, design:
 // docs/plans/2026-09-29-sidebar-row-glide-design.md): the open row's lit look is an ink in
@@ -554,13 +597,20 @@ function canPaginate() {
     return paginationReady.value && scrollerRef.value.getScrollState().clientHeight > 0
 }
 
-async function loadMore() {
+async function loadMore({ manual = false } = {}) {
     if (!canPaginate() || !paginationRange.value || !hasMore.value || loadMoreError.value || paginationNoProgress.value) return
+    // When the oldest section is folded, older pages may keep adding chats
+    // to it without growing the viewport. In that case load one page on demand.
+    if (!manual && manualPagination.value) return
     if (paginationRequest) {
         if (paginationRequest.generation !== paginationGeneration) pendingPaginationGeneration = paginationGeneration
         return
     }
-    if (sessions.value.length - paginationRange.value.end >= 10) return
+    if (!manual) {
+        const end = paginationRange.value.end
+        const headingsBeforeEnd = sectionLayout.value.headingIndices.filter(index => index < end).length
+        if (sessions.value.length - (end - headingsBeforeEnd) >= 10) return
+    }
     const before = externalPageStart?.projectId === props.projectId ? externalPageStart.snapshot : paginationSnapshot.value
     const owner = { generation: paginationGeneration, before }
     externalPageStart = null
@@ -592,7 +642,7 @@ async function loadMore() {
 function handleRetry() {
     loadMoreError.value = false
     paginationNoProgress.value = false
-    return loadMore()
+    return loadMore({ manual: manualPagination.value })
 }
 
 function requestPaginationOpportunity() {
@@ -632,6 +682,7 @@ watch([paginationSnapshot, hasMore], () => loadMore())
 // Displayed membership supplies opportunities; canonical IDs/cursor still decide completed-page progress.
 watch(() => JSON.stringify(sessions.value.map(session => session.id)), requestPaginationOpportunity)
 watch(() => JSON.stringify([...paginationSnapshot.value.ids].sort()), requestPaginationOpportunity)
+watch(manualPagination, requestPaginationOpportunity)
 
 async function refreshPaginationScope() {
     const generation = ++paginationGeneration
@@ -656,7 +707,7 @@ onBeforeUnmount(() => { paginationMounted.value = false })
 // Reset scroll to top and highlight when project changes
 watch(() => props.projectId, () => {
     loadMoreError.value = false
-    highlightedIndex.value = -1
+    highlightedId.value = null
     if (scrollerRef.value) {
         scrollerRef.value.scrollToTop()
     }
@@ -664,12 +715,12 @@ watch(() => props.projectId, () => {
 
 // Reset highlight when search query changes
 watch(() => props.searchQuery, () => {
-    highlightedIndex.value = -1
+    highlightedId.value = null
 })
 
 // Reset highlight when selected session changes.
-watch(() => props.sessionId, (newSessionId) => {
-    highlightedIndex.value = -1
+watch(() => props.sessionId, () => {
+    highlightedId.value = null
 })
 
 // Scroll to the selected session after DOM update.
@@ -691,6 +742,7 @@ watch(() => props.sessionId, (newSessionId) => {
 // Sessions that leave the visible list (filter change, archived away, …)
 // are dropped from the multi-select selection.
 watch(sessions, (list) => {
+    if (highlightedId.value && !list.some(s => s.id === highlightedId.value)) highlightedId.value = null
     if (!selectionStore.active) return
     selectionStore.prune(new Set(list.map(s => s.id)))
 })
@@ -698,16 +750,17 @@ watch(sessions, (list) => {
 // Publish the rendered list (in order, search filter included) so the
 // Ctrl+Shift+` switcher can offer exactly what's on screen. Cleared on unmount
 // so a stale list never lingers when the sidebar is gone.
-// With a tree, the sessions under collapsed nodes are offered too (navigation aid).
+// With a tree, the sessions under collapsed nodes are offered too, within open sections.
 const switcherIds = computed(() => {
     if (!tree.value) return sessions.value.map(s => s.id)
-    const { extra, crossFilterPinned, crossFilterActive } = sessionBlocks.value
-    return [
-        ...(extra ? [extra.id] : []),
-        ...crossFilterPinned.map(s => s.id),
-        ...crossFilterActive.map(s => s.id),
-        ...flattenTree(tree.value, () => true).map(row => row.id),
-    ]
+    const ids = []
+    for (const { id } of sessions.value) {
+        const node = tree.value.nodes.get(id)
+        if (node?.parentId) continue
+        ids.push(id)
+        for (const childId of node?.descendantIds ?? []) ids.push(childId)
+    }
+    return ids
 })
 watch(switcherIds, (ids) => {
     store.setDisplayedSessionIds(ids)
@@ -730,8 +783,9 @@ function ancestorPath(t, id) {
     return path
 }
 let lastRevealed = null
-// A re-enabled tree or a scope change is a fresh first render: forget the reveal mark.
-watch([treeActive, () => props.projectId], () => { lastRevealed = null })
+// A tree preference or scope change is a fresh first render. Search only
+// suspends the tree, so clearing search preserves manually collapsed ancestors.
+watch([() => props.showAsTree, () => props.projectId], () => { lastRevealed = null })
 const revealRescroll = shallowRef(null)
 watch([() => props.sessionId, tree], ([id, t]) => {
     if (!t || !id || !t.nodes.has(id)) return
@@ -775,6 +829,9 @@ function scrollToSession(targetSessionId, attempt = 0) {
     })
 
     if (!sessions.value.some(s => s.id === targetSessionId)) {
+        if (sectionLayout.value.hasFoldedSection && matchingSessions.value.some(s => s.id === targetSessionId)) {
+            return Promise.resolve()
+        }
         // Session not in list yet (data loading). Retry a few times.
         return attempt < MAX_ATTEMPTS ? retry() : Promise.resolve()
     }
@@ -800,7 +857,8 @@ function scrollToSession(targetSessionId, attempt = 0) {
         align: 'nearest',
         marginTop,
         marginBottom,
-        isCurrent: () => targetSessionId === props.sessionId,
+        isCurrent: () => targetSessionId === props.sessionId
+            && (!sectionLayout.value.hasFoldedSection || sessions.value.some(s => s.id === targetSessionId)),
         allowSmooth: !cascade.isArriving(),
     }).then(() => {}, () => {})
 }
@@ -869,9 +927,9 @@ function handleSelectionClick({ session, shift, ctrl }) {
  * If a session is highlighted, use that. Otherwise, use the selected session's index.
  * Returns -1 if neither is available.
  */
-function getNavigationStartIndex() {
-    if (highlightedIndex.value >= 0) {
-        return highlightedIndex.value
+function getNavigationStartIndex(highlightedIndex) {
+    if (highlightedIndex >= 0) {
+        return highlightedIndex
     }
     // No highlight - try to start from selected session
     if (props.sessionId) {
@@ -907,11 +965,12 @@ function handleKeyNavigation(event, { fromSearch = false } = {}) {
     if (count === 0) return false
 
     const key = event.key
+    const highlightedIndex = highlightedId.value ? sessions.value.findIndex(s => s.id === highlightedId.value) : -1
     // When coming from the search input with no highlight, always start from
     // scratch (-1) so that ArrowDown goes to the first item, not relative to
     // the currently selected session.
-    const startIndex = (fromSearch && highlightedIndex.value < 0) ? -1 : getNavigationStartIndex()
-    let newIndex = highlightedIndex.value
+    const startIndex = (fromSearch && highlightedIndex < 0) ? -1 : getNavigationStartIndex(highlightedIndex)
+    let newIndex = highlightedIndex
 
     switch (key) {
         case 'ArrowDown':
@@ -922,7 +981,7 @@ function handleKeyNavigation(event, { fromSearch = false } = {}) {
         case 'ArrowUp':
             // If already at the first item, move focus back to the search input
             if (startIndex === 0) {
-                highlightedIndex.value = -1
+                highlightedId.value = null
                 emit('focus-search')
                 return true
             }
@@ -939,13 +998,13 @@ function handleKeyNavigation(event, { fromSearch = false } = {}) {
             break
 
         case 'PageDown':
-            newIndex = startIndex < 0 ? PAGE_SIZE - 1 : Math.min(startIndex + PAGE_SIZE, count - 1)
+            newIndex = Math.min(startIndex + PAGE_SIZE, count - 1)
             break
 
         case 'PageUp':
             // If already at the first item, move focus back to the search input
             if (startIndex === 0) {
-                highlightedIndex.value = -1
+                highlightedId.value = null
                 emit('focus-search')
                 return true
             }
@@ -954,16 +1013,16 @@ function handleKeyNavigation(event, { fromSearch = false } = {}) {
 
         case 'Enter':
             // Select the highlighted session
-            if (highlightedIndex.value >= 0 && highlightedIndex.value < count) {
-                handleSelect(sessions.value[highlightedIndex.value])
+            if (highlightedIndex >= 0) {
+                handleSelect(sessions.value[highlightedIndex])
                 return true
             }
             return false
 
         case 'Escape':
             // Clear highlight if any, otherwise let parent handle it (e.g., clear search)
-            if (highlightedIndex.value >= 0) {
-                highlightedIndex.value = -1
+            if (highlightedIndex >= 0) {
+                highlightedId.value = null
                 return true
             }
             return false
@@ -973,9 +1032,11 @@ function handleKeyNavigation(event, { fromSearch = false } = {}) {
     }
 
     // Update highlight and scroll to it
-    if (newIndex !== highlightedIndex.value) {
-        highlightedIndex.value = newIndex
+    if (newIndex !== highlightedIndex) {
+        const id = sessions.value[newIndex].id
+        highlightedId.value = id
         if (scrollerRef.value) {
+            const listIndex = displayItems.value.findIndex(item => item.id === id)
             // For Home/End, use the scroller's native methods which work better
             // For other navigation, scroll to make the item visible
             if (key === 'Home') {
@@ -988,14 +1049,14 @@ function handleKeyNavigation(event, { fromSearch = false } = {}) {
                 // a small timeout to allow measurements to complete.
                 scrollerRef.value.scrollToBottom()
                 setTimeout(() => {
-                    scrollerRef.value?.scrollToIndex(newIndex, { align: 'end' })
+                    scrollToHighlighted(id, 'end')
                 }, 50)
             } else if (key === 'PageDown' || key === 'PageUp') {
                 // Page navigation may jump to unmeasured items, use delayed correction
-                scrollToIndexIfNeeded(newIndex, { delayedCorrection: true })
+                scrollToIndexIfNeeded(listIndex, { delayedCorrection: true })
             } else {
                 // For arrow keys, items are usually already measured (adjacent to visible)
-                scrollToIndexIfNeeded(newIndex)
+                scrollToIndexIfNeeded(listIndex)
             }
 
             // Ensure focus stays on the list after scroll (items may be re-rendered)
@@ -1008,6 +1069,12 @@ function handleKeyNavigation(event, { fromSearch = false } = {}) {
     return true
 }
 
+function scrollToHighlighted(id, align) {
+    if (id !== highlightedId.value) return
+    const index = displayItems.value.findIndex(item => item.id === id)
+    if (index >= 0) scrollerRef.value?.scrollToIndex(index, { align })
+}
+
 /**
  * Scroll to an index only if it's not already fully visible in the viewport.
  * Uses align 'start' or 'end' depending on scroll direction.
@@ -1018,7 +1085,7 @@ function handleKeyNavigation(event, { fromSearch = false } = {}) {
  *        to account for items that weren't measured yet (heights were estimated)
  */
 function scrollToIndexIfNeeded(index, { delayedCorrection = false } = {}) {
-    if (!scrollerRef.value) return
+    if (!scrollerRef.value || index < 0) return
 
     // Get the actual visible range from the scroller (based on measured heights)
     // visibleEnd is exclusive and may include a partially visible item at the bottom
@@ -1042,9 +1109,8 @@ function scrollToIndexIfNeeded(index, { delayedCorrection = false } = {}) {
     // If we scrolled and correction is requested, re-scroll after items are measured
     // This handles the case where we scroll to unmeasured items with estimated heights
     if (scrolled && delayedCorrection && align) {
-        setTimeout(() => {
-            scrollerRef.value?.scrollToIndex(index, { align })
-        }, 50)
+        const id = highlightedId.value
+        setTimeout(() => scrollToHighlighted(id, align), 50)
     }
 }
 
@@ -1106,20 +1172,39 @@ defineExpose({
             @keydown="handleListKeydown"
         >
             <template #before="{ rendered }"><span ref="inkRef" class="glide-ink" :class="inkClass(rendered)" aria-hidden="true"></span></template>
-            <!-- Content after the last row (the home's "view all" link). -->
-            <template v-if="$slots.end" #after><slot name="end" /></template>
-            <template #default="{ item: session, index }">
+            <template #after>
+                <slot name="end" />
+                <div
+                    v-if="manualPagination && hasMore && !loadMoreError && !paginationNoProgress"
+                    class="load-more-sessions"
+                >
+                    <wa-button
+                        appearance="outlined"
+                        size="small"
+                        :loading="isLoading"
+                        @click="loadMore({ manual: true })"
+                        @keydown.enter.stop
+                    >
+                        {{ $t('session.picker.loadMoreSessions') }}
+                    </wa-button>
+                </div>
+            </template>
+            <template #default="{ item: session }">
                 <SidebarListSeparator
-                    v-if="separatorBeforeIds.has(session.id)"
-                    v-bind="separatorBeforeIds.get(session.id)"
+                    v-if="session.sectionKey"
+                    v-bind="sectionLayout.headingEntries.get(session.sectionKey)"
+                    :expanded="embedded ? null : isSearching || !collapsedSections.has(session.sectionKey)"
+                    :disclosure-disabled="!embedded && isSearching"
+                    @toggle="toggleSection(session.sectionKey)"
                 />
                 <SessionListItem
+                    v-else
                     :session="session"
                     :link-source="!embedded"
                     :selection-enabled="!embedded"
                     :sidebar-drop="embedded ? null : sidebarDrop"
                     :active="session.id === sessionId"
-                    :highlighted="index === highlightedIndex"
+                    :highlighted="session.id === highlightedId"
                     :compact-view="compactView"
                     :show-provider-icon="showProviderIcons"
                     :show-latest-message="settingsStore.isShowLatestMessagePreview"
@@ -1161,7 +1246,7 @@ defineExpose({
         </div>
 
         <!-- Loading indicator (shown at bottom when loading more) -->
-        <div v-if="isLoading && sessions.length > 0" class="load-more-indicator">
+        <div v-if="isLoading && !manualPagination && sessions.length > 0" class="load-more-indicator">
             <wa-spinner></wa-spinner>
         </div>
 
@@ -1222,6 +1307,10 @@ defineExpose({
     justify-content: center;
     padding: var(--wa-space-s);
     flex-shrink: 0;
+}
+
+.load-more-sessions {
+    padding: var(--wa-space-xs) var(--wa-space-s) calc(var(--sidebar-row-reveal-cover) + var(--wa-space-xs));
 }
 
 .load-more-error {

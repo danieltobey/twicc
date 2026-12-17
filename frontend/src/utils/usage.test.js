@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test'
 import { setLocale } from '../i18n/index.js'
 import {
     computeUsageData, formatPace, formatQuotaDuration, formatQuotaMoment, formatRecentDelta,
-    getPaceBand, getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsageRingColor, getUsedPct,
+    getPaceBand, getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getRecentPaceOptions, getUsageRingColor, getUsedPct,
 } from './usage.js'
 
 afterEach(() => setLocale('en'))
@@ -68,6 +68,79 @@ test('recent window labels', () => {
     assert.equal(formatRecentDelta(31 * MIN, false), '30 min')
     assert.equal(formatRecentDelta(23.8 * HOUR, true), '24 h')
     assert.equal(formatRecentDelta(null, true), null)
+})
+
+const capturedAt = Date.UTC(2026, 11, 16, 20)
+const isoOffset = offset => new Date(capturedAt + offset).toISOString()
+const weeklyRef = (offset, utilization) => ({
+    fetched_at: isoOffset(offset), seven_day_utilization: utilization,
+})
+
+test('weekly lookbacks measure weekly utilization over their actual spans', () => {
+    const { fiveHour, sevenDay } = computeUsageData({
+        fetched_at: isoOffset(0),
+        five_hour_utilization: 50, five_hour_resets_at: isoOffset(3 * HOUR),
+        seven_day_utilization: 20, seven_day_resets_at: isoOffset(4 * 24 * HOUR),
+        references: {
+            one_day: weeklyRef(-24 * HOUR, 15),
+            six_hours: weeklyRef(-6 * HOUR, 18),
+            seven_day_two_hours: weeklyRef(-70 * MIN, 19),
+            seven_day_thirty_min: weeklyRef(-30 * MIN, 19),
+            thirty_min: { fetched_at: isoOffset(-30 * MIN), five_hour_utilization: 35 },
+        },
+    })
+    const weekly = getRecentPaceOptions(sevenDay)
+    assert.deepEqual(weekly.map(({ key, duration }) => [key, duration]), [
+        ['24h', '24 h'], ['6h', '6 h'], ['2h', '1 h 10 min'], ['30m', '30 min'],
+    ])
+    assert.deepEqual(weekly.map(({ rate }) => formatPace(rate)), ['0.4×', '0.6×', '1.4×', '3.4×'])
+    assert.deepEqual(getRecentPaceOptions(fiveHour).map(({ key, rate }) => [key, rate]), [['30m', 1.5]])
+})
+
+test('weekly rates count consumption on both sides of a reset and keep zero rates selectable', () => {
+    const { sevenDay } = computeUsageData({
+        fetched_at: isoOffset(0),
+        seven_day_resets_at: isoOffset(7 * 24 * HOUR - 10 * MIN),
+        seven_day_utilization: 1,
+        references: {
+            cross_sd_two_hours: { prev_ref: weeklyRef(-2 * HOUR, 90), prev_end: weeklyRef(-11 * MIN, 92) },
+            seven_day_thirty_min: weeklyRef(-4 * MIN, 1),
+        },
+    })
+    assert.deepEqual(getRecentPaceOptions(sevenDay).map(({ key, duration, rate }) => [key, duration, formatPace(rate)]),
+        [['2h', '2 h', '2.5×'], ['30m', '4 min', '0.0×']])
+})
+
+test('sparse weekly readings omit missing or invalid data and collapse duplicate spans', () => {
+    const partial = weeklyRef(-20 * MIN, 19)
+    const { sevenDay } = computeUsageData({
+        fetched_at: isoOffset(0),
+        seven_day_resets_at: isoOffset(4 * 24 * HOUR),
+        seven_day_utilization: 20,
+        references: {
+            one_day: weeklyRef(-24 * HOUR, null),
+            six_hours: weeklyRef(-6 * HOUR, 21),
+            seven_day_two_hours: partial,
+            seven_day_thirty_min: partial,
+        },
+    })
+    assert.deepEqual(getRecentPaceOptions(sevenDay).map(({ key, duration }) => [key, duration]), [['30m', '20 min']])
+})
+
+test('five-hour pace still uses its two-hour cross-reset reading', () => {
+    const { fiveHour } = computeUsageData({
+        fetched_at: isoOffset(0),
+        five_hour_resets_at: isoOffset(5 * HOUR - 10 * MIN),
+        five_hour_utilization: 2,
+        references: {
+            cross_fh_two_hours: {
+                prev_ref: { fetched_at: isoOffset(-2 * HOUR), five_hour_utilization: 45 },
+                prev_end: { fetched_at: isoOffset(-11 * MIN), five_hour_utilization: 63 },
+            },
+            thirty_min: { fetched_at: isoOffset(-4 * MIN), five_hour_utilization: 1 },
+        },
+    })
+    assert.deepEqual(getRecentPaceOptions(fiveHour).map(({ key, rate }) => [key, rate]), [['2h', 0.5]])
 })
 
 test('moments: time today, weekday on another day, date a week away', () => {

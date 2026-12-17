@@ -12,6 +12,7 @@ import WorkingAssistantMessage from '../WorkingAssistantMessage.vue'
 const props = defineProps({
     commentary: Boolean,
     outputOnly: Boolean,
+    thinkingOnly: Boolean,
     inlineContext: { type: Object, default: null },
     data: {
         type: Object,
@@ -156,6 +157,7 @@ const displayItems = computed(() => {
             :items="displayItems"
             :commentary="commentary"
             :output-only="outputOnly"
+            :thinking-only="thinkingOnly"
             :inline-context="publicationContext"
             :role="role"
             :project-id="projectId"

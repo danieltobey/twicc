@@ -36,6 +36,7 @@ export function collectChatActivity(processStates, sessionId, descendants, hidde
     let agentCount = hiddenActivity?.agent_count ?? 0
     let toolCount = hiddenActivity?.tool_count ?? 0
     let detailsMissing = agentCount > 0 || toolCount > 0
+    let mainAgentRunning = false
 
     for (const id of [sessionId, ...descendants]) {
         const process = processStates[id]
@@ -44,6 +45,7 @@ export function collectChatActivity(processStates, sessionId, descendants, hidde
         const inTurn = process.state === PROCESS_STATE.ASSISTANT_TURN
         const rootWorking = inTurn && !process.pending_requests?.length
         const rootAgent = rootWorking ? activity?.agent ?? (activity === undefined ? { id } : null) : null
+        if (id === sessionId) mainAgentRunning = !!rootAgent
         const agents = activity?.agents ?? EMPTY
         const tools = activity?.tools ?? EMPTY
         const knownAgents = agents.length + Number(!!rootAgent)
@@ -58,7 +60,10 @@ export function collectChatActivity(processStates, sessionId, descendants, hidde
         toolCount += toolTotal
         detailsMissing ||= agentTotal > knownAgents || toolTotal > tools.length
     }
-    return { sources, agentCount, toolCount, detailsMissing }
+    const main = processStates[sessionId]
+    const thinkingSubagents = !mainAgentRunning && main?.state !== PROCESS_STATE.STARTING && !main?.pending_requests?.length
+        ? agentCount : 0
+    return { sources, agentCount, toolCount, detailsMissing, thinkingSubagents }
 }
 
 // Preview rows are built only while the popover is open.

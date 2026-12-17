@@ -243,6 +243,18 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000
 const THIRTY_MIN_MS = 30 * 60 * 1000
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000
 
+// [Selection key, lookback, same-period reference key, cross-reset reference key]
+const FIVE_HOUR_LOOKBACKS = [
+    ['2h', TWO_HOURS_MS, 'two_hours', 'cross_fh_two_hours'],
+    ['30m', THIRTY_MIN_MS, 'thirty_min', 'cross_fh_short'],
+]
+const SEVEN_DAY_LOOKBACKS = [
+    ['24h', ONE_DAY_MS, 'one_day', 'cross_sd_long'],
+    ['6h', SIX_HOURS_MS, 'six_hours', 'cross_sd_six_hours'],
+    ['2h', TWO_HOURS_MS, 'seven_day_two_hours', 'cross_sd_two_hours'],
+    ['30m', THIRTY_MIN_MS, 'seven_day_thirty_min', 'cross_sd_thirty_min'],
+]
+
 /**
  * Calculate how far through a time window we are, as a percentage (0–100).
  *
@@ -288,54 +300,18 @@ function computeLevel(utilization, rate) {
 }
 
 /**
- * Compute the recent burn rate over the delta between the current snapshot
- * and a historical reference snapshot.
- *
- * Unlike the regular burn rate (which averages from the start of the window),
- * this measures how fast the quota is being consumed *recently* — over roughly
- * the last lookback period (1h for 5h window, 24h for 7d window).
- *
- * Formula: (currentUtil - refUtil) / ((currentTime - refTime) / W × 100)
- *
- * @param {number|null} utilization - Current usage percentage (0–100)
- * @param {string} fetchedAt - ISO datetime of the current snapshot
- * @param {object|null} reference - Reference snapshot: { fetchedAt, utilization }
- * @param {number} windowMs - Total window duration in ms
- * @returns {number|null} Recent burn rate, or null if not computable
- */
-function recentBurnRate(utilization, fetchedAt, reference, windowMs) {
-    if (utilization == null || !reference || reference.utilization == null || !fetchedAt) return null
-
-    const deltaUtilization = utilization - reference.utilization
-    if (deltaUtilization < 0) return null  // a reset happened between snapshots
-
-    const currentMs = new Date(fetchedAt).getTime()
-    const refMs = new Date(reference.fetchedAt).getTime()
-    const deltaMs = currentMs - refMs
-    if (deltaMs <= 0) return null
-
-    const deltaTimePct = (deltaMs / windowMs) * 100
-    return burnRate(deltaUtilization, deltaTimePct)
-}
-
-/**
  * Compute derived data for a single quota block.
  *
  * @param {number|null} utilization - Usage percentage from API
  * @param {string|null} resetsAt - ISO datetime of reset
  * @param {string} fetchedAt - ISO datetime of fetch
  * @param {number} windowMs - Window duration in ms
- * @param {object|null} refLong - Reference snapshot for long recent rate: { fetchedAt, utilization }
- * @param {object|null} refShort - Reference snapshot for short recent rate: { fetchedAt, utilization }
- * @param {number} lookbackLongMs - Lookback duration for the long recent rate (ms)
- * @param {number} lookbackShortMs - Lookback duration for the short recent rate (ms)
- * @param {object|null} crossRefLong - Cross-period ref for long: { prevRef: {fetchedAt, utilization}, prevEnd: {fetchedAt, utilization} }
- * @param {object|null} crossRefShort - Cross-period ref for short
+ * @param {Array<[string, number, string, string]>} lookbacks - Lookbacks and their reference keys
+ * @param {object} refs - Serialized historical readings
+ * @param {string} field - Utilization field of this quota
  * @returns {object} Computed quota info
  */
-function computeQuota(utilization, resetsAt, fetchedAt, windowMs, refLong, refShort, lookbackLongMs, lookbackShortMs, crossRefLong = null, crossRefShort = null) {
-    const emptyRecent = { rate: null, deltaMs: null, lookbackMs: null, isFallback: false }
-
+function computeQuota(utilization, resetsAt, fetchedAt, windowMs, lookbacks, refs, field) {
     if (utilization == null) {
         return {
             utilization: null,
@@ -343,8 +319,7 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, refLong, refSh
             resetsAt: null,
             timePct: null,
             burnRate: null,
-            recentLong: emptyRecent,
-            recentShort: emptyRecent,
+            recentPaces: [],
             level: USAGE_LEVELS.INACTIVE,
         }
     }
@@ -357,8 +332,7 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, refLong, refSh
             resetsAt: null,
             timePct: null,
             burnRate: null,
-            recentLong: emptyRecent,
-            recentShort: emptyRecent,
+            recentPaces: [],
             level: computeLevel(utilization, null),
         }
     }
@@ -367,39 +341,33 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, refLong, refSh
     const rate = burnRate(utilization, timePct)
     const level = computeLevel(utilization, rate)
 
-    // When the window is younger than the lookback interval, try cross-period
-    // calculation using data from the previous period. If unavailable, return null.
-    const elapsedMs = resetsAt
-        ? new Date(fetchedAt).getTime() - (new Date(resetsAt).getTime() - windowMs)
-        : null
-
-    function _computeRecent(ref, lookbackMs, crossRef) {
-        if (elapsedMs != null && elapsedMs < lookbackMs) {
-            // Try cross-period calculation using data from the previous period
-            if (crossRef && crossRef.prevRef && crossRef.prevEnd
-                && crossRef.prevRef.utilization != null && crossRef.prevEnd.utilization != null) {
-                const oldConsumption = crossRef.prevEnd.utilization - crossRef.prevRef.utilization
-                if (oldConsumption >= 0) {
-                    const totalConsumption = oldConsumption + utilization
-                    const prevRefMs = new Date(crossRef.prevRef.fetchedAt).getTime()
-                    const deltaMs = new Date(fetchedAt).getTime() - prevRefMs
-                    if (deltaMs > 0) {
-                        const deltaTimePct = (deltaMs / windowMs) * 100
-                        const crossRate = burnRate(totalConsumption, deltaTimePct)
-                        if (crossRate != null) {
-                            return { rate: crossRate, deltaMs, lookbackMs, isFallback: false }
-                        }
-                    }
+    const fetchedMs = new Date(fetchedAt).getTime()
+    const elapsedMs = fetchedMs - (new Date(resetsAt).getTime() - windowMs)
+    const recentPaces = []
+    for (const [key, lookbackMs, refKey, crossKey] of lookbacks) {
+        if (elapsedMs < lookbackMs) {
+            // Add consumption on either side of the reset without subtracting across it.
+            const { prev_ref: prevRef, prev_end: prevEnd } = refs[crossKey] ?? {}
+            if (prevRef?.[field] != null && prevEnd?.[field] != null) {
+                const oldConsumption = prevEnd[field] - prevRef[field]
+                const deltaMs = fetchedMs - new Date(prevRef.fetched_at).getTime()
+                if (oldConsumption >= 0 && deltaMs > 0) {
+                    const rate = burnRate(oldConsumption + utilization, (deltaMs / windowMs) * 100)
+                    recentPaces.push({ key, rate, deltaMs, lookbackMs })
+                    continue
                 }
             }
-            // No cross-period data available — no meaningful recent rate
-            return emptyRecent
+            // A partial weekly reading can still be measured in the new window.
+            if (windowMs === FIVE_HOURS_MS) continue
         }
-        const r = recentBurnRate(utilization, fetchedAt, ref, windowMs)
-        const deltaMs = (r != null && ref)
-            ? new Date(fetchedAt).getTime() - new Date(ref.fetchedAt).getTime()
-            : null
-        return { rate: r, deltaMs, lookbackMs, isFallback: false }
+        const ref = refs[refKey]
+        if (ref?.[field] == null) continue
+        const consumption = utilization - ref[field]
+        const deltaMs = fetchedMs - new Date(ref.fetched_at).getTime()
+        if (consumption >= 0 && deltaMs > 0) {
+            const rate = burnRate(consumption, (deltaMs / windowMs) * 100)
+            recentPaces.push({ key, rate, deltaMs, lookbackMs })
+        }
     }
 
     return {
@@ -408,8 +376,7 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, refLong, refSh
         resetsAt,
         timePct,
         burnRate: rate,
-        recentLong: _computeRecent(refLong, lookbackLongMs, crossRefLong),
-        recentShort: _computeRecent(refShort, lookbackShortMs, crossRefShort),
+        recentPaces,
         level,
     }
 }
@@ -472,6 +439,27 @@ function formatDuration(ms, roundToHour) {
 export function formatRecentDelta(deltaMs, roundToHour) {
     if (deltaMs == null || deltaMs <= 0) return null
     return formatDuration(deltaMs, roundToHour)
+}
+
+/**
+ * Selectable recent paces, in display order. Sparse history can produce the
+ * same label for several lookbacks; on weekly quotas keep the shortest such
+ * lookback so its selection stays tied to the span it most closely measures.
+ */
+export function getRecentPaceOptions(quota) {
+    const weekly = quota.windowMs === SEVEN_DAYS_MS
+    const options = new Map()
+    for (const pace of quota.recentPaces ?? []) {
+        const { deltaMs, lookbackMs } = pace
+        const roundToHour = weekly && lookbackMs >= SIX_HOURS_MS && deltaMs >= lookbackMs - THIRTY_MIN_MS
+        const duration = weekly && deltaMs < 10 * MINUTE_MS
+            ? i18n.global.t('usage.quota.span.minutes', { minutes: Math.max(1, Math.round(deltaMs / MINUTE_MS)) })
+            : formatRecentDelta(deltaMs, roundToHour)
+        if (duration && (weekly || !options.has(duration))) {
+            options.set(duration, { ...pace, duration })
+        }
+    }
+    return [...options.values()]
 }
 
 /**
@@ -582,31 +570,6 @@ export function computeUsageData(raw) {
     // Reference snapshots for recent burn rate (from backend)
     const refs = raw.references || {}
 
-    // 5h window: long = 2h, short = 30min
-    const _fhRef = (raw_ref) => raw_ref
-        ? { fetchedAt: raw_ref.fetched_at, utilization: raw_ref.five_hour_utilization }
-        : null
-    const fhRefLong = _fhRef(refs.two_hours)
-    const fhRefShort = _fhRef(refs.thirty_min)
-
-    // 7d windows: long = 24h, short = 6h
-    const _sdRef = (raw_ref, field) => raw_ref
-        ? { fetchedAt: raw_ref.fetched_at, utilization: raw_ref[field] }
-        : null
-
-    // Cross-period references (previous period data for early-window burn rates)
-    const _fhCross = (cross) => cross ? {
-        prevRef: { fetchedAt: cross.prev_ref.fetched_at, utilization: cross.prev_ref.five_hour_utilization },
-        prevEnd: { fetchedAt: cross.prev_end.fetched_at, utilization: cross.prev_end.five_hour_utilization },
-    } : null
-    const _sdCross = (cross, field) => cross ? {
-        prevRef: { fetchedAt: cross.prev_ref.fetched_at, utilization: cross.prev_ref[field] },
-        prevEnd: { fetchedAt: cross.prev_end.fetched_at, utilization: cross.prev_end[field] },
-    } : null
-
-    const crossFhLong = _fhCross(refs.cross_fh_two_hours)
-    const crossFhShort = _fhCross(refs.cross_fh_short)
-
     return {
         fetchedAt,
 
@@ -615,12 +578,9 @@ export function computeUsageData(raw) {
             raw.five_hour_resets_at,
             fetchedAt,
             FIVE_HOURS_MS,
-            fhRefLong,
-            fhRefShort,
-            TWO_HOURS_MS,
-            THIRTY_MIN_MS,
-            crossFhLong,
-            crossFhShort,
+            FIVE_HOUR_LOOKBACKS,
+            refs,
+            'five_hour_utilization',
         ),
 
         sevenDay: computeQuota(
@@ -628,12 +588,9 @@ export function computeUsageData(raw) {
             raw.seven_day_resets_at,
             fetchedAt,
             SEVEN_DAYS_MS,
-            _sdRef(refs.one_day, 'seven_day_utilization'),
-            _sdRef(refs.six_hours, 'seven_day_utilization'),
-            ONE_DAY_MS,
-            SIX_HOURS_MS,
-            _sdCross(refs.cross_sd_long, 'seven_day_utilization'),
-            _sdCross(refs.cross_sd_six_hours, 'seven_day_utilization'),
+            SEVEN_DAY_LOOKBACKS,
+            refs,
+            'seven_day_utilization',
         ),
 
         // Extra usage. Two display modes coexist on the same object,

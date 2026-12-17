@@ -13,7 +13,7 @@ import { cssOf, flatRules } from '../../tests/helpers/cssSelectors.js'
 // is repeated when the :has() argument weighed more than one class), so the cascade is unchanged.
 
 const SRC = fileURLToPath(new URL('..', import.meta.url))
-const FILES = ['views/ProjectView.vue', 'styles/sidebar-rows.css', 'styles/depth.css', 'components/app/SearchOverlay.vue', 'components/session/detail/SessionItem.vue']
+const FILES = ['views/ProjectView.vue', 'styles/sidebar-rows.css', 'styles/depth.css', 'components/app/SearchOverlay.vue', 'components/session/detail/SessionItem.vue', 'components/session/detail/BlockDetailsToggle.vue']
 const STATE = /sidebar-toggle-checked|list-has-items|footer-divider--usage|button-group--accent|item-details--summary-button|glide-ink--|detail-toggle-wrapper--comments|\.session-item\.json-view/
 
 // [as written now, the former text it stands for], applied in this order.
@@ -59,12 +59,12 @@ const FORMER = [
     'styles/sidebar-rows.css | .sidebar-row-list:has(.sidebar-row-wrapper--selected .sidebar-row--active) > .glide-ink',
     'styles/depth.css | :where(wa-button-group:has(> wa-button[appearance=\'accent\']))::part(base)',
     'components/app/SearchOverlay.vue | .search-results[data-glide-ready]:has(> .search-result-card.selected.visited) > .glide-ink',
-    'components/session/detail/SessionItem.vue | :is(.detail-toggle-wrapper):has(.detail-toggle-comments)',
     'components/session/detail/SessionItem.vue | :is(:is(wa-details.item-details):has(.items-details-summary-right > wa-button))::part(header)',
     'components/session/detail/SessionItem.vue | :is(:is(wa-details.item-details):not(:has(.items-details-summary-right wa-button))) .items-details-summary-left',
     'components/session/detail/SessionItem.vue | :is(:is(wa-details.item-details):has(.items-details-summary-right > wa-button)) .items-details-summary',
     'components/session/detail/SessionItem.vue | :is(:is(wa-details.item-details):has(.items-details-summary-right > wa-button)) .items-details-summary-left',
-    'components/session/detail/SessionItem.vue | .group-toggle[aria-expanded="true"]:not(:has(+.session-item > .json-view:first-child))'
+    'components/session/detail/SessionItem.vue | .group-toggle[aria-expanded="true"]:not(:has(+.session-item > .json-view:first-child))',
+    'components/session/detail/BlockDetailsToggle.vue | :is(.detail-toggle-wrapper):has(.detail-toggle-comments)'
 ]
 
 const CURRENT = FILES.flatMap(file => flatRules(cssOf(join(SRC, file)))

@@ -21,6 +21,7 @@ const props = defineProps({
     // Show the running tools of the session's process (Claude). Without it, the line never names a tool.
     liveTools: { type: Boolean, default: false },
     sessionId: { type: String, default: null },
+    thinkingSubagents: { type: Number, default: 0 },
 })
 
 const dataStore = useDataStore()
@@ -93,6 +94,7 @@ const plainPhrase = computed(() => {
     // A pending request wins over everything else: the agent is blocked on the
     // user, not thinking or running a tool.
     if (pendingPhrase.value) return pendingPhrase.value
+    if (props.thinkingSubagents) return t('session.liveActivity.subagentsThinking', props.thinkingSubagents)
     if (props.label === 'starting') return t('session.working.starting', { provider: providerLabel.value })
     if (props.label) {
         const message = remoteUiMessage({ ui_message: props.labelUiMessage }, props.label)

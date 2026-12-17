@@ -415,11 +415,11 @@ test('14. SessionList.vue wiring', () => {
     assert.ok(composableAt < firstSessionIdWatch, 'the composable exists before the sessionId watchers')
 
     const scroller = template.match(/<VirtualScroller\b(?:[^>"]|"[^"]*")*>/)[0]
-    // The scroller's row class and style are the cascade's, composed with the exit's (useListExit).
+    // Chat rows compose the cascade and exit animations. Headings stay visible.
     assert.match(scroller, /:item-class="rowClass"/)
     assert.match(scroller, /:item-style="rowStyle"/)
-    assert.match(script, /const rowClass = \(session\) => exits\.exitClass\(session\) \?\? cascade\.itemClass\(session\)/)
-    assert.match(script, /const rowStyle = \(session\) => exits\.exitStyle\(session\) \?\? cascade\.itemStyle\(session\)/)
+    assert.match(script, /const rowClass = \(item\) => item\.sectionKey \? null : exits\.exitClass\(item\) \?\? cascade\.itemClass\(item\)/)
+    assert.match(script, /const rowStyle = \(item\) => item\.sectionKey \? null : exits\.exitStyle\(item\) \?\? cascade\.itemStyle\(item\)/)
 
     // The scrolling watcher (flush: 'post', immediate) holds the cascade's target.
     const watchers = script.split('watch(() => props.sessionId').slice(1)

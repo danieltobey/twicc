@@ -116,6 +116,7 @@ import { applySessionMuteOnUserTurn } from '../utils/sessionMute'
 import { isWorkspaceProjectId, extractWorkspaceId } from '../utils/workspaceIds'
 import { syncBaseline } from '../utils/syncBaseline'
 import { getParsedContent, setParsedContent, clearParsedContent, hasContent } from '../utils/parsedContent'
+import { STREAM_FINAL_OUTPUT } from '../utils/modelOutput.js'
 import { createStreamPublicationIdentity } from '../utils/streamPublicationRegistry'
 import { initBuffer, feedDelta, flushBuffer, destroySessionBuffers, destroyAllBuffers, isBufferActive } from '../utils/streamingBuffer'
 import { visualItemsViews } from '../utils/visualItemsViews.js'
@@ -4237,6 +4238,7 @@ export const useDataStore = defineStore('data', {
                         display_level: meta.display_level,
                         group_head: meta.group_head,
                         group_tail: meta.group_tail,
+                        ...(block.isFinal ? { model_output: STREAM_FINAL_OUTPUT } : {}),
                     }
                     setParsedContent(streamItem, {
                         type: 'assistant',
@@ -4350,7 +4352,7 @@ export const useDataStore = defineStore('data', {
                 if (this.localState.workingToolVisibility?.[sessionId]) delete this.localState.workingToolVisibility[sessionId]
                 if (this.localState.workingTools?.[sessionId]) delete this.localState.workingTools[sessionId]
             }
-            let visualItems = computeVisualItems(projection.items, mode, projection.expandedHeads, isAssistantTurn, detailedBlocks)
+            let visualItems = computeVisualItems(projection.items, mode, projection.expandedHeads, isAssistantTurn, detailedBlocks, eventBoundaries)
 
             visualItems = orderCompactItems(visualItems, this.sessions[sessionId]?.compacted)
 
@@ -6941,7 +6943,7 @@ export const useDataStore = defineStore('data', {
          * Creates or resets the streaming state for this session/message,
          * then adds the new block entry.
          */
-        streamBlockStart(sessionId, messageId, blockIndex, blockType) {
+        streamBlockStart(sessionId, messageId, blockIndex, blockType, isFinal = false) {
             const replacement = this._findStreamingReplacement(sessionId, messageId, { blockIndex, blockType, uuid: null })
             if (replacement) {
                 const retired = this._retireStreamingBlocks(sessionId, [replacement])
@@ -6950,10 +6952,21 @@ export const useDataStore = defineStore('data', {
             }
             const existing = this.localState.streamingBlocks[sessionId]
             if (existing?.messageId === messageId && existing.blocks.some(block => block.blockIndex === blockIndex)) return
+            if (blockType === 'text') {
+                // A reconnect or stopped process can reuse this negative row.
+                const line = SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum - blockIndex
+                const key = `commentary:${line}:0`
+                if (this.isDetailOpen(sessionId, key)) this.setDetailOpen(sessionId, key, false)
+                const expanded = this.localState.sessionExpandedGroups[sessionId]
+                const index = expanded?.indexOf(line) ?? -1
+                if (index !== -1) expanded.splice(index, 1)
+            }
             const publicationIdentity = createStreamPublicationIdentity(sessionId, messageId, blockIndex)
             // The live row shows this time until the real line brings its own
             // (markLiveTimestampAnchor): it takes the block's time at once.
             const startedAt = new Date().toISOString()
+            const block = { blockIndex, blockType, text: '', displayedText: '', stopped: false, uuid: null,
+                publicationIdentity, startedAt, ...(isFinal ? { isFinal } : {}) }
             if (!existing || existing.messageId !== messageId) {
                 // New message — start fresh (destroy any old buffers).
                 // Before dropping the previous entry we close any of its
@@ -6975,16 +6988,23 @@ export const useDataStore = defineStore('data', {
                             `line:${baseLineNum - oldBlock.blockIndex}:0`,
                             false,
                         )
+                        if (oldBlock.blockType === 'text') {
+                            const line = baseLineNum - oldBlock.blockIndex
+                            this.setDetailOpen(sessionId, `commentary:${line}:0`, false)
+                            const expanded = this.localState.sessionExpandedGroups[sessionId]
+                            const index = expanded?.indexOf(line) ?? -1
+                            if (index !== -1) expanded.splice(index, 1)
+                        }
                     }
                 }
                 destroySessionBuffers(sessionId)
                 this.localState.streamingBlocks[sessionId] = {
                     messageId,
-                    blocks: [{ blockIndex, blockType, text: '', displayedText: '', stopped: false, uuid: null, publicationIdentity, startedAt }],
+                    blocks: [block],
                 }
             } else {
                 // Same message, additional block (e.g. thinking then text)
-                existing.blocks.push({ blockIndex, blockType, text: '', displayedText: '', stopped: false, uuid: null, publicationIdentity, startedAt })
+                existing.blocks.push(block)
             }
 
             // Initialize the adaptive buffer for this block
@@ -7158,10 +7178,27 @@ export const useDataStore = defineStore('data', {
                     helpers.matchesStreamingBlock(parsed, item.kind, streaming.messageId, block))
                 if (idx !== -1) {
                     const block = streaming.blocks[idx]
+                    const streamingLineNum = SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum - block.blockIndex
                     retired.push({
-                        streamingLineNum: SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum - block.blockIndex,
+                        streamingLineNum,
                         realLineNum: item.line_num,
                     })
+
+                    if (block.blockType === 'text') {
+                        const streamKey = `commentary:${streamingLineNum}:0`
+                        if (this.isDetailOpen(sessionId, streamKey)) {
+                            const content = parsed?.message?.content
+                            const index = Array.isArray(content) ? content.findIndex(part => part.type === 'text') : 0
+                            if (index !== -1) this.setDetailOpen(sessionId, `commentary:${item.line_num}:${index}`, true)
+                            this.setDetailOpen(sessionId, streamKey, false)
+                        }
+                        const expanded = this.localState.sessionExpandedGroups[sessionId]
+                        const index = expanded?.indexOf(streamingLineNum) ?? -1
+                        if (index !== -1) {
+                            expanded.splice(index, 1)
+                            if (!expanded.includes(item.line_num)) expanded.push(item.line_num)
+                        }
+                    }
 
                     // Transfer wa-details open state from streaming to real item
                     if (block.blockType === 'thinking') {
@@ -7265,12 +7302,12 @@ export const useDataStore = defineStore('data', {
                 if (block.uuid === null) {
                     clearBlockInactivityTimer(block)
                     flushBuffer(sessionId, block.blockIndex)
+                    const streamingLineNum = baseLineNum - block.blockIndex
                     // Close the streaming detail key and drop the
                     // expandedGroups entry, so a stale
                     // ``true`` doesn't auto-open the next block landing at
                     // the same synthetic lineNum.
                     if (block.blockType === 'thinking') {
-                        const streamingLineNum = baseLineNum - block.blockIndex
                         this.setDetailOpen(sessionId, `line:${streamingLineNum}:0`, false)
                         if (this.localState.sessionEventSegments?.[sessionId]) {
                             this.localState.sessionEventSegments[sessionId] = this.localState.sessionEventSegments[sessionId]
@@ -7284,6 +7321,10 @@ export const useDataStore = defineStore('data', {
                             const idx = expanded.indexOf(streamingLineNum)
                             if (idx !== -1) expanded.splice(idx, 1)
                         }
+                    } else if (block.blockType === 'text') {
+                        this.setDetailOpen(sessionId, `commentary:${streamingLineNum}:0`, false)
+                        const index = expanded?.indexOf(streamingLineNum) ?? -1
+                        if (index !== -1) expanded.splice(index, 1)
                     }
                 } else {
                     remaining.push(block)

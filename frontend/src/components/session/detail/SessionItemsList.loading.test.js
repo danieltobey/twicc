@@ -25,11 +25,14 @@ function mount(t, { height = 140 } = {}) {
     // `debounce(v)` elapses it instead of sleeping (see tests/helpers/virtualClock.js).
     const clock = createVirtualClock({ flush })
     t.after(() => clock.dispose())
-    const dependencies = { ...Vue, ...helpers, hasContent, props, visualItems, sessionActive,
+    const { ref, computed, watch, unref, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount } = Vue
+    const dependencies = { ref, computed, watch, unref, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount,
+        ...helpers, hasContent, props, visualItems, sessionActive,
         scrollerRef, inlineContext, store, LOAD_BUFFER: 50, LOAD_DEBOUNCE_MS,
         setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
         scrollToBottomUntilStable: () => corrections.push(true),
         followsBottom: () => !!props.parentSessionId, sendAnchor: { onScroll() {} }, keyboardScroll: { isRestoring: () => false },
+        mainChatEndFollow: { onScroll() {}, isFollowing: () => false },
         assistantTextFollow: { onLayout() {}, onScroll() {} } }
     const app = renderer.createApp({ setup() {
         api = new Function(...Object.keys(dependencies), `${block}; return { onScrollerUpdate, executePendingLoad, onGapScroll }`)(...Object.values(dependencies))

@@ -2549,7 +2549,9 @@ class ClaudeCodeSessionCompute(BaseSessionCompute):
         if kind not in (ItemKind.ASSISTANT_MESSAGE, ItemKind.CONTENT_ITEMS) or parsed_json.get("type") != "assistant":
             return 0
         content = get_message_content(parsed_json)
-        flags = ModelOutput.TEXT if isinstance(content, str) and content else ModelOutput(0)
+        text_count = int(isinstance(content, str) and bool(content))
+        tool_count = 0
+        flags = ModelOutput(0)
         if isinstance(content, list):
             for block in content:
                 if not isinstance(block, dict):
@@ -2557,11 +2559,15 @@ class ClaudeCodeSessionCompute(BaseSessionCompute):
                 match block.get("type"):
                     case "text":
                         if block.get("text"):
-                            flags |= ModelOutput.TEXT
+                            text_count += 1
                     case "thinking":
                         flags |= ModelOutput.THINKING
                     case "tool_use":
-                        flags |= ModelOutput.TOOL
+                        tool_count += 1
+        if text_count:
+            flags |= ModelOutput.TEXT
+        if tool_count:
+            flags |= ModelOutput.TOOL
         message = parsed_json.get("message")
         stop = message.get("stop_reason") if isinstance(message, dict) else None
         if isinstance(stop, str):
@@ -2569,7 +2575,7 @@ class ClaudeCodeSessionCompute(BaseSessionCompute):
                 flags |= ModelOutput.INTERMEDIATE
             elif stop in FINAL_STOP_REASONS:
                 flags |= ModelOutput.FINAL
-        return flags
+        return flags.with_counts(text_count, tool_count)
 
     # compute_item_display_level + compute_item_metadata: inherited from base
     # (base implementation calls self.is_tool_result_item / self.compute_item_kind).

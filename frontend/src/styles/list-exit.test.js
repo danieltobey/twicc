@@ -18,17 +18,18 @@ test('1. the exit animation folds the height from the measured one, fades and sl
 test('2. the session list gives the scroller the displayed items and composes the exit with the cascade', () => {
     const sfc = read('components/session/list/SessionList.vue')
     assert.ok(sfc.includes("import { useListExit } from '../../../composables/useListExit'"))
-    assert.ok(sfc.includes('isEligible: (s) => !!store.sessions[s.id]?.archived && (!tree.value || !tree.value.nodes.has(s.id)),'))
-    assert.ok(sfc.includes('const rowClass = (session) => exits.exitClass(session) ?? cascade.itemClass(session)'))
-    assert.ok(sfc.includes('const rowStyle = (session) => exits.exitStyle(session) ?? cascade.itemStyle(session)'))
+    assert.ok(sfc.includes('isEligible: (s) => !s.sectionKey && !!store.sessions[s.id]?.archived && (!tree.value || !tree.value.nodes.has(s.id)),'))
+    assert.ok(sfc.includes('const rowClass = (item) => item.sectionKey ? null : exits.exitClass(item) ?? cascade.itemClass(item)'))
+    assert.ok(sfc.includes('const rowStyle = (item) => item.sectionKey ? null : exits.exitStyle(item) ?? cascade.itemStyle(item)'))
     assert.ok(sfc.includes(':items="displayItems"'))
     assert.ok(sfc.includes(':item-class="rowClass"') && sfc.includes(':item-style="rowStyle"'))
 })
 
-test('3. the cascade still reads the real list, not the one holding the exiting rows', () => {
+test('3. the cascade reads the scroller rows before the exit animation adds leaving rows', () => {
     const sfc = read('components/session/list/SessionList.vue')
     const cascade = sfc.slice(sfc.indexOf('const cascade = useListCascade('), sfc.indexOf('const cascade = useListCascade(') + 200)
-    assert.ok(cascade.includes('items: sessions,'))
+    assert.ok(sfc.includes('const scrollerRows = computed(() => sectionLayout.value.rows)'))
+    assert.ok(cascade.includes('items: scrollerRows,'))
 })
 
 test('4. the artifacts list shows the displayed items and composes the exit with the cascade', () => {

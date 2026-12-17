@@ -18,14 +18,27 @@ test('rows, activity, skeleton, footer and jump buttons follow the column', () =
     assert.match(list, /\.chat-column-centered \.session-items :deep\(\.virtual-scroller-item\),/)
     assert.match(list, /\.chat-column-centered \.chat-activity,/)
     assert.match(list, /\.chat-column-centered \.chat-skeleton-overlay \{/)
-    assert.match(list, /\.chat-column-centered \.session-footer > :deep\(\*:not\(\.pending-request-block\)\) \{/)
+    const centeredFooter = '.chat-column-centered .session-footer > :deep(*:not(.pending-question-block)) {'
+    assert.ok(list.includes(`${centeredFooter}\n    max-width: var(--chat-column-max-width);`))
+    assert.ok(list.includes(`${centeredFooter}\n        width: calc(100% - 18rem);`))
     assert.match(list, /\.chat-column-centered :deep\(\.chat-nav-toolbar\) \{\s*right: max\(0px, calc\(\(100% - var\(--chat-column-max-width\)\) \/ 2\)\);/)
     assert.match(list, /<style>[\s\S]*?@property --chat-column-max-width \{\s*syntax: '<length>';\s*inherits: true;/)
 })
 
-test('the pending request form spans the whole panel, outside the column', () => {
+test('questions are exempt from the composer width and the maximized request still overlays the session', () => {
     const form = readFileSync(new URL('../../message/PendingRequestForm.vue', import.meta.url), 'utf8')
-    assert.match(form, /<div ref="wrapperRef" class="footer-block pending-request-block">/)
+    assert.match(form, /class="footer-block pending-request-block" :class="\{ 'pending-question-block': requestType === 'ask_user_question' \}"/)
+    assert.match(form, /&\.maximized \{\s*max-height: unset;\s*position: absolute;\s*inset: 0;/)
+})
+
+test('the approval panel takes space below activity and above the composer in a scrollable footer', () => {
+    const activity = list.indexOf('ref="activityRef"')
+    const footer = list.indexOf('<div class="session-footer"')
+    const composer = list.indexOf('<MessageInput', footer)
+    const request = list.lastIndexOf('<PendingRequestForm', composer)
+    assert.ok(activity >= 0 && activity < footer && footer < request && request < composer)
+    assert.match(list, /\.session-footer \{\s*position: relative;\s*overflow-y: auto;/)
+    assert.match(list, /\.session-footer:has\(> \.pending-request-block:not\(\.pending-question-block\)\) \{\s*max-height: 75%;/)
 })
 
 test('the width slider shows only when the column is on', () => {

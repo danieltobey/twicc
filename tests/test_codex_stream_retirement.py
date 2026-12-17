@@ -46,6 +46,18 @@ def test_completed_text_preserves_stream_end_identity():
     _assert_completion(agent, "text")
 
 
+@pytest.mark.parametrize(("phase", "final"), [("commentary", False), ("final_answer", True), (None, False)])
+def test_stream_start_exposes_known_final_answer(phase, final):
+    agent = _agent()
+    item = SimpleNamespace(type="agentMessage", id="native-item", phase=phase, model_dump=lambda **kwargs: {})
+    asyncio.run(agent._handle_stream_event(SimpleNamespace(
+        method="item/started", payload=SimpleNamespace(thread_id=agent.session_id, item=item),
+    )))
+    event = agent._broadcast_stream_event.call_args.args[0]
+    assert event["type"] == "stream_block_start"
+    assert event.get("final_answer", False) is final
+
+
 def test_reasoning_parts_complete_as_one_block():
     agent = _agent()
 

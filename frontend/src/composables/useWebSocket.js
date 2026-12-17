@@ -2068,7 +2068,7 @@ export function useWebSocket() {
                 })
                 break
             case 'stream_block_start':
-                store.streamBlockStart(msg.session_id, msg.message_id, msg.block_index, msg.block_type)
+                store.streamBlockStart(msg.session_id, msg.message_id, msg.block_index, msg.block_type, msg.final_answer)
                 break
             case 'stream_block_delta':
                 store.streamBlockDelta(msg.session_id, msg.message_id, msg.block_index, msg.text)

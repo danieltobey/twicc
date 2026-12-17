@@ -103,7 +103,8 @@ const tagSlashCommand = computed(() =>
 </script>
 
 <template>
-    <div class="text-content" :role="role" :tabindex="useMessageControls ? 0 : undefined"
+    <div class="text-content" :class="{ 'assistant-presentation': transcriptControls?.assistantPresentation?.value }"
+        :role="role" :tabindex="useMessageControls ? 0 : undefined"
         @pointerenter="showOverlay" @pointerleave="onPointerLeave" @focusin="showOverlay" @focusout="onFocusOut">
         <MarkdownContent :source="displayText" :summary-context="summaryContext" :summary-active="summaryActive" :speakable="role === 'assistant'" :inline-context="display.inlineContext" :tag-slash-command="tagSlashCommand">
             <template v-if="useMessageControls" #message-controls="{ showRaw, toggleRaw, copySource }">
@@ -150,7 +151,7 @@ const tagSlashCommand = computed(() =>
 
 /* In user messages, code blocks should wrap instead of scrolling horizontally,
    so that the full content is visible (and selectable for text comments). */
-.text-content[role="user"] :deep(.markdown-body pre) {
+.text-content[role="user"]:not(.assistant-presentation) :deep(.markdown-body pre) {
     &, & code {
         white-space: pre-wrap;
         word-wrap: break-word;

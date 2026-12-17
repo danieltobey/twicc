@@ -38,6 +38,7 @@ import { createLabelsFor } from '../../../utils/timeline/providerLabels.js'
 import SessionSearchBar from '../list/SessionSearchBar.vue'
 import FetchErrorPanel from '../../ui/FetchErrorPanel.vue'
 import GroupToggle from './GroupToggle.vue'
+import BlockDetailsToggle from './BlockDetailsToggle.vue'
 import { useCodeCommentsStore } from '../../../stores/codeComments'
 import MessageInput from '../../message/MessageInput.vue'
 import ComposerDropOverlay from '../../message/ComposerDropOverlay.vue'
@@ -50,6 +51,7 @@ import ChatNavToolbar from './ChatNavToolbar.vue'
 import ChatSkeleton from './ChatSkeleton.vue'
 import ChatColumnResizeHandles from './ChatColumnResizeHandles.vue'
 import ChatLiveActivity from './ChatLiveActivity.vue'
+import WorkingAssistantMessage from './items/WorkingAssistantMessage.vue'
 import { useTextSelectionComment } from '../../../composables/useTextSelectionComment'
 import { useChatNavigation } from '../../../composables/useChatNavigation'
 import { useChatEntrance } from '../../../composables/useChatEntrance.js'
@@ -57,6 +59,7 @@ import { useGroupReveal } from '../../../composables/useGroupReveal.js'
 import { useListExit } from '../../../composables/useListExit.js'
 import { useChatReveal } from '../../../composables/useChatReveal.js'
 import { useSendAnchor } from '../../../composables/useSendAnchor.js'
+import { useChatEndFollow } from '../../../composables/useChatEndFollow.js'
 import { contentEndVisible, registerEndProbe } from '../../../utils/endVisibility.js'
 import { useChatKeyboardScroll } from '../../../composables/useChatKeyboardScroll.js'
 import { useAssistantTextFollow } from '../../../composables/useAssistantTextFollow.js'
@@ -70,6 +73,7 @@ import { useComposerDrop } from '../../../composables/useComposerDrop.js'
 import { SHORTCUT } from '../../../utils/shortcutRegistry'
 import { isShortcutEnabled } from '../../../utils/shortcutGate'
 import { chatRowClasses } from '../../../utils/chatRowClasses.js'
+import { arrivalGradient, createMessageArrivalSampler } from '../../../utils/messageArrival.js'
 import { chatColumnStyle } from '../../../utils/chatColumn.js'
 import { collectChatActivity, getChatActivityDescendants } from '../../../utils/chatLiveActivity.js'
 
@@ -108,6 +112,7 @@ let scrollIntent = 0
 let scrollIntentAtDeactivation = null
 function noteScrollIntent() {
     scrollIntent++
+    mainChatEndFollow.pause()
     assistantTextFollow.onManualNavigation()
 }
 let itemCountAtDeactivation = null
@@ -231,7 +236,7 @@ const chatColumnRootStyle = computed(() => chatColumnStyle(
     liveChatColumnWidth.value ?? settingsStore.getChatColumnWidth,
 ))
 
-// Main chats anchor sends. Only subagents follow the bottom.
+// Main chats anchor sends and use their own content-end follow.
 const isMainChat = computed(() => !props.parentSessionId)
 const followsBottom = () => !isMainChat.value
 const sendAnchor = useSendAnchor({ sessionId: toRef(props, 'sessionId'), enabled: isMainChat, scrollerRef, store })
@@ -244,12 +249,13 @@ watch(() => [isMainChat.value, props.sessionId], ([main, id], _old, onCleanup) =
         if (!scroller || unref(scroller.suspended)) return null
         const state = scroller.getScrollState()
         if (!state || state.clientHeight === 0) return null
-        return contentEndVisible(state, keyboardScroll.tailHeight.value)
+        return mainChatEndFollow.isFollowing(scroller) || contentEndVisible(state, scroller.getTailHeight())
     }))
 }, { immediate: true })
 const keyboardScroll = useChatKeyboardScroll({
     scrollerRef, sendAnchor, followsBottom, sessionId: toRef(props, 'sessionId'),
     active: computed(() => props.viewActive && sessionActive.value),
+    followContentEnd: () => mainChatEndFollow.isFollowing(),
     onSettled: () => assistantTextFollow.onViewportRestored(),
 })
 const userMessageClamp = useUserMessageClamp({
@@ -303,6 +309,8 @@ const showLiveActivity = computed(() => {
     const { agentCount, toolCount } = liveActivity.value
     return agentCount > 0 || toolCount > 0
 })
+const thinkingSubagents = computed(() => showLiveActivity.value ? liveActivity.value.thinkingSubagents : 0)
+const dockedWorking = computed(() => dockedActivity.value?.syntheticKind === SYNTHETIC_ITEM.WORKING_ASSISTANT_MESSAGE.kind)
 const visualItems = computed(() => {
     const index = dockedActivityIndex.value
     if (index < 0) return sessionRows.value
@@ -617,14 +625,17 @@ const exits = useListExit({
 })
 const { displayItems } = exits
 const followMainChat = computed(() => isMainChat.value && settingsStore.isScrollOnlyAtEnd)
-const latestTranscriptLine = computed(() => {
-    if (!followMainChat.value) return null
-    const rows = displayItems.value
-    for (let index = rows.length - 1; index >= 0; index--) {
-        const row = rows[index]
-        if (row.lineNum > 0) return row.groupHead ?? row.lineNum
-    }
-    return null
+const mainChatEndFollow = useChatEndFollow({
+    scrollerRef,
+    active: computed(() => followMainChat.value && isRevealed() && props.viewActive),
+    sessionId: toRef(props, 'sessionId'),
+    tailHeight: keyboardScroll.tailHeight,
+    canPlace: () => !sendAnchor.isApplying() && !keyboardScroll.isRestoring(),
+    canCaptureScroll: () => !sendAnchor.isApplied() || sendAnchor.scrolledSinceApply(),
+    onFollow() {
+        sendAnchor.releasePlacement()
+        sendAnchor.releaseRestingPosition()
+    },
 })
 const latestStream = computed(() => {
     if (!followMainChat.value) return null
@@ -636,14 +647,6 @@ const latestStream = computed(() => {
     }
     return null
 })
-
-function canFollowMainChat(scroller) {
-    if (!followMainChat.value || !scroller || !isRevealed() || !props.viewActive
-        || unref(scroller.suspended) || sendAnchor.isApplying() || keyboardScroll.isRestoring()) return false
-    const state = scroller.getScrollState()
-    return state.clientHeight > 0 && (isAutoScrollingToBottom.value
-        || contentEndVisible(state, keyboardScroll.tailHeight.value))
-}
 
 let streamSwapSavedScrollTop = null  // pre-swap scrollTop while a restore is in flight
 const assistantTextFollow = useAssistantTextFollow({
@@ -699,29 +702,30 @@ function sameRowKeys(previous, next) {
 
 // Capture before the new content moves the end. A history fill or group toggle
 // takes the normal reading-position path; only a live append or stream can follow.
-watch([displayItems, latestTranscriptLine, latestStream, () => sendAnchor.anchor.value?.seq, () => props.sessionId],
-    ([next, line, stream, seq, sessionId], [previous, oldLine, oldStream, oldSeq, previousSessionId]) => {
+// The store may receive raw lines before publishing their display rows. Advance
+// the line cursor on display publication so it still marks the growth then.
+const readTranscriptLine = () => followMainChat.value ? items.value.length : null
+let publishedTranscriptLine = readTranscriptLine()
+watch([displayItems, latestStream, () => sendAnchor.anchor.value?.seq, () => props.sessionId],
+    ([next, stream, seq, sessionId], [previous, oldStream, oldSeq, previousSessionId]) => {
+    const line = readTranscriptLine()
+    const appended = next !== previous && line > (publishedTranscriptLine ?? 0)
+        && line !== sendAnchor.anchor.value?.rowLineNum
+    if (next !== previous || previousSessionId !== sessionId) publishedTranscriptLine = line
     if (!isMainChat.value || previousSessionId !== sessionId) return
-    const rowsChanged = next !== previous && !sameRowKeys(previous, next)
     const streamChanged = stream && stream !== oldStream
-    if (!rowsChanged && !streamChanged) return
+    if (next === previous && !streamChanged) return
     const scroller = scrollerRef.value
     if (!scroller || !sessionActive.value || !props.viewActive || unref(scroller.suspended)
         || scroller.getScrollState()?.clientHeight === 0) return
-    const appended = rowsChanged && line > (oldLine ?? 0)
-    if ((appended || streamChanged) && seq === oldSeq && canFollowMainChat(scroller)) {
-        if (isAutoScrollingToBottom.value) return
-        const revision = scroller.getScrollRevision()
-        sendAnchor.releasePlacement()
-        sendAnchor.releaseRestingPosition()
-        nextTick(() => {
-            if (scrollerRef.value === scroller && props.sessionId === sessionId && isRevealed() && props.viewActive
-                && followMainChat.value && sendAnchor.anchor.value?.seq === seq
-                && scroller.getScrollRevision() === revision) scrollToBottomUntilStable({ followNewMessages: true })
-        })
-        return
+    if (seq === undefined || seq === oldSeq) {
+        if ((appended || streamChanged) && mainChatEndFollow.followArrival(scroller)) return
+        if (mainChatEndFollow.isFollowing(scroller)) {
+            mainChatEndFollow.layout()
+            return
+        }
     }
-    if (!rowsChanged) return
+    if (next === previous || sameRowKeys(previous, next)) return
     const snapshot = sendAnchor.captureRows(previous)
     if (!snapshot) return
     nextTick(() => {
@@ -733,22 +737,53 @@ watch([displayItems, latestTranscriptLine, latestStream, () => sendAnchor.anchor
 // Anchor even after a manual scroll. Placement handles hidden panels and missing rows.
 watch(() => sendAnchor.anchor.value?.seq, async (seq, previousSeq) => {
     if (seq === undefined || seq === previousSeq) return
+    mainChatEndFollow.stop()
     stopBottomFollowOperations()
     await placeAtBottomOrAnchor()
 })
 
 // Row wrapper classes: the motion classes, plus what the row and the next rendered row
 // render (chatRowClasses.js; the options mirror the slot template below).
-const chatRowOptions = { events: true, headShown: item => item.isExpanded || item.outputOnly || groupReveal.isHeadLeaving(item.lineNum) }
-function messageArrivalStyle(item) {
-    if (!['user_message', 'assistant_message'].includes(item.kind)) return null
-    const age = Date.now() - Date.parse(item.timestamp)
-    if (!Number.isFinite(age) || age < 0 || age >= 120000) return null
-    return { '--message-arrival-delay': `${-age}ms` }
-}
+const chatRowOptions = { events: true, headShown: item => item.isExpanded || item.outputOnly || item.thinkingOnly || groupReveal.isHeadLeaving(item.lineNum) }
 const rowClass = (item, neighbors) => [exits.exitClass(item) ?? groupReveal.itemClass(item) ?? entrance.itemClass(item),
-    chatRowClasses(item, neighbors, chatRowOptions), { 'message-arrival': !!messageArrivalStyle(item) }]
-const rowStyle = item => [exits.exitStyle(item) ?? groupReveal.itemStyle(item) ?? entrance.itemStyle(item), messageArrivalStyle(item)]
+    chatRowClasses(item, neighbors, chatRowOptions)]
+
+const arrivalSampler = computed(() => createMessageArrivalSampler(displayItems.value))
+const arrivalRevision = ref(0)
+let arrivalTimer = null
+let arrivalNextUpdate = Infinity
+
+function stopArrivalClock() {
+    clearTimeout(arrivalTimer)
+    arrivalTimer = null
+    arrivalNextUpdate = Infinity
+}
+
+const arrivalActive = computed(() => props.viewActive && sessionActive.value)
+watch(arrivalActive, active => { if (!active) stopArrivalClock() })
+onBeforeUnmount(stopArrivalClock)
+
+function messageArrivalStyle(index) {
+    if (!arrivalActive.value) return null
+    arrivalRevision.value
+    const now = Date.now()
+    const sample = arrivalSampler.value(index, now)
+    if (!sample) return null
+
+    // The scroller asks only for rendered rows. They share one repaint clock,
+    // which stops once no sampled row has tint and wakes for exact expiry.
+    const updateAt = Math.min(now + 1000, sample.expiresAt)
+    if (updateAt < arrivalNextUpdate) {
+        stopArrivalClock()
+        arrivalNextUpdate = updateAt
+        arrivalTimer = setTimeout(() => {
+            stopArrivalClock()
+            arrivalRevision.value++
+        }, updateAt - now)
+    }
+    return { '--message-arrival-gradient': arrivalGradient(sample) }
+}
+const rowStyle = (item, index) => [exits.exitStyle(item) ?? groupReveal.itemStyle(item) ?? entrance.itemStyle(item), messageArrivalStyle(index)]
 
 // Store actions feeding the entrances. Separate from the stream-swap listener below
 // (that one returns early at the bottom or when inactive). Pinia binds these
@@ -860,6 +895,7 @@ onDeactivated(() => {
     // pending: the scroll then ends, and with it any reveal flow awaiting it.
     // scrollToEdgeUntilStable skips its final jump while inactive.
     resolveStability()
+    mainChatEndFollow.stop()
 
     // Entrances in flight end here; while inactive, arriving rows only update the baseline.
     entrance.clear()
@@ -927,7 +963,10 @@ function handlePostResume() {
     const scroller = scrollerRef.value
     if (!scroller || unref(scroller.suspended)) return
 
-    sendAnchor.onResume()
+    // A narrow approval can momentarily collapse the scrollport to its
+    // padding on touch screens. Its resume still belongs to the end follow.
+    if (mainChatEndFollow.isFollowing(scroller)) mainChatEndFollow.layout()
+    else sendAnchor.onResume()
 
     if (
         followsBottom()
@@ -1356,7 +1395,7 @@ store.$onAction(({ name, args, after }) => {
     // text follow resumes after the replacement has restored the reading position.
     if (followsBottom() && scroller.isAtBottom()) return
 
-    const following = canFollowMainChat(scroller)
+    const following = mainChatEndFollow.capture(scroller)
     const seq = ++streamSwapSeq
     // A restore already in flight keeps its saved value: the current scrollTop
     // may already be clamped by a previous swap of the same turn.
@@ -1461,7 +1500,7 @@ function onItemResized() {
     // Row height changes also move retained frames below the resized row.
     inlineContext.value?.runtime.geometry.schedule()
     assistantTextFollow.onLayout()
-    edgeScrollOperation?.onResize?.()
+    mainChatEndFollow.layout()
     // If we're waiting for stability, reset the debounce timer
     if (onStabilizedCallback) {
         // Clear existing timeout
@@ -1481,6 +1520,7 @@ function onItemResized() {
 function onUserScroll(event) {
     scrollIntent++
     assistantTextFollow.onGesture(event)
+    mainChatEndFollow.onInput(event)
     stopBottomFollowOperations()
 }
 
@@ -1565,7 +1605,7 @@ async function placeAtBottomOrAnchor(options = {}) {
  *   Only ever set for the bottom edge.
  */
 async function scrollToEdgeUntilStable(edge, options = {}) {
-    const { isInitial = false, followNewMessages = false } = options
+    const { isInitial = false } = options
     const scroller = scrollerRef.value
     if (!scroller) return
 
@@ -1596,7 +1636,6 @@ async function scrollToEdgeUntilStable(edge, options = {}) {
     const operation = {
         edge,
         cancelled: false,
-        onResize: null,
         promise: new Promise(resolve => {
             resolveScrollPromise = resolve
         }),
@@ -1618,24 +1657,7 @@ async function scrollToEdgeUntilStable(edge, options = {}) {
         // Scroll to the edge: at the bottom this brings the anchor sentinel into
         // view so native scroll anchoring engages for any subsequent height growth.
         jump({ behavior: 'auto' })
-        let jumpRevision = scroller.getScrollRevision()
-        if (followNewMessages) {
-            let resizeQueued = false
-            operation.onResize = () => {
-                if (resizeQueued) return
-                resizeQueued = true
-                nextTick(() => {
-                    resizeQueued = false
-                    if (edgeScrollOperation !== operation || operation.cancelled || !isRevealed()
-                        || !props.viewActive || !followMainChat.value || scrollerRef.value !== scroller
-                        || scroller.getScrollRevision() !== jumpRevision) return
-                    const state = scroller.getScrollState()
-                    if (state.scrollHeight - state.clientHeight - state.scrollTop <= 1) return
-                    jump({ behavior: 'auto' })
-                    jumpRevision = scroller.getScrollRevision()
-                })
-            }
-        }
+        const jumpRevision = scroller.getScrollRevision()
 
         // Wait for stability: no more resize events for STABILITY_DEBOUNCE_MS,
         // OR an absolute MAX_STABILITY_WAIT_MS ceiling (whichever comes first).
@@ -1673,8 +1695,10 @@ async function scrollToEdgeUntilStable(edge, options = {}) {
         // Final scroll to ensure we're at the very edge — not while inactive: the
         // wait was ended by onDeactivated and the scroller is suspended.
         if (sessionActive.value && !operation.cancelled && scrollerRef.value === scroller
-            && (!followNewMessages || (props.viewActive && followMainChat.value)) &&
-            scroller.getScrollRevision() === jumpRevision) jump({ behavior: 'auto' })
+            && scroller.getScrollRevision() === jumpRevision) {
+            jump({ behavior: 'auto' })
+            if (edge === 'bottom') mainChatEndFollow.capture(scroller)
+        }
 
         isAutoScrollingToBottom.value = false
 
@@ -1832,7 +1856,8 @@ function onScrollerUpdate({ visibleStartIndex, visibleEndIndex }) {
 
 // A real scroll can retry an unchanged gap after failure without geometry churn.
 function onGapScroll() {
-    if (!keyboardScroll.isRestoring()) sendAnchor.onScroll()
+    mainChatEndFollow.onScroll()
+    if (!keyboardScroll.isRestoring() && !mainChatEndFollow.isFollowing()) sendAnchor.onScroll()
     assistantTextFollow.onScroll()
     inlineContext.value?.runtime.geometry.schedule()
     gapMeasurementRevision.value++
@@ -2233,6 +2258,16 @@ async function scrollToLineNum(lineNum, options = {}) {
 
     // Step 1: Check if the item is already in the visual items list
     let found = visItems.some(vi => vi.lineNum === lineNum)
+    if (revealTarget && typeof lineNum === 'number') {
+        const commentaryGroup = visItems.find(item => item.commentaryCount && !item.isExpanded
+            && item.lineNum <= lineNum && lineNum <= item.groupTail)
+        if (commentaryGroup) {
+            store.expandGroup(props.sessionId, commentaryGroup.lineNum)
+            store.recomputeVisualItems(props.sessionId)
+            await nextTick()
+            found = visualItems.value.some(item => item.lineNum === lineNum)
+        }
+    }
 
     // Step 2: If not found and in conversation mode, expand the block
     // (effective mode, so a per-session debug override is accounted for)
@@ -2298,6 +2333,20 @@ async function scrollToLineNum(lineNum, options = {}) {
         )
         if (generation !== scrollToLineNumGeneration) return false  // Stale
         await nextTick()
+    }
+
+    if (highlight) {
+        const target = visualItems.value.find(item => item.lineNum === lineNum)
+        if (target?.commentary) {
+            const blocks = getParsedContent(target)?.message?.content
+            if (Array.isArray(blocks)) {
+                blocks.forEach((block, index) => {
+                    if (block.type === 'text') store.setDetailOpen(props.sessionId, `commentary:${lineNum}:${index}`, true)
+                })
+            } else {
+                store.setDetailOpen(props.sessionId, `commentary:${lineNum}:0`, true)
+            }
+        }
     }
 
     // Step 4: Scroll to the item via the virtual scroller's jump-settle-correct
@@ -2758,9 +2807,9 @@ defineExpose({
                             :author-run="eventRunEdges.get(item.lineNum)?.authorRun ?? null"
                         />
 
-                        <!-- Placeholder (no content loaded yet) -->
+                        <!-- Show grouped commentary counts from metadata while the body loads. -->
                         <div
-                            v-else-if="!hasContent(item)"
+                            v-else-if="!hasContent(item) && item.commentaryCount == null"
                             :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd }"
                             :style="{ minHeight: MIN_ITEM_SIZE + 'px' }"
                         ></div>
@@ -2768,14 +2817,15 @@ defineExpose({
                         <!-- Group head: show toggle (+ item content if expanded) -->
                         <template v-else-if="item.isGroupHead">
                             <GroupToggle
-                                :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded && !item.outputOnly }"
+                                :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded && !item.outputOnly && !item.thinkingOnly }"
                                 :expanded="item.isExpanded"
                                 :item-count="item.groupSize"
+                                :commentary-count="item.commentaryCount"
                                 :comments-count="groupCommentsCount(item.segmentRange?.head ?? item.lineNum, item.segmentRange?.tail ?? item.groupTail)"
                                 @toggle="toggleGroup(item.lineNum)"
                             />
                             <SessionItem
-                                v-if="item.isExpanded || item.outputOnly || groupReveal.isHeadLeaving(item.lineNum)"
+                                v-if="hasContent(item) && (item.isExpanded || item.outputOnly || item.thinkingOnly || groupReveal.isHeadLeaving(item.lineNum))"
                                 :class="[{ 'is-block-end': item.isBlockEnd }, !item.outputOnly && groupReveal.headLeaveClass(item.lineNum)]"
                                 :style="item.outputOnly ? null : groupReveal.headLeaveStyle(item.lineNum)"
                                 :content="getParsedContent(item)"
@@ -2789,8 +2839,16 @@ defineExpose({
                                 :externally-grouped="item.externallyGrouped || false"
                                 :commentary="item.commentary || false"
                                 :output-only="item.outputOnly || false"
+                                :thinking-only="item.thinkingOnly || false"
                                 :is-block-end="item.isBlockEnd || false"
                             />
+                            <div v-if="item.detailToggleFor != null" class="group-block-controls">
+                                <BlockDetailsToggle
+                                    :session-id="sessionId"
+                                    :detail-toggle-for="item.detailToggleFor"
+                                    :block-comments-count="blockCommentsCount(item.detailToggleFor)"
+                                />
+                            </div>
                         </template>
 
                         <!-- Regular item (including ALWAYS with prefix/suffix): show item content -->
@@ -2808,6 +2866,7 @@ defineExpose({
                             :externally-grouped="item.externallyGrouped || false"
                             :commentary="item.commentary || false"
                             :output-only="item.outputOnly || false"
+                            :thinking-only="item.thinkingOnly || false"
                             :group-head="item.groupHead"
                             :group-tail="item.groupTail"
                             :prefix-segment-range="item.prefixSegmentRange"
@@ -2847,7 +2906,7 @@ defineExpose({
                 :class="{ 'initial-scrolling': reveal.hidden.value, 'has-navigation': navigation.hasNavigation.value }">
                 <div class="chat-activity-line">
                     <SessionItem
-                        v-if="dockedActivity"
+                        v-if="dockedActivity && !(dockedWorking && thinkingSubagents)"
                         :key="sessionId + ':' + dockedActivity.lineNum"
                         :content="getParsedContent(dockedActivity)"
                         :kind="dockedActivity.kind"
@@ -2859,9 +2918,9 @@ defineExpose({
                         :detail-toggle-for="dockedActivity.detailToggleFor ?? null"
                         :block-comments-count="dockedActivity.detailToggleFor != null ? blockCommentsCount(dockedActivity.detailToggleFor) : 0"
                     />
+                    <WorkingAssistantMessage v-if="thinkingSubagents" :session-id="sessionId" :thinking-subagents="thinkingSubagents" />
                     <ChatLiveActivity v-if="showLiveActivity" :key="sessionId" :read-activity="readLiveActivity"
-                        :cover-status="dockedActivity?.syntheticKind === SYNTHETIC_ITEM.WORKING_ASSISTANT_MESSAGE.kind
-                            && !processState?.pending_requests?.length" />
+                        :cover-status="thinkingSubagents > 0 || (dockedWorking && !processState?.pending_requests?.length)" />
                 </div>
             </div>
 
@@ -3120,30 +3179,12 @@ defineExpose({
     --pending-maximized-radius: 0 0 var(--panel-inner-radius) var(--panel-inner-radius);
 }
 
-.session-items :deep(.virtual-scroller-item.message-arrival) {
-    position: relative;
-    isolation: isolate;
-}
-.session-items :deep(.virtual-scroller-item.message-arrival)::before,
-.session-items :deep(.virtual-scroller-item.message-arrival .session-item[data-kind="user_message"])::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: var(--wa-color-brand-fill-quiet, var(--wa-color-brand-90));
-    animation: message-arrival-fade 120s linear both;
-    animation-delay: var(--message-arrival-delay);
-}
-.session-items :deep(.virtual-scroller-item.message-arrival .session-item[data-kind="user_message"]) {
-    isolation: isolate;
-}
-.session-items :deep(.virtual-scroller-item.message-arrival .session-item[data-kind="user_message"])::before {
-    border-radius: inherit;
-}
-@keyframes message-arrival-fade {
-    from { opacity: 0.5; }
-    to { opacity: 0; }
+/* Row wrappers contain the message margins. Filled surfaces in the row
+   also paint the gradient so their existing backgrounds don't hide it. */
+.session-items :deep(:is(.virtual-scroller-item, .session-event-band, .group-toggle-pill, .strip-tile, .json-view)),
+.session-items :deep(.markdown-body :is(blockquote, .md-container, .code-tools-rendered, pre)),
+.session-items :deep(wa-details:is(.item-details, .md-details))::part(base) {
+    background-image: var(--message-arrival-gradient, none);
 }
 
 .chat-notification-anchor {
@@ -3183,10 +3224,10 @@ defineExpose({
     margin-inline: auto;
 }
 
-/* The footer stack: goal, message box, the dismissed-request marker and read-only
-   banners. The pending request form is left out: it spans the whole panel in all its
-   states (normal, minimized, maximized). */
-.chat-column-centered .session-footer > :deep(*:not(.pending-request-block)) {
+/* The footer stack follows the chat column, including permission requests in
+   normal and minimized mode. Questions span the panel in every mode, and an
+   explicitly maximized request overlays the session area. */
+.chat-column-centered .session-footer > :deep(*:not(.pending-question-block)) {
     max-width: var(--chat-column-max-width);
     margin-inline: auto;
 }
@@ -3198,7 +3239,7 @@ defineExpose({
     .chat-column-centered .chat-skeleton-overlay {
         width: calc(100% - 18rem);
     }
-    .chat-column-centered .session-footer > :deep(*:not(.pending-request-block)) {
+    .chat-column-centered .session-footer > :deep(*:not(.pending-question-block)) {
         width: calc(100% - 18rem);
     }
 }
@@ -3384,6 +3425,13 @@ defineExpose({
         --spacing: 0;
     }
 }
+
+/* Keep space for activity and the transcript while an approval is mounted,
+   including while it leaves and the composer expands underneath it. */
+.session-footer:has(> .pending-request-block:not(.pending-question-block)) {
+    max-height: 75%;
+}
+
 .session-footer:has(.pending-request-form.maximized),
 .session-footer:has(.goal-block.maximized) {
     position: static;

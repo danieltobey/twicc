@@ -124,11 +124,12 @@ test('the row after a clamped message footer keeps the gap it has after a timest
     assert.match(norm(style), /\.virtual-scroller-item:has\( > \.session-item > :is\(\.message-timestamp, \.anchored-clamp-footer\):last-child\) \+ \.virtual-scroller-item/)
 })
 
-test('the enabled clamp observes overflow in both states', () => {
+test('the clamp excludes spawned-session reports and observes overflow in both user-message states', () => {
     for (const { tag } of clampWrappers()) {
         assert.ok(tag.includes("'anchored-clamp': clampActive, 'is-overflowing': clampActive && showClampToggle"), tag)
     }
-    assert.match(script, /const clampEnabled = computed\(\(\) => props\.clampMaxHeight !== null\)/)
+    assert.match(script, /const spawnedSessionReport = computed\(\(\) => props\.kind === 'user_message' && isSpawnedSessionReport\(props\.content\)\)/)
+    assert.match(script, /const clampEnabled = computed\(\(\) => !spawnedSessionReport\.value && props\.clampMaxHeight !== null\)/)
     assert.match(script, /watch\(\[clampEl, clampEnabled\], \(\[el, enabled\]\) => \{\s*stopClampObserver\(\)/)
     assert.match(script, /if \(!el \|\| !enabled\) return/)
     assert.match(script, /new ResizeObserver\(/)

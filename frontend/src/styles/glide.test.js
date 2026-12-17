@@ -464,7 +464,7 @@ test('SessionList: the open session revealed with align nearest and the list\'s 
     assert.ok(body.includes('const pad = parseFloat(getComputedStyle(scrollerEl.value).paddingTop) || 0'), 'the list padding')
     assert.ok(body.includes('const { marginTop, marginBottom } = revealMargins(revealBands(scrollerEl.value), pad)'), 'the margins')
     const call = collapse(body.slice(body.indexOf('scrollToKey(')))
-    assert.match(call, /^scrollToKey\(targetSessionId, \{ align: 'nearest', marginTop, marginBottom, isCurrent: \(\) => targetSessionId === props\.sessionId, allowSmooth: !cascade\.isArriving\(\), \}\)/)
+    assert.match(call, /^scrollToKey\(targetSessionId, \{ align: 'nearest', marginTop, marginBottom, isCurrent: \(\) => targetSessionId === props\.sessionId && \(!sectionLayout\.value\.hasFoldedSection \|\| sessions\.value\.some\(s => s\.id === targetSessionId\)\), allowSmooth: !cascade\.isArriving\(\), \}\)/)
     assert.ok(!body.includes("'center'"), 'no centring left')
     const list = rule(parseCss(styleOf(sfc)), ['.session-list'], (r) => r.ancestors.length === 0)
     assert.equal(list.decls['--sidebar-row-reveal-cover'], '3.125rem')

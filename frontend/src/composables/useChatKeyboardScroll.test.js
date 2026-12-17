@@ -3,7 +3,7 @@ import test from 'node:test'
 import { effectScope, nextTick, ref, shallowRef } from 'vue'
 import { useChatKeyboardScroll } from './useChatKeyboardScroll.js'
 
-function setup(t, top, followsBottom = () => true) {
+function setup(t, top, followsBottom = () => true, followContentEnd) {
     const frames = new Map()
     let id = 0
     const win = Object.assign(new EventTarget(), {
@@ -41,7 +41,7 @@ function setup(t, top, followsBottom = () => true) {
     const scope = effectScope()
     t.after(() => scope.stop())
     scroll = scope.run(() => useChatKeyboardScroll({ scrollerRef: shallowRef(scroller), sessionId: ref('a'),
-        active: ref(true), sendAnchor, followsBottom, onSettled() {} }))
+        active: ref(true), sendAnchor, followsBottom, followContentEnd, onSettled() {} }))
     function resize(height) {
         win.innerHeight += height - el.clientHeight
         viewport.height = win.innerHeight
@@ -93,6 +93,16 @@ test('anchor mode preserves the first visible line even at the exact bottom', as
     f.resize(500)
     await f.settle()
     assert.equal(f.el.scrollTop, 1770)
+})
+
+test('keyboard layout leaves an owned content end to the main chat follow', async t => {
+    const f = setup(t, 1520, () => false, () => true)
+    f.resize(250)
+    // The main-chat follower handles the viewport resize.
+    f.el.scrollTop = 1770
+    await f.settle()
+    assert.equal(f.el.scrollTop, 1770)
+    assert.equal(f.scroll.isRestoring(), false)
 })
 
 test('closing preserves the latest reading position even just above the bottom', async t => {

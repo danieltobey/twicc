@@ -189,7 +189,7 @@ const nativeContent = computed(() => {
     <CommentaryContent
         v-else-if="kind === 'assistant_message' && commentary && assistantText !== null"
         :session-id="sessionId"
-        :detail-key="`commentary-closed:${lineNum}:0`"
+        :detail-key="`commentary:${lineNum}:0`"
     >
         <AssistantMessage :text="assistantText" :inline-context="publicationContext" :session-id="sessionId" :line-num="lineNum" />
     </CommentaryContent>

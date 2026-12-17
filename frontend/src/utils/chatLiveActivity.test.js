@@ -98,3 +98,29 @@ test('an explicit activity clear is authoritative even before process state upda
     assert.equal(result.agentCount, 0)
     assert.equal(result.toolCount, 0)
 })
+
+test('subagent wording follows live child activity only while the main agent is available', () => {
+    const processes = { child: active('child', { spawn_ancestors: ['root'] }) }
+    const current = () => collectChatActivity(processes, 'root', ['child'])
+    assert.equal(current().thinkingSubagents, 1, 'a TwiCC descendant can work without a live main process')
+
+    processes.root = active('root', {
+        activity: { agent: null, agents: [{ id: 'native' }], agent_count: 1 },
+    })
+    assert.equal(current().thinkingSubagents, 2, 'a provider can be idle within a logical assistant turn')
+    processes.root.state = 'user_turn'
+    assert.equal(current().thinkingSubagents, 2)
+    processes.root.pending_requests = [{ request_type: 'tool_approval' }]
+    assert.equal(current().thinkingSubagents, 0)
+
+    processes.root = active('root', { state: 'starting', activity: null })
+    assert.equal(current().thinkingSubagents, 0)
+    processes.root = active('root')
+    assert.equal(current().thinkingSubagents, 0, 'the active main agent resumes the original status')
+
+    delete processes.child
+    processes.root = { state: 'user_turn', activity: { tool_count: 1 } }
+    const { thinkingSubagents, toolCount } = current()
+    assert.equal(thinkingSubagents, 0)
+    assert.equal(toolCount, 1)
+})

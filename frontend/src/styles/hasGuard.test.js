@@ -46,6 +46,7 @@ const ALLOWED = new Map([
     ['components/session/layout/LayoutOverlay.vue', '.layout-overlay:has(.file-pane-preview--fullscreen, .browser-pane--fullscreen)'],
     ['components/session/layout/DockRegion.vue', '.dock-region:has(.file-pane-preview--fullscreen, .browser-pane--fullscreen)'],
     // Footer blocks' maximized / restoring state (several child components).
+    ['components/session/detail/SessionItemsList.vue', '.session-footer:has(> .pending-request-block:not(.pending-question-block))'],
     ['components/session/detail/SessionItemsList.vue', '.session-footer:has(.pending-request-form.maximized)'],
     ['components/session/detail/SessionItemsList.vue', '.session-footer:has(.goal-block.maximized)'],
     ['components/session/detail/SessionItemsList.vue', '.session-footer:has([data-footer-restoring])'],

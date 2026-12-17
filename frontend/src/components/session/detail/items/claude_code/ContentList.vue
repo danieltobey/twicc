@@ -24,6 +24,7 @@ const isSimplifiedMode = computed(() => store.getEffectiveDisplayMode(props.sess
 const props = defineProps({
     commentary: Boolean,
     outputOnly: Boolean,
+    thinkingOnly: Boolean,
     inlineContext: { type: Object, default: null },
     items: {
         type: Array,
@@ -146,8 +147,8 @@ const internalGroups = computed(() => {
 const visibleItems = computed(() => {
     const result = []
 
-    if (props.outputOnly) {
-        return props.items.flatMap((item, index) => item.type === 'text' || item.type === 'thinking'
+    if (props.outputOnly || props.thinkingOnly) {
+        return props.items.flatMap((item, index) => item.type === 'thinking' || (props.outputOnly && item.type === 'text')
             ? [{ index, item, show: true }] : [])
     }
 
@@ -314,7 +315,7 @@ function controlCommentsCount(entry) {
             <CommentaryContent
                 v-if="commentary && entry.item.type === 'text'"
                 :session-id="sessionId"
-                :detail-key="`commentary-closed:${lineNum}:${entry.index}`"
+                :detail-key="`commentary:${lineNum}:${entry.index}`"
             >
                 <TextContent :text="entry.item.text" :inline-context="textContexts[entry.index]" role="assistant" />
             </CommentaryContent>

@@ -8,6 +8,7 @@ import { cssOf, flatRules } from '../../tests/helpers/cssSelectors.js'
 import { fileURLToPath } from 'node:url'
 import { hasContent, getParsedContent, setParsedContent } from './parsedContent.js'
 import { chatRowClasses, chatRowShape } from './chatRowClasses.js'
+import { isSpawnedSessionReport } from './spawnedSessionReport.js'
 
 // The chat row classes replace :has() tests on the rows of SessionItemsList / ShareItemsList.
 // These tests render the REAL row slot template of both lists (read from their .vue files) in
@@ -39,11 +40,14 @@ const stubs = {
     DaySeparator: { props: ['label', 'dayKey'], template: '<div class="day-separator"><span class="day-separator-line"></span></div>' },
     SessionEventNotice: { props: ['event', 'context', 'first', 'last', 'authorRun'],
         template: '<div class="session-event-notice" :class="{ \'session-event-notice--first\': first, \'session-event-notice--last\': last }"><div class="session-event-band"></div></div>' },
+    BlockDetailsToggle: { template: '<span class="detail-toggle"></span>' },
     GroupToggle: { props: ['expanded', 'itemCount', 'commentsCount'], template: '<button type="button" class="group-toggle" :aria-expanded="expanded"><span class="group-toggle-line"></span></button>' },
     SessionItem: { props: ['kind', 'content', 'syntheticKind', 'publicationIdentity', 'projectId', 'sessionId', 'parentSessionId', 'lineNum',
         'externallyGrouped', 'groupHead', 'groupTail', 'prefixSegmentRange', 'suffixSegmentRange', 'eventInternalControls', 'prefixExpanded',
         'suffixExpanded', 'detailToggleFor', 'blockCommentsCount', 'isBlockStart', 'isBlockEnd', 'isLiveTimestampAnchor'],
-    template: '<div class="session-item" :data-kind="kind"><div></div></div>' },
+    setup: props => () => Vue.h('div', { class: 'session-item',
+        'data-kind': props.kind === 'user_message' && isSpawnedSessionReport(props.content) ? 'assistant_message' : props.kind,
+    }, [Vue.h('div')]) },
 }
 
 test('the stubs render the root element of the real row components', () => {
@@ -51,7 +55,7 @@ test('the stubs render the root element of the real row components', () => {
     assert.match(root('../components/session/detail/items/DaySeparator.vue'), /^<div class="day-separator"/)
     assert.match(root('../components/session/detail/SessionEventNotice.vue'), /^<div class="session-event-notice" :class="\{ 'session-event-notice--first': first, 'session-event-notice--last': last \}"/)
     assert.match(root('../components/session/detail/GroupToggle.vue'), /^<button type="button" class="group-toggle" :aria-expanded="expanded"/)
-    assert.match(root('../components/session/detail/SessionItem.vue'), /^<div\b[^>]*\bclass="session-item" [^>]*:data-kind="kind"/)
+    assert.match(root('../components/session/detail/SessionItem.vue'), /^<div\b[^>]*\bclass="session-item" [^>]*:data-kind="spawnedSessionReport \? 'assistant_message' : kind"/)
     for (const path of ['../components/session/detail/items/DaySeparator.vue', '../components/session/detail/SessionEventNotice.vue',
         '../components/session/detail/GroupToggle.vue', '../components/session/detail/SessionItem.vue']) {
         assert.doesNotMatch(root(path), /\bv-(if|else|show|for)\b/, `${path}: single unconditional root`)
@@ -59,13 +63,13 @@ test('the stubs render the root element of the real row components', () => {
 })
 
 test('each list passes the options that mirror its own row slot', () => {
-    assert.match(LIVE_SLOT, /<SessionItem\s+v-if="item\.isExpanded \|\| item\.outputOnly \|\| groupReveal\.isHeadLeaving\(item\.lineNum\)"/)
+    assert.match(LIVE_SLOT, /<SessionItem\s+v-if="hasContent\(item\) && \(item\.isExpanded \|\| item\.outputOnly \|\| item\.thinkingOnly \|\| groupReveal\.isHeadLeaving\(item\.lineNum\)\)"/)
     assert.match(read('../components/session/detail/SessionItemsList.vue'),
-        /const chatRowOptions = \{ events: true, headShown: item => item\.isExpanded \|\| item\.outputOnly \|\| groupReveal\.isHeadLeaving\(item\.lineNum\) \}/)
+        /const chatRowOptions = \{ events: true, headShown: item => item\.isExpanded \|\| item\.outputOnly \|\| item\.thinkingOnly \|\| groupReveal\.isHeadLeaving\(item\.lineNum\) \}/)
     assert.match(LIVE_SLOT, /<SessionEventNotice\s+v-else-if="item\.isSessionEvent"/)
-    assert.match(SHARE_SLOT, /<SessionItem v-if="item\.isExpanded \|\| item\.outputOnly"/)
+    assert.match(SHARE_SLOT, /<SessionItem v-if="hasContent\(item\) && \(item\.isExpanded \|\| item\.outputOnly \|\| item\.thinkingOnly\)"/)
     assert.doesNotMatch(SHARE_SLOT, /SessionEventNotice/)
-    assert.match(read('../share-session/ShareItemsList.vue'), /const chatRowOptions = \{ events: false, headShown: item => item\.isExpanded \|\| item\.outputOnly \}/)
+    assert.match(read('../share-session/ShareItemsList.vue'), /const chatRowOptions = \{ events: false, headShown: item => item\.isExpanded \|\| item\.outputOnly \|\| item\.thinkingOnly \}/)
     assert.match(read('../share-session/ShareItemsList.vue'), /:item-class="rowClass"/)
 })
 
@@ -162,8 +166,8 @@ function mountList(t, slot, { events, buffer = 100000, memo = events }) {
     const leaving = Vue.reactive(new Set())
     const groupReveal = { isHeadLeaving: lineNum => leaving.has(lineNum), headLeaveClass: () => null, headLeaveStyle: () => null }
     const options = events
-        ? { events: true, headShown: item => item.isExpanded || item.outputOnly || groupReveal.isHeadLeaving(item.lineNum) }
-        : { events: false, headShown: item => item.isExpanded || item.outputOnly }
+        ? { events: true, headShown: item => item.isExpanded || item.outputOnly || item.thinkingOnly || groupReveal.isHeadLeaving(item.lineNum) }
+        : { events: false, headShown: item => item.isExpanded || item.outputOnly || item.thinkingOnly }
     const counts = { itemClass: 0, itemMemo: 0 }
     // No clamp budget yet.
     const userMessageClamp = { budgetFor: () => null, isExpanded: () => false, toggle() {} }
@@ -281,6 +285,17 @@ test('SessionItemsList: content that arrives later (placeholder, then a user mes
     await flush()
     assertSameSelections(list.root, 'content arrived')
     assert.equal(querySelectorAll(list.root, '.virtual-scroller-item.chat-row--next-user').length, 1)
+})
+
+test('SessionItemsList: a newly loaded child report uses assistant classes and retains its logical kind', async t => {
+    const list = mountList(t, LIVE_SLOT, { events: true })
+    const rows = await list.show([{ kind: 'assistant_message', content: '{}' }, { kind: 'user_message' }])
+    setParsedContent(rows[1], { message: { content: ':: message from your spawned session `child-id`\n\nReport' } })
+    await flush()
+    assertSameSelections(list.root, 'child report')
+    assert.equal(querySelectorAll(list.root, '.session-item[data-kind="assistant_message"]').length, 2)
+    assert.equal(querySelectorAll(list.root, '.virtual-scroller-item.chat-row--user, .virtual-scroller-item.chat-row--next-user').length, 0)
+    assert.equal(rows[1].kind, 'user_message')
 })
 
 test('chatRowShape follows the branch order of the row slot', () => {

@@ -1,7 +1,7 @@
 <script setup>
 // SidebarUsagePanel.vue - The usage quotas at the bottom of the sidebar: one
 // block per provider, all on one grid, so every element lines up in columns
-// across all the rows: provider | period | bar | % used | time left | pace.
+// across all the rows: provider | period | bar | % used | pace.
 import SidebarUsageProvider from './SidebarUsageProvider.vue'
 
 defineProps({
@@ -14,10 +14,19 @@ defineProps({
 
 // `open-graph` (provider, period)
 const emit = defineEmits(['open-graph'])
+
+let openTooltip = null
+
+function showOnlyOneTooltip(event) {
+    const next = event.target
+    if (!next.matches('wa-tooltip.usage-overlay')) return
+    if (openTooltip !== next && openTooltip?.open) openTooltip.hide()
+    openTooltip = next
+}
 </script>
 
 <template>
-    <div class="usage-panel">
+    <div class="usage-panel" @wa-show="showOnlyOneTooltip">
         <SidebarUsageProvider
             v-for="provider in providers"
             :key="provider"
@@ -34,7 +43,7 @@ const emit = defineEmits(['open-graph'])
 .usage-panel {
     display: grid;
     /* The names give way (ellipsis) before the figures leave the panel. */
-    grid-template-columns: minmax(0, auto) auto minmax(1rem, 1fr) auto auto auto;
+    grid-template-columns: minmax(0, auto) auto minmax(1rem, 1fr) auto auto;
     column-gap: var(--wa-space-xs);
     font-size: var(--wa-font-size-xs);
     font-variant-numeric: tabular-nums;
@@ -42,11 +51,6 @@ const emit = defineEmits(['open-graph'])
     color: var(--wa-color-text-normal);
 }
 /* The cells of the dropped columns are hidden at the same widths (SidebarUsageProvider). */
-@container sidebar (width <= 17rem) {
-    .usage-panel {
-        grid-template-columns: minmax(0, auto) auto minmax(1rem, 1fr) auto auto;
-    }
-}
 @container sidebar (width <= 13.5rem) {
     .usage-panel {
         grid-template-columns: minmax(0, auto) auto minmax(1rem, 1fr) auto;

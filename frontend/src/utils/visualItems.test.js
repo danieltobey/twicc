@@ -188,52 +188,107 @@ test('idle bubble before the working row keeps today\'s result', () => {
     assert.deepEqual(anchors(items), [])
 })
 
-test('both providers expose tool-interleaved output from transcript metadata alone', () => {
+const outputRow = (line_num, kind, model_output, display_level = DISPLAY_LEVEL.ALWAYS, group_head = null) =>
+    ({ line_num, kind, model_output, display_level, group_head, group_tail: null, content: null })
+const compactModes = [DISPLAY_MODE.CONVERSATION, DISPLAY_MODE.SIMPLIFIED]
+
+test('both providers fold commentary with tools in transcript order using metadata alone', () => {
     for (const claude of [true, false]) {
-        const row = (line_num, kind, model_output, group_head = null) => ({
-            line_num, kind, model_output, group_head, group_tail: null, content: null,
-            display_level: group_head == null ? DISPLAY_LEVEL.ALWAYS : DISPLAY_LEVEL.COLLAPSIBLE,
-        })
+        const tool = (line, head) => outputRow(line, claude ? 'content_items' : 'tool_use',
+            claude ? 4 : 0, DISPLAY_LEVEL.COLLAPSIBLE, head)
         const rows = [
-            row(1, 'user_message', 0),
-            row(2, 'assistant_message', claude ? 1 : 9),
-            row(3, claude ? 'content_items' : 'tool_use', claude ? 4 : 0, 3),
-            row(4, claude ? 'content_items' : 'reasoning', claude ? 2 : 0, 3),
-            row(5, 'assistant_message', claude ? 1 : 9),
-            row(6, claude ? 'content_items' : 'tool_use', claude ? 4 : 0, 6),
-            row(7, 'assistant_message', 17),
+            outputRow(1, 'user_message', 0),
+            outputRow(2, 'assistant_message', claude ? 1 : 9),
+            tool(3, 3),
+            outputRow(4, claude ? 'content_items' : 'reasoning', claude ? 2 : 0, DISPLAY_LEVEL.COLLAPSIBLE, 3),
+            outputRow(5, 'assistant_message', claude ? 1 : 9),
+            tool(6, 6),
+            outputRow(7, 'assistant_message', 17),
         ]
-        for (const mode of Object.values(DISPLAY_MODE)) {
-            const visible = computeVisualItems(rows, mode)
+        for (const mode of compactModes) {
+            const closed = computeVisualItems(rows, mode)
+            assert.deepEqual(closed.map(item => item.lineNum), [1, 2, 4, 7])
+            assert.equal(closed[1].isGroupHead, true)
+            assert.equal(closed[1].groupSize, 2)
+            assert.equal(closed[1].commentaryCount, 2)
+            assert.equal(closed[1].isExpanded, false)
+            assert.ok(!closed[2].isGroupHead, 'thinking stays separate')
+
+            const open = computeVisualItems(rows, mode, [2])
+            assert.deepEqual(open.map(item => item.lineNum), [1, 2, 3, 4, 5, 6, 7])
+            assert.equal(open[1].isExpanded, true)
+            assert.ok(!open.at(-1).commentary)
+        }
+
+        for (const [mode, blocks] of [[DISPLAY_MODE.NORMAL], [DISPLAY_MODE.DEBUG], [DISPLAY_MODE.CONVERSATION, new Set([1])]]) {
+            const visible = computeVisualItems(rows, mode, [], false, blocks)
             assert.deepEqual(visible.filter(item => item.commentary).map(item => item.lineNum), [2, 5])
-            assert.ok(visible.some(item => item.lineNum === 4), `${mode} exposes thinking`)
-            assert.ok(visible.some(item => item.lineNum === 7 && !item.commentary), `${mode} retains the final reply`)
-            assert.equal(visible.find(item => item.lineNum === 4).outputOnly || false,
-                mode === DISPLAY_MODE.CONVERSATION || mode === DISPLAY_MODE.SIMPLIFIED)
+            assert.ok(visible.every(item => !item.isGroupHead))
+            assert.ok(visible.some(item => item.lineNum === 7 && !item.commentary))
         }
     }
 })
 
-test('live text and thinking rows survive filtering and are replaced by completed output', () => {
-    const line = (line_num, kind, model_output, display_level = DISPLAY_LEVEL.ALWAYS) =>
-        ({ line_num, kind, model_output, display_level, group_head: null })
-    const items = [line(1, 'user_message', 0), line(2, 'assistant_message', 1)]
-    for (const type of ['thinking', 'text']) {
-        const stream = {
-            ...line(SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum, 'assistant_message', 0, DISPLAY_LEVEL.COLLAPSIBLE),
-            syntheticKind: SYNTHETIC_ITEM.STREAMING_BLOCK.kind,
-            group_head: SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum,
-            content: JSON.stringify({ message: { content: [{ type }] } }),
-        }
-        for (const mode of Object.values(DISPLAY_MODE)) {
-            const running = computeVisualItems([...items, stream], mode, [], true)
-            assert.equal(running.at(-1).lineNum, stream.line_num)
-            assert.equal(running.at(-1).commentary || false, type === 'text')
-            assert.equal(running.find(item => item.lineNum === 2).commentary, true)
+test('single-kind labels, multi-block Claude rows, and tool-only Conversation behavior', () => {
+    const user = outputRow(1, 'user_message', 0)
+    const progress = outputRow(2, 'assistant_message', 1 | 8 | 32 | 64)
+    const tools = outputRow(3, 'content_items', 4 + 32 + 39 * 2 ** 29, DISPLAY_LEVEL.COLLAPSIBLE, 3)
+    const final = outputRow(4, 'assistant_message', 17)
+    for (const mode of compactModes) {
+        const rows = computeVisualItems([user, progress, tools, final], mode)
+        assert.equal(rows[1].commentaryCount, 2)
+        assert.equal(rows[1].groupSize, 40)
+        const commentaryOnly = computeVisualItems([user, progress, final], mode)
+        assert.equal(commentaryOnly[1].commentaryCount, 2)
+        assert.equal(commentaryOnly[1].groupSize, 0)
+
+        const toolOnly = computeVisualItems([user, tools, final], mode)
+        assert.equal(toolOnly[1].lineNum, mode === DISPLAY_MODE.CONVERSATION ? 4 : 3)
+        if (mode === DISPLAY_MODE.SIMPLIFIED) assert.equal(toolOnly[1].groupSize, 40)
+    }
+    const legacy = { ...tools, model_output: 4, content: JSON.stringify({ message: { content: [
+        { type: 'tool_use' }, { type: 'tool_use' }, { type: 'thinking' },
+    ] } }) }
+    assert.equal(computeVisualItems([user, progress, legacy, final], DISPLAY_MODE.SIMPLIFIED)[1].groupSize, 2)
+})
+
+test('live commentary joins once, thinking stays visible, and explicit final text keeps its bubble', () => {
+    const { baseLineNum, kind } = SYNTHETIC_ITEM.STREAMING_BLOCK
+    const stream = (type, flags = 0) => ({
+        ...outputRow(baseLineNum, 'assistant_message', flags),
+        syntheticKind: kind,
+        content: JSON.stringify({ message: { content: [{ type }] } }),
+    })
+    const user = outputRow(1, 'user_message', 0)
+    const progress = outputRow(2, 'assistant_message', 9)
+    const tool = outputRow(3, 'tool_use', 0, DISPLAY_LEVEL.COLLAPSIBLE, 3)
+    const settled = outputRow(4, 'assistant_message', 9)
+    for (const mode of compactModes) {
+        const live = computeVisualItems([user, progress, tool, stream('text')], mode, [], true)
+        assert.deepEqual(live.map(item => item.lineNum), [1, 2])
+        assert.equal(live[1].commentaryCount, 2)
+        const open = computeVisualItems([user, progress, tool, stream('text')], mode, [2], true)
+        assert.deepEqual(open.map(item => item.lineNum), [1, 2, 3, baseLineNum])
+        assert.equal(open.at(-1).commentary, true)
+        const completed = computeVisualItems([user, progress, tool, settled], mode, [2])
+        assert.deepEqual(completed.map(item => item.lineNum), [1, 2, 3, 4])
+        assert.equal(completed[1].commentaryCount, 2)
+        for (const otherStream of [stream('thinking'), stream('text', 16)]) {
+            const running = computeVisualItems([user, progress, tool, otherStream], mode, [], true)
+            assert.equal(running[1].commentaryCount, 1)
+            assert.equal(running.at(-1).lineNum, baseLineNum)
+            assert.ok(!running.at(-1).commentary)
         }
     }
-    const completed = computeVisualItems([...items, line(3, 'tool_use', 0), line(4, 'assistant_message', 17)],
-        DISPLAY_MODE.CONVERSATION)
-    assert.deepEqual(completed.map(item => item.lineNum), [1, 2, 4])
-    assert.equal(completed.find(item => item.lineNum === 2).commentary, true)
+})
+
+test('a notice does not fold into or get jumped across by a commentary delimiter', () => {
+    const user = outputRow(1, 'user_message', 0)
+    const rows = [user, outputRow(2, 'assistant_message', 9),
+        outputRow(3, 'tool_use', 0, DISPLAY_LEVEL.COLLAPSIBLE, 3),
+        outputRow(4, 'assistant_message', 9)]
+    const result = computeVisualItems(rows, DISPLAY_MODE.SIMPLIFIED, [2], false, new Set(), [{ beforeLine: 3 }])
+    assert.deepEqual(result.filter(item => item.isGroupHead).map(item => [item.lineNum, item.groupSize, item.commentaryCount]),
+        [[2, 0, 1], [3, 1, 1]])
+    assert.deepEqual(result.map(item => item.lineNum), [1, 2, 3])
 })

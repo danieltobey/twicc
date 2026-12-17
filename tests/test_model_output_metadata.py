@@ -5,10 +5,12 @@ from queue import Empty, Queue
 
 import orjson
 import pytest
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 
 from tests.live_sync_helpers import drain_live_sync
 from twicc.core.enums import ModelOutput, Provider
-from twicc.core.models import Project, Session
+from twicc.core.models import Project, Session, SessionItem
 from twicc.core.serializers import serialize_session_items_metadata
 from twicc.providers.claude_code.compute import ClaudeCodeSessionCompute
 from twicc.providers.codex.compute import CodexSessionCompute
@@ -46,14 +48,23 @@ def codex_message(phase):
 def test_model_output_flags_survive_live_and_background_compute(provider, tmp_path):
     if provider == Provider.CLAUDE_CODE:
         compute = ClaudeCodeSessionCompute()
+        tools = claude_message({"type": "tool_use", "name": "Read", "id": "tool-0", "input": {}}, "tool_use")
+        tools["message"]["content"].extend(
+            {"type": "tool_use", "name": "Read", "id": f"tool-{index}", "input": {}}
+            for index in range(1, 40)
+        )
         records = [
             claude_message({"type": "thinking", "thinking": "Consider the issue"}, None),
             claude_message({"type": "text", "text": "Checking the file"}, None),
-            claude_message({"type": "tool_use", "name": "Read", "id": "tool-1", "input": {}}, "tool_use"),
+            tools,
             claude_message({"type": "text", "text": "Done"}, "end_turn"),
         ]
-        expected = [ModelOutput.THINKING, ModelOutput.TEXT, ModelOutput.TOOL | ModelOutput.INTERMEDIATE,
-                    ModelOutput.TEXT | ModelOutput.FINAL]
+        expected = [
+            2 + 32,
+            1 + 32,
+            4 + 8 + 32 + 39 * 2**29,
+            1 + 16 + 32,
+        ]
     else:
         compute = CodexSessionCompute()
         records = [codex_message("commentary"), codex_message("final_answer")]
@@ -81,3 +92,30 @@ def test_model_output_flags_survive_live_and_background_compute(provider, tmp_pa
         if update.get("type") == "session_complete":
             compute.apply_session_complete(update)
     assert output_metadata() == expected
+
+
+@pytest.mark.django_db(transaction=True)
+def test_widening_model_output_keeps_the_existing_sqlite_table_and_rows():
+    current = ("core", "0200_sessionitem_model_output_counts")
+    previous = ("core", "0199_sessionitem_model_output")
+    project = Project.objects.create(id="test-model-output-migration")
+    session = Session.objects.create(id="model-output-migration", project=project)
+    item = SessionItem.objects.create(session=session, line_num=1, model_output=ModelOutput.TOOL)
+
+    def stored_table():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT rootpage, sql FROM sqlite_schema WHERE name = 'core_sessionitem'")
+            return cursor.fetchone()
+
+    before = stored_table()
+    try:
+        MigrationExecutor(connection).migrate([previous])
+    finally:
+        MigrationExecutor(connection).migrate([current])
+    assert stored_table() == before
+    item.refresh_from_db()
+    assert item.model_output == ModelOutput.TOOL
+    packed = (ModelOutput.TOOL | ModelOutput.INTERMEDIATE).with_counts(0, 40)
+    SessionItem.objects.filter(pk=item.pk).update(model_output=packed)
+    item.refresh_from_db()
+    assert item.model_output == packed

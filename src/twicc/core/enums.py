@@ -62,3 +62,11 @@ class ModelOutput(IntFlag):
     TOOL = 4
     INTERMEDIATE = 8
     FINAL = 16
+    COUNTS_KNOWN = 32
+
+    def with_counts(self, text_count: int, tool_count: int) -> int:
+        # Presence stays in the flag bits. Store extra blocks above those
+        # bits, with 23 bits per count, within JavaScript's safe integer range.
+        if max(text_count, tool_count) > 1 << 23:
+            raise ValueError("Model output block count exceeds the transcript metadata range")
+        return int(self | ModelOutput.COUNTS_KNOWN) | (max(0, text_count - 1) << 6) | (max(0, tool_count - 1) << 29)

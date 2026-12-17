@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, useId } from 'vue'
+import { computed, ref, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDataStore } from '../../../stores/data'
 import { getProviderHelpers } from '../../../providers'
@@ -17,6 +17,7 @@ const triggerId = `${id}-chat-activity-trigger`
 const panelId = `${id}-chat-activity-panel`
 const opened = ref(false)
 const body = ref(null)
+const hoveredAgent = shallowRef(null)
 const activity = computed(() => props.readActivity())
 const counts = computed(() => {
     const { agentCount, toolCount } = activity.value
@@ -39,7 +40,7 @@ const rows = computed(() => {
                 name: activityPreview(agent.name),
                 model: activityPreview(agent.model),
                 effort: agent.effort ? activityPreview(provider?.getChoiceLabel('effort', agent.effort) || agent.effort) : '',
-                preview: activityPreview(agent.preview),
+                preview: agent.preview,
             }
         }),
         tools: tools.map(tool => ({
@@ -50,6 +51,30 @@ const rows = computed(() => {
         })),
     }
 })
+const hoveredPreview = computed(() => {
+    const hovered = hoveredAgent.value
+    if (!hovered?.element.isConnected) return ''
+    return activityPreview(rows.value?.agents.find(agent => agent.key === hovered.key)?.preview)
+})
+
+function enterAgent(event, key) {
+    if (event.pointerType === 'mouse') hoveredAgent.value = { key, element: event.currentTarget }
+}
+
+function leaveAgent(event) {
+    if (event.pointerType === 'mouse' && event.currentTarget === hoveredAgent.value?.element) {
+        hoveredAgent.value = null
+    }
+}
+
+function onPointerDown(event) {
+    if (event.pointerType !== 'mouse') hoveredAgent.value = null
+}
+
+function hideActivity() {
+    hoveredAgent.value = null
+    opened.value = false
+}
 </script>
 
 <template>
@@ -72,16 +97,17 @@ const rows = computed(() => {
             class="chat-live-activity-popover"
             placement="top-start"
             @wa-show.self="opened = true"
-            @wa-hide.self="opened = false"
+            @wa-hide.self="hideActivity"
             @wa-after-show.self="body?.focus({ preventScroll: true })"
         >
             <div v-if="rows" ref="body" class="chat-live-activity-body" role="region" tabindex="0"
-                :aria-label="$t('session.liveActivity.title')">
+                :aria-label="$t('session.liveActivity.title')" @pointerdown.capture="onPointerDown">
                 <p v-if="rows.detailsMissing" class="activity-unavailable">
                     {{ $t('session.liveActivity.detailsUnavailable') }}
                 </p>
                 <ul v-if="rows.agents.length" class="activity-rows" :aria-label="$t('session.liveActivity.agents')">
-                    <li v-for="agent in rows.agents" :key="agent.key" class="activity-row">
+                    <li v-for="agent in rows.agents" :key="agent.key" class="activity-row activity-agent-row"
+                        @pointerenter="enterAgent($event, agent.key)" @pointerleave="leaveAgent">
                         <strong>{{ agent.name || $t('session.liveActivity.unavailable') }}</strong>
                         <dl class="activity-settings">
                             <div>
@@ -93,7 +119,6 @@ const rows = computed(() => {
                                 <dd>{{ agent.effort || $t('session.liveActivity.unavailable') }}</dd>
                             </div>
                         </dl>
-                        <p v-if="agent.preview" class="activity-preview">{{ agent.preview }}</p>
                     </li>
                 </ul>
                 <ul v-if="rows.tools.length" class="activity-rows" :aria-label="$t('session.liveActivity.tools')">
@@ -109,6 +134,21 @@ const rows = computed(() => {
                 </ul>
             </div>
         </wa-popover>
+        <wa-popup
+            v-if="hoveredPreview"
+            :anchor.prop="hoveredAgent.element"
+            class="activity-agent-preview-popup"
+            active
+            placement="right-start"
+            distance="8"
+            flip
+            flip-fallback-placements="left-start bottom-start top-start"
+            flip-padding="8"
+            shift
+            shift-padding="8"
+        >
+            <p class="activity-agent-preview">{{ hoveredPreview }}</p>
+        </wa-popup>
     </Teleport>
 </template>
 
@@ -221,5 +261,24 @@ const rows = computed(() => {
 
 .activity-preview {
     white-space: pre-wrap;
+}
+
+/* The preview floats above the scroll area and leaves the pointer on the row. */
+.activity-agent-preview-popup::part(popup) {
+    pointer-events: none;
+}
+
+.activity-agent-preview {
+    max-width: min(19rem, calc(100vw - 2rem));
+    margin: 0;
+    padding: var(--wa-space-xs) var(--wa-space-s);
+    border: var(--wa-panel-border-width) solid var(--wa-color-surface-border);
+    border-radius: var(--wa-border-radius-m);
+    background: var(--wa-color-surface-default);
+    box-shadow: var(--wa-shadow-l);
+    color: var(--wa-color-text-normal);
+    font-size: var(--wa-font-size-s);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 </style>

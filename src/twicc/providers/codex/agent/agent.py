@@ -4108,12 +4108,14 @@ class CodexAgent(BaseAgent):
             agent_msg = _agent_message_item(payload)
             if agent_msg is None:
                 return
+            is_final = _enum_value(getattr(agent_msg, "phase", None)) == "final_answer"
             await self._broadcast_stream_event({
                 "type": "stream_block_start",
                 "session_id": self.session_id,
                 "message_id": agent_msg.id,
                 "block_index": 0,
                 "block_type": "text",
+                **({"final_answer": True} if is_final else {}),
             })
             return
 

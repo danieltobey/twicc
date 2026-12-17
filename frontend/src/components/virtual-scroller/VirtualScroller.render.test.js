@@ -41,12 +41,14 @@ test('same-object streaming content still updates its wrapper', async t => {
 })
 
 test('index changes and declared slot dependencies update rows', async t => {
-    const f = await fixture(t)
+    const f = await fixture(t, { props: { itemStyle: (row, index) => ({ '--row-index': index }) } })
     f.indexLabels.value = true
     await flush()
     f.items.value.reverse()
     await flush()
     assert.deepEqual(f.text(), ['initial:two:0', 'initial:one:1'])
+    const wrappers = descendants(f.root, n => n.props['data-key'] != null)
+    assert.deepEqual(wrappers.map(n => n.props.style['--row-index']), [0, 1])
     f.label.value = 'changed'
     await flush()
     assert.deepEqual(f.text(), ['changed:two:0', 'changed:one:1'])

@@ -9,6 +9,7 @@ import { PROVIDER, SYNTHETIC_ITEM, DISPLAY_MODE } from '../../../constants'
 import { useDataStore } from '../../../stores/data'
 import { useSettingsStore } from '../../../stores/settings'
 import { measureClampLines } from './measureClampLines.js'
+import { isSpawnedSessionReport } from '../../../utils/spawnedSessionReport.js'
 import JsonViewer from '../../json/JsonViewer.vue'
 import ClaudeCodeMessage from './items/claude_code/Message.vue'
 import ApiError from './items/ApiError.vue'
@@ -22,7 +23,7 @@ import FailedSendBanner from './items/FailedSendBanner.vue'
 import BackgroundWorkStatus from './items/BackgroundWorkStatus.vue'
 import MessageTimestamp from './items/MessageTimestamp.vue'
 import AppTooltip from '../../ui/AppTooltip.vue'
-import CodeCommentsIndicator from '../../ui/CodeCommentsIndicator.vue'
+import BlockDetailsToggle from './BlockDetailsToggle.vue'
 
 const dataStore = useDataStore()
 const settingsStore = useSettingsStore()
@@ -31,6 +32,7 @@ const props = defineProps({
     publicationIdentity: { type: Object, default: null },
     commentary: Boolean,
     outputOnly: Boolean,
+    thinkingOnly: Boolean,
     content: {
         type: Object,
         default: null
@@ -125,6 +127,9 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['toggle-suffix', 'toggle-clamp'])
+// Keep the input role and render path for the provider payload. Only the
+// styling hook changes, so attachments and conversation boundaries survive.
+const spawnedSessionReport = computed(() => props.kind === 'user_message' && isSpawnedSessionReport(props.content))
 
 // User-message clamp: "Show more" shows only when the clamp actually cuts
 // the message. The wrapper keeps its max height when its content grows, so
@@ -138,7 +143,7 @@ const isOverflowing = ref(false)
 // Bottom of the first line of text, from the wrapper's top (null: no text).
 const textFloorPx = ref(null)
 const lastVisibleLine = ref(null)
-const clampEnabled = computed(() => props.clampMaxHeight !== null)
+const clampEnabled = computed(() => !spawnedSessionReport.value && props.clampMaxHeight !== null)
 const clampActive = computed(() => clampEnabled.value && !props.clampExpanded)
 const showClampToggle = computed(() => clampEnabled.value && isOverflowing.value)
 const clampStyle = computed(() => ({
@@ -227,19 +232,6 @@ function toggleClamp() {
     })
 }
 
-// Conversation mode per-block detail toggle.
-// detailToggleFor is set by computeVisualItems to indicate this item should show the toggle.
-const showDetailToggle = computed(() => props.detailToggleFor != null)
-
-const isBlockDetailed = computed(() => {
-    if (!showDetailToggle.value) return false
-    return dataStore.isBlockDetailed(props.sessionId, props.detailToggleFor)
-})
-
-function toggleBlockDetailed() {
-    dataStore.toggleBlockDetailedMode(props.sessionId, props.detailToggleFor)
-}
-
 // Toggle for showing raw JSON
 const showJson = ref(false)
 const liveBlock = computed(() => {
@@ -289,6 +281,7 @@ provide('markdownToolbarEnabled', computed(() => !isEffectiveDebug.value))
 provide('transcriptMessageControls', {
     enabled: computed(() => props.overlayMessageControls),
     timestamp: computed(() => props.content?.timestamp ?? null),
+    assistantPresentation: spawnedSessionReport,
 })
 
 
@@ -332,25 +325,15 @@ function toggleJsonView() {
 
 <template>
     <div ref="rootEl" class="session-item" :class="{ 'effective-debug': isEffectiveDebug }"
-        :data-kind="kind" :data-synthetic-kind="syntheticKind" :data-line-num="lineNum">
+        :data-kind="spawnedSessionReport ? 'assistant_message' : kind"
+        :data-synthetic-kind="syntheticKind" :data-line-num="lineNum">
         <div><!-- all non-content stuff must be in this div for complex css rules of content stuff assuming they always start at 2nd place-->
-            <!-- Detail toggle button for conversation mode (on assistant_message when collapsed,
-                 or on first visible item of block when detailed) -->
-            <div v-if="showDetailToggle" class="detail-toggle-wrapper" :class="{ 'detail-toggle-wrapper--comments': blockCommentsCount > 0 }">
-                <wa-button
-                    :id="`detail-toggle-${sessionId}-${detailToggleFor}`"
-                    class="detail-toggle"
-                    :variant="isBlockDetailed ? 'brand' : 'neutral'"
-                    size="small"
-                    @click="toggleBlockDetailed"
-                >
-                    <wa-icon :name="isBlockDetailed ? 'compress' : 'expand'"></wa-icon>
-                </wa-button>
-                <CodeCommentsIndicator :count="blockCommentsCount" :show-tooltip="false" class="detail-toggle-comments" />
-            </div>
-            <AppTooltip deferred v-if="showDetailToggle" :for="`detail-toggle-${sessionId}-${detailToggleFor}`">
-                {{ isBlockDetailed ? $t('session.items.showConversation') : $t('session.items.showDetails') }}
-            </AppTooltip>
+            <BlockDetailsToggle
+                v-if="detailToggleFor != null"
+                :session-id="sessionId"
+                :detail-toggle-for="detailToggleFor"
+                :block-comments-count="blockCommentsCount"
+            />
 
             <!-- JSON toggle button (visible on hover), only in debug mode: the CSS hides it
                  everywhere else, so it is not mounted there, nor its tooltip. -->
@@ -430,6 +413,7 @@ function toggleJsonView() {
                     role="assistant"
                     :commentary="commentary"
                     :output-only="outputOnly"
+                    :thinking-only="thinkingOnly"
                     :inline-context="inlineContext"
                     :project-id="projectId"
                     :session-id="sessionId"
@@ -453,6 +437,7 @@ function toggleJsonView() {
                     role="items"
                     :commentary="commentary"
                     :output-only="outputOnly"
+                    :thinking-only="thinkingOnly"
                     :project-id="projectId"
                     :session-id="sessionId"
                     :parent-session-id="parentSessionId"
@@ -586,43 +571,6 @@ function toggleJsonView() {
 }
 
 
-.detail-toggle-wrapper {
-    position: absolute;
-    top: calc(-1 * var(--wa-space-xs));
-    right: calc(-1 * var(--wa-space-xs));
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    gap: var(--wa-space-s);
-    scale: 0.6;
-    transform-origin: top right;
-    &.detail-toggle-wrapper--comments {
-        right: calc(-1 * var(--wa-space-l));
-    }
-}
-
-.detail-toggle {
-    opacity: 0.5;
-    transition: opacity 0.2s;
-    &::part(label) {
-        scale: 1.3;
-    }
-    &:hover {
-        opacity: 1;
-    }
-}
-/* The inactive toggle shows only while the item is hovered (or the toggle has keyboard
-   focus), like the markdown toolbar; once active (details shown) it stays visible. */
-.session-item:not(:hover) .detail-toggle[variant="neutral"]:not(:focus-within) {
-    opacity: 0;
-}
-
-.detail-toggle-comments {
-    font-size: var(--wa-font-size-xs);
-    scale: 1.6;
-    transform-origin: center;
-}
-
 .json-toggle {
     position: absolute;
     top: -.75em;
@@ -702,9 +650,17 @@ function toggleJsonView() {
        because it is then readable in pixels whatever the container query says
        --card-spacing is. */
     scroll-padding-top: calc(var(--card-spacing) - var(--main-shadow-size));
-    .session-item, .group-toggle {
+    .session-item, .group-toggle, .group-block-controls {
         max-width: calc(var(--max-card-width) - var(--card-spacing) * 2);
         margin-left: var(--card-spacing);
+    }
+    .group-controls-row {
+        position: relative;
+    }
+    .group-block-controls {
+        position: absolute;
+        top: 0;
+        width: 100%;
     }
 }
 /* Fork (F21): in the centred chat column the column's own width is the limit, so the
@@ -741,13 +697,13 @@ function toggleJsonView() {
     border-radius: 18px 18px 4px 18px;
     border-color: color-mix(in oklab, var(--wa-color-brand-60) 72%, transparent);
     background-color: var(--user-card-solid);
-    background-image: radial-gradient(120% 140% at 50% 45%, color-mix(in oklab, var(--wa-color-brand-60) 4%, var(--user-card-solid)) 40%, color-mix(in oklab, var(--wa-color-brand-60) 15%, var(--user-card-solid)));
+    background-image: var(--message-arrival-gradient, none), radial-gradient(120% 140% at 50% 45%, color-mix(in oklab, var(--wa-color-brand-60) 4%, var(--user-card-solid)) 40%, color-mix(in oklab, var(--wa-color-brand-60) 15%, var(--user-card-solid)));
     box-shadow: 0 8px 22px -8px color-mix(in oklab, var(--wa-color-brand-60) 45%, transparent),
         inset 0 0 18px -6px color-mix(in oklab, var(--wa-color-brand-60) 18%, transparent);
 }
 .wa-dark .session-items .session-item[data-kind="user_message"] {
     border-color: color-mix(in oklab, var(--wa-color-brand-60) 70%, transparent);
-    background-image: linear-gradient(180deg, color-mix(in oklab, var(--wa-color-brand-60) 38%, var(--user-card-solid)), color-mix(in oklab, var(--wa-color-brand-60) 26%, var(--user-card-solid)));
+    background-image: var(--message-arrival-gradient, none), linear-gradient(180deg, color-mix(in oklab, var(--wa-color-brand-60) 38%, var(--user-card-solid)), color-mix(in oklab, var(--wa-color-brand-60) 26%, var(--user-card-solid)));
     box-shadow: 0 8px 22px -8px color-mix(in oklab, var(--wa-color-brand-60) 80%, transparent),
         inset 0 1px 0 oklch(1 0 0 / 0.15);
     /* The attachment strip's tiles (AttachmentStrip.vue): the same recipe as the bubble and the
@@ -763,7 +719,7 @@ html:not(.wa-dark) .session-items .session-item[data-kind="user_message"] {
     color: #fff;
     border-color: transparent;
     background-color: transparent;
-    background-image: linear-gradient(180deg, oklch(from var(--wa-color-brand-60) calc(l + 0.005) c h), oklch(from var(--wa-color-brand-60) calc(l - 0.06) c h));
+    background-image: var(--message-arrival-gradient, none), linear-gradient(180deg, oklch(from var(--wa-color-brand-60) calc(l + 0.005) c h), oklch(from var(--wa-color-brand-60) calc(l - 0.06) c h));
     box-shadow: 0 6px 16px -8px color-mix(in oklab, var(--wa-color-brand-60) 80%, transparent),
         inset 0 1px 0 oklch(1 0 0 / 0.35);
 }
@@ -844,7 +800,8 @@ html:not(.wa-dark) .session-items .session-item[data-kind="user_message"] .markd
     width: 6rem;
 }
 
-.session-items .session-item[data-kind="assistant_message"] > .text-content > .markdown-content-wrapper > .markdown-toolbar {
+.session-items .session-item[data-kind="assistant_message"] > .text-content > .markdown-content-wrapper > .markdown-toolbar,
+.session-items .session-item[data-kind="assistant_message"] > .user-message-body > .text-content > .markdown-content-wrapper > .markdown-toolbar {
     right: auto;
     left: calc(100% + var(--assistant-markdown-toolbar-offset));
     top: 0;

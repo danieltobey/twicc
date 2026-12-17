@@ -15,7 +15,7 @@ const dataStore = read('../../../stores/data.js')
 test('declares the showAsTree prop and passes the active flag to the blocks helper', () => {
     assert.match(sfc, /showAsTree:\s*\{\s*type: Boolean,\s*default: false\s*\}/)
     assert.match(sfc, /showAsTree: props.showAsTree,/)
-    assert.ok(sfc.includes('const treeActive = computed(() => props.showAsTree && !props.searchQuery.trim())'))
+    assert.ok(sfc.includes('const treeActive = computed(() => props.showAsTree && !isSearching.value)'))
 })
 
 test('imports the tree building blocks', () => {
@@ -29,11 +29,6 @@ test('binds the tree row to the list item and handles its toggle', () => {
     assert.ok(sfc.includes(':tree-row='))
     assert.ok(sfc.includes('@toggle-tree='))
     assert.ok(sfc.includes('expansion.toggle(session.id)'))
-})
-
-test('the switcher publish offers every tree node, collapsed or not', () => {
-    assert.ok(sfc.includes('flattenTree(tree.value, () => true)'))
-    assert.ok(sfc.includes('const switcherIds = computed('))
 })
 
 test('reconcile runs on the tree alone, with no data gate and no seed', () => {
@@ -62,7 +57,7 @@ test('the data store no longer carries the processes-received gate flag', () => 
 })
 
 test('the reveal mark resets when the tree is toggled or the scope changes', () => {
-    assert.match(sfc, /watch\(\[treeActive, \(\) => props\.projectId\], \(\) => \{ lastRevealed = null \}\)/)
+    assert.match(sfc, /watch\(\[\(\) => props\.showAsTree, \(\) => props\.projectId\], \(\) => \{ lastRevealed = null \}\)/)
 })
 
 test('the parent hint falls back to the shared display name', () => {

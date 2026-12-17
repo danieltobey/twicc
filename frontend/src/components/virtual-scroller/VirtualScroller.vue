@@ -147,7 +147,7 @@ const props = defineProps({
         type: Function,
         default: null
     },
-    /** Optional (item) => style object, bound on each row wrapper. */
+    /** Optional (item, index) => style object, bound on each row wrapper. */
     itemStyle: {
         type: Function,
         default: null
@@ -167,7 +167,7 @@ function rowMemo(item, index, key, neighbors) {
     // Without an explicit contract, keep the normal dynamic-slot behavior.
     if (!props.itemMemo) return [{}]
     return [item, index, key, props.minItemHeight, props.itemMinHeight?.(item) ?? null,
-        normalizeClass(props.itemClass?.(item, neighbors)), JSON.stringify(normalizeStyle(props.itemStyle?.(item))),
+        normalizeClass(props.itemClass?.(item, neighbors)), JSON.stringify(normalizeStyle(props.itemStyle?.(item, index))),
         ...props.itemMemo(item, index)]
 }
 
@@ -773,6 +773,12 @@ function getScrollState() {
     return composableGetScrollState()
 }
 
+// The CSS tail follows the DOM viewport before ResizeObserver or the reactive
+// row estimates catch up. Read the rendered height when comparing DOM bounds.
+function getTailHeight() {
+    return sentinelRef.value?.previousElementSibling?.getBoundingClientRect().height ?? 0
+}
+
 /**
  * Get the visible range of items (indices actually visible in viewport, without buffer).
  * @returns {{ start: number, end: number }}
@@ -860,6 +866,7 @@ defineExpose({
     scrollToEdge,
     holdScrollPosition,
     getScrollState,
+    getTailHeight,
     getScrollRevision,
     // User input only (getScrollRevision also counts explicit scrolls).
     getUserScrollRevision,
@@ -920,7 +927,7 @@ defineExpose({
             :estimated-height="minItemHeight"
             :min-height="itemMinHeight ? itemMinHeight(item) : null"
             :class="itemClass ? itemClass(item, renderedNeighbors(position)) : null"
-            :style="itemStyle ? itemStyle(item) : null"
+            :style="itemStyle ? itemStyle(item, index) : null"
         >
             <slot :item="item" :index="index" />
         </VirtualScrollerItem>

@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 
 from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
+from django.db.models import F
 
 from twicc import presence
 from twicc.core.enums import Provider
@@ -149,12 +150,68 @@ def _get_latest_usage_snapshot(provider: Provider) -> UsageSnapshot | None:
     return UsageSnapshot.objects.filter(provider=provider.value).first()  # ordered by -fetched_at
 
 
+_WEEKLY_POPOVER_LOOKBACKS = (
+    ("one_day", "cross_sd_long", timedelta(hours=24)),
+    ("six_hours", "cross_sd_six_hours", timedelta(hours=6)),
+    ("seven_day_two_hours", "cross_sd_two_hours", timedelta(hours=2)),
+    ("seven_day_thirty_min", "cross_sd_thirty_min", timedelta(minutes=30)),
+)
+
+
+def _weekly_popover_references(snapshot: UsageSnapshot) -> dict:
+    """Find weekly readings for the popover with range probes on the provider/time index."""
+    if snapshot.seven_day_resets_at is None or snapshot.seven_day_utilization is None:
+        return {}
+
+    now = snapshot.fetched_at
+    start = snapshot.seven_day_resets_at - timedelta(days=7)
+    observed = UsageSnapshot.objects.filter(
+        provider=snapshot.provider,
+        seven_day_utilization__isnull=False,
+        seven_day_resets_at__gt=F("fetched_at"),
+        fetched_at__gte=now - _WEEKLY_POPOVER_LOOKBACKS[0][2],
+        fetched_at__lt=now,
+    ).only("fetched_at", "seven_day_utilization", "seven_day_resets_at")
+    current = observed.filter(seven_day_resets_at=snapshot.seven_day_resets_at)
+    previous = observed.filter(fetched_at__lt=start, seven_day_resets_at__lte=start)
+    # Every cross-reset lookback uses the same final reading of the old period.
+    prev_end = None
+    if now - start < _WEEKLY_POPOVER_LOOKBACKS[0][2]:
+        prev_end = previous.order_by("-fetched_at").first()
+    if prev_end:
+        previous = previous.filter(seven_day_resets_at=prev_end.seven_day_resets_at)
+
+    def serialize(row):
+        return {
+            "fetched_at": row.fetched_at.isoformat(),
+            "seven_day_utilization": row.seven_day_utilization,
+        }
+
+    refs = {}
+    current_refs = {}
+    for key, cross_key, lookback in _WEEKLY_POPOVER_LOOKBACKS:
+        target = now - lookback
+        if prev_end and target <= prev_end.fetched_at:
+            prev_ref = previous.filter(fetched_at__gte=target).order_by("fetched_at").first()
+            if prev_ref:
+                refs[cross_key] = {"prev_ref": serialize(prev_ref), "prev_end": serialize(prev_end)}
+                continue
+        floor = max(start, target)
+        if floor not in current_refs:
+            current_refs[floor] = current.filter(fetched_at__gte=floor).order_by("fetched_at").first()
+        ref = current_refs[floor]
+        if ref:
+            refs[key] = serialize(ref)
+
+    return refs
+
+
 def _build_reference_snapshots(snapshot: UsageSnapshot, *, for_cli: bool = False) -> dict | None:
     """Query and serialize reference snapshots for recent burn rate computation.
 
-    Looks up historical snapshots at four lookback targets:
+    Looks up historical snapshots for these lookback targets:
     - ~2 hours and ~30 minutes ago (for the 5-hour window)
-    - ~24 hours and ~6 hours ago (for the 7-day window)
+    - ~24 hours, ~6 hours, ~2 hours and ~30 minutes ago (for the 7-day window)
 
     The CLI retains its published 1-hour and 12-hour fields.
 
@@ -162,8 +219,7 @@ def _build_reference_snapshots(snapshot: UsageSnapshot, *, for_cli: bool = False
     (after its start time) to avoid crossing a reset boundary.
 
     When the current window is younger than a lookback interval, also
-    provides **cross-period** references (``cross_fh_two_hours``,
-    ``cross_fh_short``, ``cross_sd_long``, ``cross_sd_six_hours``), each with
+    provides **cross-period** references, each with
     ``prev_ref`` and ``prev_end`` snapshots from the previous period. The
     frontend uses these to compute a meaningful recent burn rate even in
     the early minutes of a new period.
@@ -243,15 +299,10 @@ def _build_reference_snapshots(snapshot: UsageSnapshot, *, for_cli: bool = False
             }
 
     fh_long_key, fh_long_hours = ("one_hour", 1) if for_cli else ("two_hours", 2)
-    sd_short_key, sd_short_hours = ("twelve_hour", 12) if for_cli else ("six_hours", 6)
     fh_long = timedelta(hours=fh_long_hours)
-    sd_short = timedelta(hours=sd_short_hours)
 
     _serialize_fh_ref(fh_long_key, _find_ref(fh_long, fh_window_start))
     _serialize_fh_ref("thirty_min", _find_ref(timedelta(minutes=30), fh_window_start))
-
-    _serialize_sd_ref("one_day", _find_ref(timedelta(hours=24), sd_window_start))
-    _serialize_sd_ref(sd_short_key, _find_ref(sd_short, sd_window_start))
 
     # Reference for the extra-usage recent-activity gate (1h lookback, not
     # tied to a quota window since extra usage resets on a different cadence).
@@ -318,8 +369,13 @@ def _build_reference_snapshots(snapshot: UsageSnapshot, *, for_cli: bool = False
 
     _serialize_fh_cross(f"cross_fh_{fh_long_key}", fh_window_start, fh_long)
     _serialize_fh_cross("cross_fh_short", fh_window_start, timedelta(minutes=30))
-    _serialize_sd_cross("cross_sd_long", sd_window_start, timedelta(hours=24))
-    _serialize_sd_cross(f"cross_sd_{sd_short_key}", sd_window_start, sd_short)
+    if for_cli:
+        _serialize_sd_ref("one_day", _find_ref(timedelta(hours=24), sd_window_start))
+        _serialize_sd_ref("twelve_hour", _find_ref(timedelta(hours=12), sd_window_start))
+        _serialize_sd_cross("cross_sd_long", sd_window_start, timedelta(hours=24))
+        _serialize_sd_cross("cross_sd_twelve_hour", sd_window_start, timedelta(hours=12))
+    else:
+        refs.update(_weekly_popover_references(snapshot))
 
     return refs if refs else None
 

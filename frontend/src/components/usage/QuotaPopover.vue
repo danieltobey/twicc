@@ -22,6 +22,12 @@ const emit = defineEmits(['open-graph'])
 
 const settingsStore = useSettingsStore()
 const trigger = useQuotaTooltipTrigger()
+const tooltip = ref(null)
+
+defineExpose({
+    hide: () => tooltip.value?.hide(),
+    isOpen: () => tooltip.value?.isOpen(),
+})
 
 const shownProvider = ref(props.provider)
 const shownPeriod = ref(props.period)
@@ -48,7 +54,7 @@ function cyclePeriod() {
 </script>
 
 <template>
-    <AppTooltip hoist force interactive lazy class="quota-popover" :trigger="trigger" @wa-show="reset">
+    <AppTooltip ref="tooltip" hoist force interactive lazy class="quota-popover" :trigger="trigger" @wa-show="reset">
         <QuotaTooltipContent
             v-bind="data"
             :provider="shownProvider"

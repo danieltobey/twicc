@@ -174,15 +174,15 @@ test('SearchOverlay: the ink is marked visited exactly when the selected card is
     assert.match(source, /class="glide-ink" :class="\{ 'glide-ink--visited': !!results\[selectedIndex\] && visitedSessionIds\.has\(results\[selectedIndex\]\.session_id\) \}"/)
 })
 
-test('SessionItem: the detail toggle wrapper class is the render condition of its comments indicator', () => {
-    const item = read('components/session/detail/SessionItem.vue')
-    assert.match(item, /<div v-if="showDetailToggle" class="detail-toggle-wrapper" :class="\{ 'detail-toggle-wrapper--comments': blockCommentsCount > 0 \}">/)
+test('BlockDetailsToggle: the detail toggle wrapper class is the render condition of its comments indicator', () => {
+    const item = read('components/session/detail/BlockDetailsToggle.vue')
+    assert.match(item, /<div class="detail-toggle-wrapper" :class="\{ 'detail-toggle-wrapper--comments': blockCommentsCount > 0 \}">/)
     assert.match(item, /<CodeCommentsIndicator :count="blockCommentsCount" :show-tooltip="false" class="detail-toggle-comments" \/>/)
     const indicator = read('components/ui/CodeCommentsIndicator.vue')
     assert.match(indicator, /<template>\s*<span v-if="effectiveCount > 0" class="code-comments-indicator">/)
     assert.match(indicator, /const effectiveCount = computed\(\(\) => \{\s*if \(props\.count !== null\) return props\.count\s*if \(effectiveProjectIds\.value\)/)
     assert.match(item, /blockCommentsCount: \{\s*type: Number,\s*default: 0/)
-    for (const file of vueFiles(SRC)) if (file !== 'components/session/detail/SessionItem.vue') assert.doesNotMatch(read(file), /detail-toggle-comments/, file)
+    for (const file of vueFiles(SRC)) if (file !== 'components/session/detail/BlockDetailsToggle.vue') assert.doesNotMatch(read(file), /detail-toggle-comments/, file)
 })
 
 test('SessionItem: the JSON view is never a first child (the former :has() rules on it never matched)', () => {

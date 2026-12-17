@@ -7,8 +7,10 @@
  * while the group is open. In simplified mode, this replaces collapsed group content.
  */
 import CodeCommentsIndicator from '../../ui/CodeCommentsIndicator.vue'
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 
-defineProps({
+const props = defineProps({
     /**
      * Whether the group is currently expanded.
      */
@@ -23,6 +25,10 @@ defineProps({
         type: Number,
         default: 0
     },
+    commentaryCount: {
+        type: Number,
+        default: 0,
+    },
     /**
      * Number of code comments in this group's tools.
      */
@@ -30,6 +36,14 @@ defineProps({
         type: Number,
         default: 0,
     },
+})
+
+const { t } = useI18n()
+const label = computed(() => {
+    const tools = t('session.tools.count', props.itemCount)
+    if (!props.commentaryCount) return tools
+    const commentary = t('session.tools.commentaryCount', props.commentaryCount)
+    return props.itemCount ? t('session.tools.mixedCount', { tools, commentary }) : commentary
 })
 
 const emit = defineEmits(['toggle'])
@@ -44,7 +58,7 @@ function handleClick() {
     <button type="button" class="group-toggle" :aria-expanded="expanded" @click="handleClick">
         <span class="group-toggle-line"></span>
         <span class="group-toggle-pill">
-            <span class="toggle-label-text">{{ $t('session.tools.count', { count: itemCount }, itemCount) }}</span>
+            <span class="toggle-label-text">{{ label }}</span>
             <CodeCommentsIndicator :count="commentsCount" :show-tooltip="false" class="toggle-comments-indicator" />
             <wa-icon name="chevron-down" class="group-toggle-chevron"></wa-icon>
         </span>
@@ -88,7 +102,7 @@ function handleClick() {
     padding: 0.05em 0.7em;
     border-radius: 999px;
     border: 1px solid var(--wa-color-surface-border);
-    background: var(--field-bg, var(--wa-color-surface-default));
+    background-color: var(--field-bg, var(--wa-color-surface-default));
     font-size: var(--wa-font-size-xs);
     color: var(--wa-color-text-quiet);
     white-space: nowrap;
@@ -100,7 +114,7 @@ function handleClick() {
 .group-toggle[aria-expanded="true"] .group-toggle-pill {
     color: var(--wa-color-brand-on-quiet);
     border-color: color-mix(in oklab, var(--wa-color-brand-60) 55%, transparent);
-    background: color-mix(in oklab, var(--wa-color-brand-60) 12%, var(--field-bg, var(--wa-color-surface-default)));
+    background-color: color-mix(in oklab, var(--wa-color-brand-60) 12%, var(--field-bg, var(--wa-color-surface-default)));
 }
 
 .group-toggle:focus-visible {

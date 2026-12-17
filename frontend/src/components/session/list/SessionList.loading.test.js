@@ -14,6 +14,12 @@ import { localUiMessage } from '../../../i18n/uiMessages.js'
 import * as workspaceIds from '../../../utils/workspaceIds.js'
 import * as treeRootWindows from '../../../utils/treeRootWindows.js'
 import { sessionMessageTime } from '../../../utils/sessionSort.js'
+import { createPinia } from 'pinia'
+import { useSessionSelectionStore } from '../../../stores/sessionSelection.js'
+import { createExpansionState, isExpanded, setExpanded, reconcileExpansion, revealPath } from '../../../utils/sessionTreeExpansion.js'
+import * as sessionTree from '../../../utils/sessionTree.js'
+
+const SidebarListSeparator = compileComponent(new URL('../../sidebar/SidebarListSeparator.vue', import.meta.url))
 // Execute the production request registration, merge, loading flag, and finally ordering.
 const storeSource = readFileSync(new URL('../../../stores/data.js', import.meta.url), 'utf8')
 const storeStart = storeSource.indexOf('        async loadSessions(')
@@ -46,9 +52,19 @@ function releaseAnimationFrames(t) {
         else delete globalThis[name]
     }
 }
-function mount(t, { initialLoading = false, height = 140, more = true, initialSessions = {} } = {}) {
-    const { renderer, root } = makeRenderer(height)
-    const props = Vue.reactive({ projectId: 'p', searchQuery: 'match' })
+function mount(t, { initialLoading = false, height = 140, more = true, initialSessions = {}, listProps = {} } = {}) {
+    const { renderer, root } = makeRenderer(height, element => { element.focus = () => {} })
+    const props = Vue.reactive({ projectId: 'p', searchQuery: 'match', ...listProps })
+    const pinia = createPinia()
+    const selection = useSessionSelectionStore(pinia)
+    const expansionState = Vue.reactive(createExpansionState())
+    const expansion = {
+        isExpanded: id => isExpanded(expansionState, id),
+        toggle: id => setExpanded(expansionState, id, !isExpanded(expansionState, id)),
+        reconcile: tree => reconcileExpansion(expansionState, tree),
+        reveal: (tree, id, path) => revealPath(expansionState, tree, id, path),
+    }
+    const selected = [], switcherIds = Vue.shallowRef([]), list = Vue.ref(null)
     const active = Vue.ref(true), calls = [], requests = []
     const state = Vue.reactive({ sessionsLoading: false, sessionsFetched: true, hasMoreSessions: more, oldestSessionMtime: 100 })
     const sessions = Vue.reactive(initialSessions)
@@ -75,7 +91,7 @@ function mount(t, { initialLoading = false, height = 140, more = true, initialSe
         tryFinalizePendingBinding() {}, _tryLinkPeerDelivery() {}, _noteSessionEntered() {},
         getScopeSessionList: scope => ({ get members() { return Object.values(sessions).filter(s => !scope.projectIds || scope.projectIds.includes(s.project_id)) } }), getProjectScopeIds: id => [id],
         hasMoreSessions: id => localState.projects[id]?.hasMoreSessions ?? true, areSessionsLoading: id => localState.projects[id]?.sessionsLoading ?? false,
-        setDisplayedSessionIds() {}, $onAction() {},
+        setDisplayedSessionIds(ids) { switcherIds.value = ids }, $onAction() {},
         _ensureProjectLocalState: id => localState.projects[id],
         _fetchSessionsPage(id) {
             calls.push(id)
@@ -91,11 +107,11 @@ function mount(t, { initialLoading = false, height = 140, more = true, initialSe
         '../../../stores/data': { useDataStore: () => store, ALL_PROJECTS_ID: '__all__' },
         '../../../stores/workspaces': { useWorkspacesStore: () => ({ getVisibleProjectIds: () => ['p'] }) },
         '../../../stores/settings': { useSettingsStore: () => ({ isProjectlessInAllProjects: true }) },
-        '../../../stores/sessionSelection': { useSessionSelectionStore: () => ({}) },
+        '../../../stores/sessionSelection': { useSessionSelectionStore: () => selection },
         // The real module, like the real `resolveSessionScope` the harness maps below.
         '../../../utils/workspaceIds': workspaceIds,
-        '../../../stores/sessionTreeExpansion': { useSessionTreeExpansionStore: () => ({ isExpanded: () => true, reconcile() {}, toggle() {}, reveal: () => [] }) },
-        '../../../utils/sessionTree.js': { buildSessionTree: () => ({ nodes: new Map(), rootIds: [] }), flattenTree: () => [] },
+        '../../../stores/sessionTreeExpansion': { useSessionTreeExpansionStore: () => expansion },
+        '../../../utils/sessionTree.js': sessionTree,
         '../../../utils/unreadMemos.js': { getUnreadMemos: () => ({ unread: () => false }) },
         '../../../utils/treeRootWindows.js': treeRootWindows,
         '../../../composables/useSessionTreeAncestors': { useSessionTreeAncestors() {} },
@@ -118,10 +134,11 @@ function mount(t, { initialLoading = false, height = 140, more = true, initialSe
         '../../../utils/sessionTitle': { getSessionDisplayName: s => s.title || s.id },
         '../../../utils/scrollerLoadWindow.js': helpers,
         '../../virtual-scroller/VirtualScroller.vue': actualScroller,
-        './SessionListItem.vue': row, '../../sidebar/SidebarListSeparator.vue': row,
+        './SessionListItem.vue': row, '../../sidebar/SidebarListSeparator.vue': SidebarListSeparator,
     })
     if (initialLoading) store.loadSessions('p')
-    const app = renderer.createApp({ setup: () => () => Vue.h(Vue.KeepAlive, () => active.value ? Vue.h(component, props) : null) })
+    const app = renderer.createApp({ setup: () => () => Vue.h(Vue.KeepAlive, () => active.value
+        ? Vue.h(component, { ...props, ref: list, onSelect: session => selected.push(session.id) }) : null) })
     app.mount(root); t.after(() => {
         app.unmount()
         releaseAnimationFrames(t)
@@ -132,9 +149,15 @@ function mount(t, { initialLoading = false, height = 140, more = true, initialSe
         else request.resolve({ sessions: id ? [{ id, title, project_id: 'p', mtime: cursor }] : [], has_more: more })
         await flush()
     }
+    const items = () => scrollerInputs.at(-1).items
     return { props, active, calls, requests, root, state, store, sessions, app, finish, updates,
+        selected, selection, expansion, switcherIds,
         range: () => scrollerAPIs.at(-1).getVisibleRange(),
-        displayedIds: () => scrollerInputs.at(-1).items.map(session => session.id),
+        displayedIds: () => items().filter(item => !item.sectionKey).map(session => session.id),
+        headings: () => descendants(root, n => n.type === 'button' && n.props['aria-expanded'] != null),
+        navigate: key => list.value.handleKeyNavigation({ key }),
+        manualLoad: () => descendants(root, n => n.props.class === 'load-more-sessions')[0]
+            ?.children.find(child => child.type === 'wa-button').props.onClick(),
         async scroll(top) {
             const viewport = descendants(root, n => n.props.class?.split(' ').includes('virtual-scroller'))[0]
             viewport.scrollTop = top
@@ -274,16 +297,16 @@ test('real page rejection remains latched across external opportunities until ex
     await v.finish({ more: false })
 })
 test('30 matching sessions shrinking to 12 requests one page without query or range changes', async t => {
-    const v = mount(t, { initialSessions: matchingSessions(30), height: 140 }); await flush()
+    const v = mount(t, { initialSessions: matchingSessions(30), height: 210 }); await flush()
     assert.equal(v.calls.length, 0)
     const beforeRange = { ...v.range() }, beforeUpdates = v.updates.length
     const beforeIds = Object.keys(v.sessions), beforeCursor = v.state.oldestSessionMtime
-    assert.equal(beforeRange.end, 3)
+    assert.equal(beforeRange.end, 4, 'one heading and three chats are in range')
     assert.equal(v.displayedIds().length, 30)
     for (let index = 0; index < 18; index++) v.sessions[`session-${index}`].title = `excluded ${index}`
     await flush()
     assert.equal(v.displayedIds().length, 12)
-    assert.equal(12 - beforeRange.end, 9)
+    assert.equal(12 - (beforeRange.end - 1), 9)
     assert.deepEqual(v.range(), beforeRange)
     assert.equal(v.updates.length, beforeUpdates, 'stable geometry emits no replacement event')
     assert.equal(v.props.searchQuery, 'match')
@@ -314,7 +337,7 @@ test('a successful same-ID title replacement cannot turn filtered membership int
     await v.finish({ more: false })
 })
 test('archive-driven filtered membership supplies the same independent threshold opportunity', async t => {
-    const v = mount(t, { initialSessions: matchingSessions(30) }); await flush()
+    const v = mount(t, { initialSessions: matchingSessions(30), height: 210 }); await flush()
     assert.equal(v.calls.length, 0)
     const beforeRange = { ...v.range() }, beforeIds = Object.keys(v.sessions)
     for (let index = 0; index < 18; index++) v.sessions[`session-${index}`].archived = true
@@ -398,5 +421,115 @@ test('no-progress affordance cannot create a ResizeObserver shrink/grow paginati
     viewport.target.clientHeight = 70
     viewport.callback([{ contentRect: { height: 70 } }])
     await flush(); assert.equal(v.calls.length, 3)
+    await v.finish({ more: false })
+})
+
+function mockSectionStorage(t, initial = {}) {
+    const saved = new Map(Object.entries(initial))
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+        getItem: key => saved.get(key) ?? null,
+        setItem: (key, value) => saved.set(key, value),
+    } })
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, 'localStorage', original)
+        else delete globalThis.localStorage
+    })
+    return saved
+}
+
+test('folded sections retain the heading, prune selection, and allow a temporary search across groups', async t => {
+    mockSectionStorage(t)
+    const initialSessions = {
+        root: { id: 'root', title: 'first', project_id: 'p', mtime: 120, pinned: 'project' },
+        child: { id: 'child', title: 'match child', project_id: 'p', mtime: 110, spawned_by: 'root' },
+        leaf: { id: 'leaf', title: 'third', project_id: 'p', mtime: 106, spawned_by: 'child' },
+        other: { id: 'other', title: 'fourth', project_id: 'p', mtime: 100 },
+    }
+    const options = { more: false, listProps: { searchQuery: '', showAsTree: true } }
+    const v = mount(t, { ...options, initialSessions })
+    v.expansion.toggle('root')
+    await flush()
+    assert.deepEqual(v.displayedIds(), ['root', 'child', 'other'])
+    assert.deepEqual(v.switcherIds.value, ['root', 'child', 'leaf', 'other'])
+    const [pinned, older] = v.headings()
+    assert.equal(pinned.props['aria-expanded'], true)
+    v.selection.enter('child')
+    v.selection.setSelection(['child', 'other'])
+    v.navigate('ArrowDown')
+    pinned.props.onClick()
+    await flush()
+    assert.equal(v.headings()[0], pinned, 'the disclosure survives without its first chat')
+    assert.equal(pinned.props['aria-expanded'], false)
+    assert.equal(older.props['aria-expanded'], true)
+    assert.deepEqual(v.displayedIds(), ['other'])
+    assert.deepEqual(v.switcherIds.value, ['other'])
+    assert.deepEqual([...v.selection.selectedIds], ['other'])
+    assert.equal(v.selection.anchorId, null)
+    assert.equal(v.navigate('Enter'), false, 'the hidden highlight cannot open a chat')
+    v.navigate('ArrowDown'); v.navigate('Enter')
+    assert.deepEqual(v.selected, ['other'])
+
+    v.props.searchQuery = 'match'
+    await flush()
+    assert.deepEqual(v.displayedIds(), ['child'])
+    assert.equal(v.headings()[0].props['aria-expanded'], true)
+    assert.equal(v.headings()[0].props['aria-disabled'], true)
+    v.headings()[0].props.onClick()
+    v.props.searchQuery = ''
+    await flush()
+    assert.deepEqual(v.displayedIds(), ['other'])
+    v.headings()[0].props.onClick()
+    await flush()
+    assert.deepEqual(v.displayedIds(), ['root', 'child', 'other'], 'the nested expansion choice survives')
+    v.headings()[0].props.onClick()
+    await flush()
+
+    const reloaded = mount(t, { ...options, initialSessions })
+    await flush()
+    assert.deepEqual(reloaded.displayedIds(), ['other'])
+})
+
+test('an all-folded viewport loads one older page per explicit request', async t => {
+    mockSectionStorage(t, { 'twicc.sidebarSessionSections.collapsed': '["n-old"]' })
+    const v = mount(t, { initialSessions: matchingSessions(6), listProps: { searchQuery: '' } })
+    await flush()
+    assert.equal(v.headings().length, 1)
+    assert.deepEqual(v.displayedIds(), [])
+    assert.equal(v.calls.length, 0)
+    v.manualLoad()
+    await flush()
+    assert.equal(v.calls.length, 1)
+    await v.finish({ cursor: 90, id: 'older' })
+    assert.equal(v.calls.length, 1, 'cursor progress alone cannot fill a folded viewport')
+    assert.deepEqual(v.displayedIds(), [])
+    assert.equal(v.headings()[0].props['aria-expanded'], false)
+    v.manualLoad()
+    await flush()
+    assert.equal(v.calls.length, 2)
+    await v.finish({ cursor: 80, id: 'oldest', more: false })
+    v.headings()[0].props.onClick()
+    await flush()
+    assert.deepEqual(v.displayedIds().slice(-2), ['older', 'oldest'])
+})
+
+test('pagination stays automatic with Pinned folded and an expanded tail', async t => {
+    mockSectionStorage(t, { 'twicc.sidebarSessionSections.collapsed': '["n-pinned"]' })
+    const initialSessions = matchingSessions(6)
+    initialSessions['session-0'].pinned = 'project'
+    const v = mount(t, { initialSessions, listProps: { searchQuery: '' } })
+    await flush()
+    assert.deepEqual(v.headings().map(node => node.props['aria-expanded']), [false, true])
+    assert.equal(v.calls.length, 1)
+
+    v.headings()[1].props.onClick()
+    await flush()
+    await v.finish({ cursor: 90, id: 'older' })
+    assert.equal(v.calls.length, 1, 'folding the tail stops a pending request from chaining')
+    assert.deepEqual(v.displayedIds(), [])
+
+    v.headings()[1].props.onClick()
+    await flush()
+    assert.equal(v.calls.length, 2, 'reopening the tail resumes automatic loading')
     await v.finish({ more: false })
 })

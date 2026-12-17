@@ -4,13 +4,70 @@ import { DISPLAY_LEVEL, DISPLAY_MODE, SYNTHETIC_ITEM } from '../constants.js'
 import { getParsedContent, setParsedContent } from './parsedContent.js'
 import { dayKeyOfTimestamp, formatDayKey, formatDaySeparatorLabel, refreshDayKeysTimeZone } from './date.js'
 import { isTextNavigationToolRow } from './chatBlocks.js'
-import { modelOutputRows } from './modelOutput.js'
+import { modelOutputRows, modelOutputToolCount, modelOutputCommentaryCount } from './modelOutput.js'
 
 // Conversation mode retains model output and hides tool rows until details open.
 function isVisibleInConversation(item, keptAssistantLineNums, output) {
-    if (output) return true
+    if (output?.thinking || output?.liveFinal) return true
     if (item.line_num >= 0) return item.kind === 'assistant_message' && keptAssistantLineNums.has(item.line_num)
     return item.syntheticKind !== SYNTHETIC_ITEM.STREAMING_BLOCK.kind
+}
+
+// Provider groups stop at assistant text. In the compact views, commentary
+// joins the adjacent tool groups while final text and timeline events still
+// separate them. Thinking keeps its own disclosure in transcript order.
+function groupCommentary(items, outputRows, expanded, detailedBlocks, eventBoundaries, includeOtherDetails) {
+    const byLine = new Map()
+    const cuts = new Set(eventBoundaries.map(boundary => boundary.beforeLine))
+    let start = 0
+    let head = null
+    let tail = null
+    let commentaryCount = 0
+    let toolCount = 0
+    let detailed = false
+
+    function endRun(end) {
+        if (commentaryCount) {
+            const group = { head, tail, commentaryCount, toolCount, expanded: expanded.has(head) }
+            for (let i = start; i < end; i++) {
+                const item = items[i]
+                const output = outputRows.get(item.line_num)
+                if (item.display_level !== DISPLAY_LEVEL.DEBUG_ONLY && (includeOtherDetails
+                    || output?.commentary || output?.thinkingOnly || modelOutputToolCount(item))) {
+                    byLine.set(item.line_num, group)
+                }
+            }
+        }
+        head = tail = null
+        commentaryCount = toolCount = 0
+        start = end + 1
+    }
+
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+        const line = item.line_num
+        if (cuts.has(line)) {
+            endRun(i)
+            start = i
+        }
+        if (item.display_level === DISPLAY_LEVEL.DEBUG_ONLY) continue
+        if (item.kind === 'user_message') detailed = detailedBlocks.has(line)
+        const output = outputRows.get(line)
+        const tools = modelOutputToolCount(item)
+        if (detailed || output?.final || (!output?.commentary && !output?.thinkingOnly && !tools
+            && item.display_level !== DISPLAY_LEVEL.COLLAPSIBLE)) {
+            endRun(i)
+            continue
+        }
+        if (output?.thinkingOnly) continue
+        if (!includeOtherDetails && !tools && !output?.commentary) continue
+        head ??= line
+        if (line >= 0) tail = line
+        if (output?.commentary) commentaryCount += modelOutputCommentaryCount(item)
+        toolCount += tools
+    }
+    endRun(items.length)
+    return byLine
 }
 
 /**
@@ -53,7 +110,7 @@ function isVisibleInConversation(item, keptAssistantLineNums, output) {
  *     (conversation mode only). Always set on the first non-user-message visual item after
  *     the last user_message of a user block.
  */
-export function computeVisualItems(items, mode, expandedGroups = [], isAssistantTurn = false, detailedBlocks = new Set()) {
+export function computeVisualItems(items, mode, expandedGroups = [], isAssistantTurn = false, detailedBlocks = new Set(), eventBoundaries = []) {
     if (!items || items.length === 0) return []
 
     const result = []
@@ -86,15 +143,44 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
     }
 
     const expandedSet = new Set(expandedGroups) // Convert to Set for O(1) lookup
+    const commentaryGroups = mode === DISPLAY_MODE.SIMPLIFIED || mode === DISPLAY_MODE.CONVERSATION
+        ? groupCommentary(items, outputRows, expandedSet, mode === DISPLAY_MODE.CONVERSATION ? detailedBlocks : new Set(),
+            eventBoundaries, mode === DISPLAY_MODE.SIMPLIFIED)
+        : null
+
+    // undefined means an ordinary row. null means a hidden group member.
+    function groupedVisualItem(item) {
+        const group = commentaryGroups?.get(item.line_num)
+        if (!group) return undefined
+        const isHead = group.head === item.line_num
+        const output = outputRows.get(item.line_num)
+        const showThinkingOnly = !group.expanded && output?.thinking && !output.thinkingOnly
+        if (isHead || group.expanded || output?.thinking) return makeVisualItem(item, {
+            externallyGrouped: true,
+            groupHead: group.head,
+            groupTail: group.tail,
+            ...(item.segmentRange ? { segmentRange: null } : {}),
+            ...(showThinkingOnly ? { thinkingOnly: true } : {}),
+            ...(isHead ? {
+                isGroupHead: true, isExpanded: group.expanded, hasToolGroup: group.toolCount > 0,
+                groupSize: group.toolCount, commentaryCount: group.commentaryCount,
+            } : {}),
+        })
+        return null
+    }
 
     // Count items per group (keyed by group_head)
     const groupSizes = new Map()
     const toolGroups = new Set()
-    for (const item of items) {
-        // Count items belonging to each group
-        if (item.group_head != null && item.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
-            groupSizes.set(item.group_head, (groupSizes.get(item.group_head) || 0) + 1)
-            if (mode === DISPLAY_MODE.SIMPLIFIED && isTextNavigationToolRow(item)) toolGroups.add(item.group_head)
+    const toolCounts = new Map()
+    if (mode === DISPLAY_MODE.SIMPLIFIED) {
+        for (const item of items) {
+            if (item.group_head != null && item.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
+                groupSizes.set(item.group_head, (groupSizes.get(item.group_head) || 0) + 1)
+                const count = modelOutputToolCount(item)
+                if (count) toolCounts.set(item.group_head, (toolCounts.get(item.group_head) || 0) + count)
+                if (count || isTextNavigationToolRow(item)) toolGroups.add(item.group_head)
+            }
         }
     }
 
@@ -163,13 +249,24 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
             const output = outputRows.get(item.line_num)
             const blockId = itemBlockId.get(item.line_num)
             const isDetailed = blockId != null && detailedBlocks.has(blockId)
+            const grouped = groupedVisualItem(item)
 
-            if (item.kind === 'user_message') {
+            if (grouped !== undefined) {
+                if (grouped) {
+                    if (blockId != null && !togglePlaced.has(blockId) && (blockVisibleCount.get(blockId) || 0) > 1) {
+                        grouped.detailToggleFor = blockId
+                        togglePlaced.add(blockId)
+                    }
+                    result.push(grouped)
+                }
+            } else if (item.kind === 'user_message') {
                 // User messages always pass through
                 result.push(makeVisualItem(item, { groupHead: null, groupTail: null }))
             } else if (blockId == null) {
                 // A loaded page can start partway through a response.
-                if (output) result.push(makeVisualItem(item, { groupHead: null, groupTail: null, outputOnly: true }))
+                if (output?.thinking || output?.liveFinal) {
+                    result.push(makeVisualItem(item, { groupHead: null, groupTail: null, outputOnly: !output.final }))
+                }
                 continue
             } else if (isDetailed) {
                 // Block is in detailed mode: show non-user items with normal-mode filtering
@@ -201,6 +298,11 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
     }
 
     for (const item of items) {
+        const grouped = groupedVisualItem(item)
+        if (grouped !== undefined) {
+            if (grouped) result.push(grouped)
+            continue
+        }
         // Skip items without display_level (not yet computed)
         if (item.display_level == null) {
             // In debug mode, show anyway; in other modes, skip
@@ -263,7 +365,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
                     isGroupHead: true,
                     isExpanded: isExpanded,
                     ...(toolGroups.has(item.group_head) ? { hasToolGroup: true } : {}),
-                    groupSize,
+                    groupSize: toolCounts.get(item.group_head) || groupSize,
                     ...(output && !isExpanded ? { outputOnly: true } : {}),
                 }))
             } else if (isExpanded) {

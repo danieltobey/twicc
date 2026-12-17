@@ -43,18 +43,35 @@ defineProps({
         type: String,
         default: null,
     },
+    // null keeps the decorative separator used by lists without disclosures.
+    expanded: { type: Boolean, default: null },
+    disclosureDisabled: { type: Boolean, default: false },
 })
+defineEmits(['toggle'])
 </script>
 
 <template>
-    <div
+    <component
+        :is="expanded === null ? 'div' : 'button'"
         class="sidebar-list-separator"
-        role="separator"
+        :class="{ 'sls-disclosure': expanded !== null }"
+        :type="expanded === null ? null : 'button'"
+        :role="expanded === null ? 'separator' : null"
         :aria-label="fullLabel || (prefix ? `${prefix}${label}` : label)"
+        :aria-expanded="expanded"
+        :aria-disabled="disclosureDisabled || null"
         :title="title"
+        @click="expanded !== null && !disclosureDisabled && $emit('toggle')"
+        @keydown.enter.stop
     >
         <span class="sls-line"></span>
         <span class="sls-label">
+            <wa-icon
+                v-if="expanded !== null"
+                class="sls-icon"
+                :name="expanded ? 'chevron-down' : 'chevron-right'"
+                aria-hidden="true"
+            ></wa-icon>
             <wa-icon v-if="icon" class="sls-icon" :name="icon"></wa-icon>
             <template v-if="fullLabel || prefix">
                 <span class="sls-full">{{ fullLabel || `${prefix}${label}` }}</span>
@@ -63,7 +80,7 @@ defineProps({
             <template v-else>{{ label }}</template>
         </span>
         <span class="sls-line"></span>
-    </div>
+    </component>
 </template>
 
 <style scoped>
@@ -84,6 +101,31 @@ defineProps({
     height: 0;
     /* The one divider color of the app (styles/neutral-tint.css), wherever the list is. */
     border-top: var(--wa-border-width-s) solid var(--divider-color);
+}
+
+.sls-disclosure {
+    align-self: stretch;
+    width: calc(100% - 2 * var(--sidebar-separator-inset, var(--wa-space-m)));
+    min-height: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--wa-border-radius-s);
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+
+.sls-disclosure:not([aria-disabled]):hover .sls-label {
+    color: var(--wa-color-text-normal);
+}
+
+.sls-disclosure[aria-disabled] {
+    cursor: default;
+}
+
+.sls-disclosure:focus-visible {
+    outline: var(--wa-focus-ring);
+    outline-offset: -2px;
 }
 
 .sls-label {

@@ -142,6 +142,7 @@ async function mount(t, { initialManifest = manifest(263), mode = 'snapshot' } =
         '../components/virtual-scroller/VirtualScroller.vue': Scroller,
         '../components/session/detail/SessionItem.vue': SessionRow,
         '../components/session/detail/GroupToggle.vue': empty,
+        '../components/session/detail/BlockDetailsToggle.vue': empty,
         '../components/session/detail/ChatNavToolbar.vue': { props: ['navigation'], setup(props) {
             return () => Vue.h('button', { 'data-last': true, disabled: !props.navigation.canGoBottom.value })
         } },

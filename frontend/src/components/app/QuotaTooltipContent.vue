@@ -13,15 +13,15 @@ const { t, locale } = useI18n()
  */
 import { computed, ref } from 'vue'
 import {
-    formatPace, formatQuotaDuration, formatQuotaMoment, formatRecentDelta, formatResetTimePrecise,
-    getPaceBand, getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getUsedPct, paceGaugeState,
+    formatPace, formatQuotaDuration, formatQuotaMoment, formatResetTimePrecise,
+    getPaceBand, getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getRecentPaceOptions, getUsedPct, paceGaugeState,
 } from '../../utils/usage'
 import { getSelectedPace, setSelectedPace } from '../../composables/useSelectedPace'
 import CostDisplay from '../ui/CostDisplay.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 
 const props = defineProps({
-    /** Computed quota (computeUsageData): utilization, windowMs, burnRate, resetsAt, recentLong/Short */
+    /** Computed quota (computeUsageData): utilization, windowMs, burnRate, resetsAt, recentPaces */
     quota: { type: Object, required: true },
     /** Computed cost block of the same period, or null */
     cost: { type: Object, default: null },
@@ -35,7 +35,7 @@ const props = defineProps({
     periodLabel: { type: String, required: true },
     /** Short period name for the estimate label, e.g. "5h" */
     periodShort: { type: String, required: true },
-    /** Round the "last X" windows to the hour (7d) instead of 10 minutes (5h) */
+    /** True for the weekly quota. */
     roundToHour: { type: Boolean, default: false },
     /** The current time (ms), from the readers' shared clock: the time bar moves between data refreshes */
     now: { type: Number, required: true },
@@ -94,17 +94,12 @@ const time = computed(() => getQuotaTime(props.quota, props.now))
 // Pace boxes: the whole window, then the recent windows that carry a real measure (not a fallback).
 const paceItems = computed(() => {
     const items = []
-    const { burnRate, recentLong, recentShort } = props.quota
+    const { burnRate } = props.quota
     if (burnRate != null) {
         items.push({ key: 'window', label: t('usage.quota.pace.window'), value: formatPace(burnRate), rate: burnRate, severity: getQuotaSeverity(props.quota) })
     }
-    const labels = new Set()
-    for (const [key, recent] of [['long', recentLong], ['short', recentShort]]) {
-        if (recent?.rate == null || recent.isFallback) continue
-        const duration = formatRecentDelta(recent.deltaMs, props.roundToHour)
-        if (!duration || labels.has(duration)) continue
-        labels.add(duration)
-        items.push({ key, label: t('usage.quota.last', { duration }), value: formatPace(recent.rate), rate: recent.rate, severity: getPaceSeverity(recent.rate) })
+    for (const { key, rate, duration } of getRecentPaceOptions(props.quota)) {
+        items.push({ key, label: t('usage.quota.last', { duration }), value: formatPace(rate), rate, severity: getPaceSeverity(rate) })
     }
     return items
 })
@@ -191,7 +186,7 @@ const costItems = computed(() => {
 
         <div v-if="paceItems.length">
             <div class="quota-tip-caption">{{ $t('usage.quota.pace.label') }}</div>
-            <div class="quota-tip-pace">
+            <div class="quota-tip-pace" :class="{ 'quota-tip-pace-weekly': roundToHour }">
                 <button
                     v-for="item in paceItems"
                     :key="item.key"
@@ -439,6 +434,20 @@ const costItems = computed(() => {
 .quota-tip-pace-box:focus-visible {
     outline: 2px solid var(--wa-color-brand);
     outline-offset: 2px;
+}
+.quota-tip-pace-weekly {
+    display: flex;
+    flex-wrap: wrap;
+}
+.quota-tip-pace-weekly .quota-tip-pace-box {
+    flex: 1 1 4.25rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+@media (max-width: 30rem) {
+    .quota-tip-pace-weekly .quota-tip-pace-box {
+        flex-basis: 4.5rem;
+    }
 }
 .quota-tip-pace-box small {
     font-size: var(--wa-font-size-2xs);

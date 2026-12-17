@@ -16,6 +16,7 @@ const parentResume = new Function('watch', 'nextTick', 'unref', 'scrollerRef', '
     // Subagent lists follow the bottom on resume.
     const isMainChat = { value: false }, followsBottom = () => true
     const sendAnchor = { anchor: { value: null }, onResume() {}, isApplied: () => false, isApplying: () => false }
+    const mainChatEndFollow = { isFollowing: () => false }
     const placeAtBottomOrAnchor = scrollToBottomUntilStable
     ${source.slice(start, end)}
     return {

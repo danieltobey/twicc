@@ -22,12 +22,16 @@ test('1. a real button with the expanded state, a rule on each side of the pill,
     assert.ok(!sfc.includes('wa-switch'))
 })
 
-test('2. the pill reads "N tool(s)" with no icon before it, keeps the code-comments indicator; the chevron shows the state', () => {
-    assert.ok(template.includes("<span class=\"toggle-label-text\">{{ $t('session.tools.count', { count: itemCount }, itemCount) }}</span>"))
+test('2. the pill reads counts with no icon before it, keeps the code-comments indicator; the chevron shows the state', () => {
+    assert.ok(template.includes('<span class="toggle-label-text">{{ label }}</span>'))
     const { t } = createAppI18n().global
     for (const [count, label] of [[0, '0 tools'], [1, '1 tool'], [2, '2 tools']]) {
         assert.equal(t('session.tools.count', { count }, count), label)
     }
+    const commentary = t('session.tools.commentaryCount', 4)
+    const tools = t('session.tools.count', 3)
+    assert.equal(commentary, '4 commentary')
+    assert.equal(t('session.tools.mixedCount', { tools, commentary }), '3 tools, 4 commentary')
     assert.ok(!template.includes('ellipsis'))
     assert.ok(template.includes('<CodeCommentsIndicator :count="commentsCount" :show-tooltip="false" class="toggle-comments-indicator" />'))
     assert.ok(template.includes('<wa-icon name="chevron-down" class="group-toggle-chevron"></wa-icon>'))
@@ -47,7 +51,7 @@ test('3. the rules are the day separator\'s: 1px rule in the dividers\' colour, 
 
 test('4. the pill lights up in the accent on hover, on keyboard focus and while the group is open (its fill is the translucent flat of the fields, --field-bg, with a fallback where it does not exist)', () => {
     assert.ok(style.includes('.group-toggle:hover .group-toggle-pill, .group-toggle:focus-visible .group-toggle-pill, .group-toggle[aria-expanded="true"] .group-toggle-pill {'))
-    assert.match(style, /\.group-toggle-pill \{[^}]*background: var\(--field-bg, var\(--wa-color-surface-default\)\);/)
+    assert.match(style, /\.group-toggle-pill \{[^}]*background(?:-color)?: var\(--field-bg, var\(--wa-color-surface-default\)\);/)
 })
 
 test('5. the open toggle still pulls the item below it up (the rule that targeted the checked switch now targets the button)', () => {

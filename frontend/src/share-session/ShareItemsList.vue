@@ -3,6 +3,7 @@ import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount, provide, in
 import VirtualScroller from '../components/virtual-scroller/VirtualScroller.vue'
 import SessionItem from '../components/session/detail/SessionItem.vue'
 import GroupToggle from '../components/session/detail/GroupToggle.vue'
+import BlockDetailsToggle from '../components/session/detail/BlockDetailsToggle.vue'
 import ChatNavToolbar from '../components/session/detail/ChatNavToolbar.vue'
 import DaySeparator from '../components/session/detail/items/DaySeparator.vue'
 import ChatSkeleton from '../components/session/detail/ChatSkeleton.vue'
@@ -175,7 +176,7 @@ function onShareScroll() {
 function toggleGroup(head) { store.toggleExpandedGroup(props.sessionId, head) }
 // What each row and the next rendered row render (chatRowClasses.js): no session event
 // branch here, and the head shows when expanded or carrying visible model output.
-const chatRowOptions = { events: false, headShown: item => item.isExpanded || item.outputOnly }
+const chatRowOptions = { events: false, headShown: item => item.isExpanded || item.outputOnly || item.thinkingOnly }
 const rowClass = (item, neighbors) => chatRowClasses(item, neighbors, chatRowOptions)
 
 // The reused components inject these; provide the media rewrite + the tool-result
@@ -273,21 +274,26 @@ const navigation = useChatNavigation({
         >
             <template #default="{ item }">
                 <DaySeparator v-if="item.isDaySeparator" :label="item.dayLabel" :day-key="item.dayKey" />
-                <div v-else-if="!hasContent(item)"
+                <div v-else-if="!hasContent(item) && item.commentaryCount == null"
                      :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd }"
                      :style="{ minHeight: MIN_ITEM + 'px' }"></div>
                 <template v-else-if="item.isGroupHead">
                     <GroupToggle
-                        :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded && !item.outputOnly }"
+                        :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded && !item.outputOnly && !item.thinkingOnly }"
                         :expanded="item.isExpanded" :item-count="item.groupSize" :comments-count="0"
+                        :commentary-count="item.commentaryCount"
                         @toggle="toggleGroup(item.lineNum)" />
-                    <SessionItem v-if="item.isExpanded || item.outputOnly" :class="{ 'is-block-end': item.isBlockEnd }"
+                    <SessionItem v-if="hasContent(item) && (item.isExpanded || item.outputOnly || item.thinkingOnly)" :class="{ 'is-block-end': item.isBlockEnd }"
                         :content="getParsedContent(item)" :kind="item.kind" :synthetic-kind="null"
                         :project-id="projectId" :session-id="sessionId" :parent-session-id="parentSessionId"
                         :line-num="item.lineNum" :externally-grouped="item.externallyGrouped || false"
                         :commentary="item.commentary || false" :output-only="item.outputOnly || false"
+                        :thinking-only="item.thinkingOnly || false"
                         :is-block-end="item.isBlockEnd || false"
                         :is-live-timestamp-anchor="item.isLiveTimestampAnchor || false" />
+                    <div v-if="item.detailToggleFor != null" class="group-block-controls">
+                        <BlockDetailsToggle :session-id="sessionId" :detail-toggle-for="item.detailToggleFor" />
+                    </div>
                 </template>
                 <SessionItem v-else
                     :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd }"
@@ -295,6 +301,7 @@ const navigation = useChatNavigation({
                     :project-id="projectId" :session-id="sessionId" :parent-session-id="parentSessionId"
                     :line-num="item.lineNum" :externally-grouped="item.externallyGrouped || false"
                     :commentary="item.commentary || false" :output-only="item.outputOnly || false"
+                    :thinking-only="item.thinkingOnly || false"
                     :group-head="item.groupHead" :group-tail="item.groupTail"
                     :prefix-expanded="item.prefixExpanded || false" :suffix-expanded="item.suffixExpanded || false"
                     :detail-toggle-for="item.detailToggleFor ?? null"

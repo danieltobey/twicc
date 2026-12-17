@@ -143,7 +143,11 @@ test('1. .footer-block { display: flow-root } pinned whole in each block\'s scop
 test('2. one root div.footer-block holding the divider; the root comments moved inside (§4.2, §4.3)', () => {
     const expectations = [
         [GOAL, { 'v-if': 'goal', ref: 'wrapperRef', class: 'footer-block' }, 'goal-block'],
-        [PENDING, { ref: 'wrapperRef', class: 'footer-block pending-request-block' }, 'pending-request-form'],
+        [PENDING, {
+            ref: 'wrapperRef',
+            class: 'footer-block pending-request-block',
+            ':class': "{ 'pending-question-block': requestType === 'ask_user_question' }",
+        }, 'pending-request-form'],
     ]
     for (const [file, rootAttrs, blockClass] of expectations) {
         const roots = templateRoots(read(file))
