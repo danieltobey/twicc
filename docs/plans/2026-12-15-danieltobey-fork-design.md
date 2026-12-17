@@ -1004,3 +1004,10 @@ renumbered or reused (Daniel's rule, 2026-12-15).
   expansion during search. Approved 2026-12-16 (F43).
 - ~~Q13~~ Dropped the estimated project and chat pace breakdown.
 - ~~Q14~~ Dropped estimated per-chat quota and credit usage.
+- ~~Q15~~ Use TwiCC's existing Browser tab integration for the development workflow.
+- ~~Q16~~ Use measured output-token rate where available.
+- ~~Q17~~ Use a discrete Raw / Formatted composer switch with a standard styled editor.
+- ~~Q18~~ Use the proposed toolbar, including bullets and numbering; remember the selected view.
+- ~~Q19~~ Keep plain-text and file paste.
+- Q20. May Formatted use equivalent Markdown spelling in an edited block while
+  preserving untouched source? See the composer Markdown design.
