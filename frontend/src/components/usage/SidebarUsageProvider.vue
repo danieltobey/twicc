@@ -32,6 +32,8 @@ const { useRelativeTime, relativeFormat, formatAbsolute } = useUsageTimeFormat()
 const trigger = useQuotaTooltipTrigger()
 const detailTrigger = computed(() => trigger.value === 'click' ? 'manual' : trigger.value)
 const detailTips = new Map()
+const hintTips = new Map()
+const nameTip = ref(null)
 const hoveredNameRow = ref(null)
 let activatedRow = null
 
@@ -43,9 +45,19 @@ function setDetailTip(key, tip) {
     }
 }
 
+function setHintTip(id, tip) {
+    if (tip) hintTips.set(id, tip)
+    else hintTips.delete(id)
+}
+
 function openDetails(key) {
     const tip = detailTips.get(key)
     if (!tip) return
+    // An existing details popup can be reused during a quick reopen without a new
+    // wa-show event. Cancel the hints for its hit area here, including pending hovers.
+    nameTip.value?.hide()
+    hintTips.get(`${key}-track`)?.hide()
+    hintTips.get(`${key}-pace`)?.hide()
     // Keep details opened by explicit activation in place until dismissed.
     activatedRow = key
     tip.setTrigger('manual')
@@ -214,7 +226,7 @@ const rows = computed(() => {
             </span>
         </div>
 
-        <AppTooltip :for="nameId" class="usage-overlay" hoist force :trigger="detailTrigger">
+        <AppTooltip ref="nameTip" :for="nameId" class="usage-overlay" hoist force :trigger="detailTrigger">
             <div class="usage-name-tooltip">
                 <strong>{{ $t('usage.provider.label', { provider: label }) }}</strong>
                 <span v-if="fetchedDate" class="usage-name-tooltip-when">
@@ -229,10 +241,10 @@ const rows = computed(() => {
             <QuotaStaleContent :quota="quota" />
         </AppTooltip>
         <template v-for="row in rows" :key="row.key">
-            <AppTooltip v-if="row.timeLeft" :for="`${row.id}-track`" class="usage-overlay" hoist trigger="hover">
+            <AppTooltip v-if="row.timeLeft" :ref="tip => setHintTip(`${row.key}-track`, tip)" :for="`${row.id}-track`" class="usage-overlay" hoist trigger="hover">
                 {{ $t('usage.quota.timeLeft', { duration: row.timeLeft }) }}
             </AppTooltip>
-            <AppTooltip v-if="row.pace" :for="`${row.id}-pace`" class="usage-overlay" hoist force trigger="hover focus">
+            <AppTooltip v-if="row.pace" :ref="tip => setHintTip(`${row.key}-pace`, tip)" :for="`${row.id}-pace`" class="usage-overlay" hoist force trigger="hover focus">
                 <div>{{ row.paceLabel }}</div>
                 <div v-if="row.paceMeasured">{{ row.paceMeasured }}</div>
             </AppTooltip>

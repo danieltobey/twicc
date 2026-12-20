@@ -298,7 +298,7 @@ their bars for consistency."
   through the text); on the amber fill the ink is dark, for contrast.
 - Unchanged: wording and translations (no new text), the pace boxes, costs, buttons.
 
-### F14. Sidebar usage panel with time markers *(fork)* — revised 2026-12-16
+### F14. Sidebar usage panel with time markers *(fork)* — revised 2026-12-20
 
 Replaces the one-provider card at the bottom left of the sidebar.
 
@@ -325,7 +325,8 @@ Replaces the one-provider card at the bottom left of the sidebar.
   row on hover and keyboard focus. Enter or Space opens the focused row.
   Keep explicitly opened details visible while moving to the controls and
   interacting with them. Outside presses dismiss the popover. Reopening a row
-  always starts on its provider and period. Show just one popup at a time.
+  always starts on its provider and period. Cancel pending hints when opening
+  details, including on a quick reopen. Show just one popup at a time.
   The popover's switches change only the popover.
 - Extra usage, when TwiCC shows it today, is a third row in that provider's block on the
   same grid. "Hide the 5-hour quota" still applies.
