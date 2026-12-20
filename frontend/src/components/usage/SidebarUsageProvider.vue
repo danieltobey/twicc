@@ -2,7 +2,7 @@
 // SidebarUsageProvider.vue - One provider's block in the sidebar's usage panel:
 // its name, then one row per quota (5h, 7d, extra usage). Each row opens its
 // detailed popover. The columns are those of the panel's grid (SidebarUsagePanel).
-import { computed, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getSelectedPace } from '../../composables/useSelectedPace'
 import { extraUsageResetDate, useProviderQuota, useQuotaTooltipTrigger, useUsageTimeFormat } from '../../composables/useProviderQuota'
@@ -30,11 +30,40 @@ const quota = useProviderQuota(() => props.provider)
 const { label, fiveHour, sevenDay, fiveHourColor, sevenDayColor, extraUsage, extraColor, now, fetchedDate, isStale } = quota
 const { useRelativeTime, relativeFormat, formatAbsolute } = useUsageTimeFormat()
 const trigger = useQuotaTooltipTrigger()
+const detailTrigger = computed(() => trigger.value === 'click' ? 'manual' : trigger.value)
 const detailTips = new Map()
+const hoveredNameRow = ref(null)
+let activatedRow = null
 
 function setDetailTip(key, tip) {
     if (tip) detailTips.set(key, tip)
-    else detailTips.delete(key)
+    else {
+        detailTips.delete(key)
+        if (activatedRow === key) activatedRow = null
+    }
+}
+
+function openDetails(key) {
+    const tip = detailTips.get(key)
+    if (!tip) return
+    // Keep details opened by explicit activation in place until dismissed.
+    activatedRow = key
+    tip.setTrigger('manual')
+    tip.show()
+}
+
+function restoreDetailsTrigger(event, key) {
+    if (event.target === event.currentTarget && !event.currentTarget.open) {
+        if (activatedRow === key) activatedRow = null
+        detailTips.get(key)?.setTrigger(detailTrigger.value)
+    }
+}
+
+function rowAtProviderName(event) {
+    return rows.value.find(row => {
+        const bounds = event.currentTarget.ownerDocument.getElementById(row.id)?.getBoundingClientRect()
+        return bounds && event.clientY >= bounds.top && event.clientY < bounds.bottom
+    })?.key
 }
 
 // Hovering a cell with its own hint cancels a pending row hover. If details are
@@ -52,7 +81,7 @@ function handleRowGapHover(event, key) {
 
 function handlePaceFocus(key) {
     // The row anchor receives focus events in capture, including focus on its gauge.
-    detailTips.get(key)?.hide()
+    if (activatedRow !== key) detailTips.get(key)?.hide()
 }
 
 const uid = useId()
@@ -135,14 +164,35 @@ const rows = computed(() => {
 <template>
     <div class="usage-block" :class="{ 'is-active-provider': active && rows.length > 0 }">
         <div class="usage-name" :style="{ gridRow: `1 / span ${rows.length}` }">
-            <span :id="nameId" class="usage-name-label">
+            <span
+                :id="nameId"
+                class="usage-name-label"
+                @click="openDetails(rowAtProviderName($event))"
+                @mousemove="hoveredNameRow = rowAtProviderName($event)"
+                @mouseleave="hoveredNameRow = null"
+            >
                 <ProviderIcon class="usage-name-icon" :provider="provider" />
                 <span class="usage-name-text">{{ label }}</span>
             </span>
             <wa-icon v-if="isStale" :id="staleId" name="triangle-exclamation" class="usage-stale-icon"></wa-icon>
         </div>
-        <div v-for="row in rows" :id="row.id" :key="row.key" class="usage-row" :tabindex="trigger === 'click' ? undefined : 0" @mouseover.self="handleRowGapHover($event, row.key)">
-            <span class="usage-period">{{ row.label }}</span>
+        <div
+            v-for="(row, index) in rows"
+            :id="row.id"
+            :key="row.key"
+            class="usage-row"
+            :class="{ 'is-name-hovered': hoveredNameRow === row.key }"
+            :style="{ gridRow: index + 1 }"
+            role="button"
+            tabindex="0"
+            :aria-labelledby="`${nameId} ${row.id}-period`"
+            @click="openDetails(row.key)"
+            @keydown.enter.prevent="openDetails(row.key)"
+            @keydown.space.prevent
+            @keyup.space.prevent="openDetails(row.key)"
+            @mouseover.self="handleRowGapHover($event, row.key)"
+        >
+            <span :id="`${row.id}-period`" class="usage-period">{{ row.label }}</span>
             <span v-if="row.credits != null" class="usage-credits" @mouseover.stop="cancelPendingDetails(row.key)">{{ $t('usage.extra.credits', { count: formatCreditCount(row.credits) }, row.credits) }}</span>
             <div v-else :id="`${row.id}-track`" class="usage-track" @mouseover.stop="cancelPendingDetails(row.key)">
                 <div class="usage-track-fill" :style="{ width: row.width, background: row.color }"></div>
@@ -164,7 +214,7 @@ const rows = computed(() => {
             </span>
         </div>
 
-        <AppTooltip :for="nameId" class="usage-overlay" hoist force :trigger="trigger">
+        <AppTooltip :for="nameId" class="usage-overlay" hoist force :trigger="detailTrigger">
             <div class="usage-name-tooltip">
                 <strong>{{ $t('usage.provider.label', { provider: label }) }}</strong>
                 <span v-if="fetchedDate" class="usage-name-tooltip-when">
@@ -186,7 +236,7 @@ const rows = computed(() => {
                 <div>{{ row.paceLabel }}</div>
                 <div v-if="row.paceMeasured">{{ row.paceMeasured }}</div>
             </AppTooltip>
-            <AppTooltip v-if="row.key === 'extra'" :ref="tip => setDetailTip(row.key, tip)" :for="row.id" class="usage-overlay" hoist force interactive dismiss-on-outside-press :placement="tooltipPlacement" :trigger="trigger">
+            <AppTooltip v-if="row.key === 'extra'" :ref="tip => setDetailTip(row.key, tip)" :for="row.id" class="usage-overlay" hoist force interactive dismiss-on-outside-press :placement="tooltipPlacement" :trigger="detailTrigger" @wa-after-hide="restoreDetailsTrigger($event, row.key)">
                 <QuotaExtraUsageContent :quota="quota" />
             </AppTooltip>
             <QuotaPopover
@@ -198,6 +248,8 @@ const rows = computed(() => {
                 :period="row.key"
                 :providers="providers"
                 :placement="tooltipPlacement"
+                :trigger="detailTrigger"
+                @wa-after-hide="restoreDetailsTrigger($event, row.key)"
                 @open-graph="(shownProvider, period) => emit('open-graph', shownProvider, period)"
             />
         </template>
@@ -234,12 +286,16 @@ const rows = computed(() => {
     align-items: center;
     gap: var(--wa-space-2xs);
     min-width: 0;
+    z-index: 1;
+    pointer-events: none;
 }
 .usage-name-label {
     display: inline-flex;
     align-items: center;
     min-width: 0;
     font-weight: var(--wa-font-weight-semibold);
+    cursor: pointer;
+    pointer-events: auto;
 }
 .usage-name-text {
     overflow: hidden;
@@ -251,14 +307,25 @@ const rows = computed(() => {
 }
 
 .usage-row {
-    grid-column: 2 / -1;
+    --usage-row-highlight: color-mix(in srgb, var(--wa-color-text-normal) 12%, transparent);
+    grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
     align-items: center;
     padding-block: var(--wa-space-3xs);
     position: relative;
+    border-radius: var(--wa-border-radius-s);
+    cursor: pointer;
 }
 
+.usage-row:focus-within {
+    background: var(--usage-row-highlight);
+}
+@media (hover: hover) {
+    .usage-row:is(:hover, .is-name-hovered) {
+        background: var(--usage-row-highlight);
+    }
+}
 .usage-track {
     position: relative;
     height: 0.45rem;
@@ -281,6 +348,7 @@ const rows = computed(() => {
 /* Pace gauge: centre line = on pace; the marker sits at its position, and the whole
    track takes the colour when the marker is pegged at an end. */
 .usage-pace-cell {
+    grid-column: 5;
     display: flex;
     align-items: center;
     gap: var(--wa-space-2xs);
@@ -322,10 +390,16 @@ const rows = computed(() => {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.usage-track,
+.usage-credits {
+    grid-column: 3;
+}
 .usage-percent {
+    grid-column: 4;
     text-align: right;
 }
 .usage-period {
+    grid-column: 2;
     font-weight: var(--wa-font-weight-semibold);
 }
 /* Keep the usage bars readable as the sidebar narrows. */
@@ -347,6 +421,10 @@ const rows = computed(() => {
     }
     .usage-name-icon {
         display: inline-flex;
+    }
+    .usage-track,
+    .usage-credits {
+        grid-column: 2;
     }
 }
 
@@ -392,6 +470,7 @@ const rows = computed(() => {
     color: var(--wa-color-warning);
     font-size: var(--wa-font-size-m);
     flex: 0 0 auto;
+    pointer-events: auto;
 }
 /* Room for the full date of the last update on one line. */
 .usage-stale-popover {

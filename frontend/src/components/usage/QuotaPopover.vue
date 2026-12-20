@@ -4,7 +4,7 @@
 // the provider and the period of its row. Its two switches change only what it
 // shows, and "View graph" asks for the graph of what is shown.
 import { computed, ref } from 'vue'
-import { useProviderQuota, useQuotaTooltipTrigger } from '../../composables/useProviderQuota'
+import { useProviderQuota } from '../../composables/useProviderQuota'
 import { useSettingsStore } from '../../stores/settings'
 import AppTooltip from '../ui/AppTooltip.vue'
 import QuotaTooltipContent from '../app/QuotaTooltipContent.vue'
@@ -21,12 +21,17 @@ const props = defineProps({
 const emit = defineEmits(['open-graph'])
 
 const settingsStore = useSettingsStore()
-const trigger = useQuotaTooltipTrigger()
 const tooltip = ref(null)
 
 defineExpose({
+    show() {
+        // Activation can reuse the popup before the previous hide finishes.
+        resetToRow()
+        return tooltip.value?.show()
+    },
     hide: () => tooltip.value?.hide(),
     isOpen: () => tooltip.value?.isOpen(),
+    setTrigger: trigger => tooltip.value?.setTrigger(trigger),
 })
 
 const shownProvider = ref(props.provider)
@@ -39,6 +44,10 @@ const dataPeriod = computed(() => (data.value.roundToHour ? 'seven-day' : 'five-
 function reset(event) {
     // wa-show bubbles: ignore the ones of nested wa-* elements.
     if (event.target !== event.currentTarget) return
+    resetToRow()
+}
+
+function resetToRow() {
     shownProvider.value = props.provider
     shownPeriod.value = props.period
 }
@@ -54,7 +63,7 @@ function cyclePeriod() {
 </script>
 
 <template>
-    <AppTooltip ref="tooltip" hoist force interactive dismiss-on-outside-press lazy class="quota-popover" :trigger="trigger" @wa-show="reset">
+    <AppTooltip ref="tooltip" hoist force interactive dismiss-on-outside-press lazy class="quota-popover" @wa-show="reset">
         <QuotaTooltipContent
             v-bind="data"
             :provider="shownProvider"

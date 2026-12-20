@@ -319,8 +319,13 @@ Replaces the one-provider card at the bottom left of the sidebar.
   popover), and "3 min. ago" (now in the tooltip on the provider name). The stale-data
   warning icon stays, next to the provider name, with its refresh popup.
 - Hovering the period or percentage opens F13's popover on that provider and
-  period. Keep tap access on touch devices. Pressing inside the popover keeps it open
-  for interaction, and pressing outside dismisses it. Show just one popup at a time.
+  period. A click or tap anywhere in a quota row opens its details, including
+  the bar, pace gauge, multiplier, and gaps. The provider name targets the row
+  at the pointer height. Keep its refresh control independent. Highlight the
+  row on hover and keyboard focus. Enter or Space opens the focused row.
+  Keep explicitly opened details visible while moving to the controls and
+  interacting with them. Outside presses dismiss the popover. Reopening a row
+  always starts on its provider and period. Show just one popup at a time.
   The popover's switches change only the popover.
 - Extra usage, when TwiCC shows it today, is a third row in that provider's block on the
   same grid. "Hide the 5-hour quota" still applies.
@@ -1115,6 +1120,8 @@ and `~/.twicc/.env`). Untouched.
 - F12–F14: screenshots in light/dark of every strip state, both periods, one and two
   providers, extra usage, narrow sidebar. F15: drag to full width, release, shrink and
   regrow the window, drag back.
+  Verify F14 row hover and click targets, touch taps, keyboard access, switching
+  rows, interacting with the open popover and dismissing it from outside.
   F16–F17: the picker and the composer button, both providers, light/dark, phone width.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
 - F20: verify five-hour 2 h / 30 min and weekly 24 h / 6 h / 2 h / 30 min

@@ -20,13 +20,21 @@ let openTooltip = null
 function showOnlyOneTooltip(event) {
     const next = event.target
     if (!next.matches('wa-tooltip.usage-overlay')) return
-    if (openTooltip !== next && openTooltip?.open) openTooltip.hide()
+    if (openTooltip !== next && openTooltip?.open) {
+        // An activated details popup stays open until dismissed or another row is activated.
+        if (openTooltip.trigger === 'manual' && next.trigger !== 'manual') {
+            event.preventDefault()
+            event.stopPropagation()
+            return
+        }
+        openTooltip.hide()
+    }
     openTooltip = next
 }
 </script>
 
 <template>
-    <div class="usage-panel" @wa-show="showOnlyOneTooltip">
+    <div class="usage-panel" @wa-show.capture="showOnlyOneTooltip">
         <SidebarUsageProvider
             v-for="provider in providers"
             :key="provider"
