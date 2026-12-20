@@ -21,10 +21,11 @@ import AgentSettingsPresetsDialog from '../app/AgentSettingsPresetsDialog.vue'
 import AgentSettingsSummaryView from './AgentSettingsSummaryView.vue'
 import AgentSettingsModelPicker from './AgentSettingsModelPicker.vue'
 import AgentSettingsSwitches from './AgentSettingsSwitches.vue'
+import ContextWindowOptions from './ContextWindowOptions.vue'
 import MatrixHeadingLinks from './MatrixHeadingLinks.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 import PermissionModeIcon from '../ui/PermissionModeIcon.vue'
-import { buildSwitchRows } from '../../utils/agentSwitchRows'
+import { buildSwitchRows, SWITCH_FIELD_WIDGETS } from '../../utils/agentSwitchRows'
 import { backgroundShellCount } from '../../utils/backgroundWork'
 
 const props = defineProps({
@@ -152,11 +153,9 @@ watch(
     { flush: 'post' },
 )
 
-// Fields below the matrix rendered as Default/Force-to wa-selects. Model +
-// effort are owned by the matrix; the context/thinking/Chrome MCP/fast switches
-// are built by ``buildSwitchRows`` (utils/agentSwitchRows.js). Only permission
-// stays a select here.
+// Permission stays a select below the model picker, context choices and switches.
 const SELECT_FIELDS = ['permission_mode']
+const SWITCH_FIELDS = SWITCH_FIELD_WIDGETS.filter(({ field }) => field !== 'context_max')
 
 const defaults = computed(() => summaryState.value.defaults)
 
@@ -234,12 +233,13 @@ const idleSettingsWarning = computed(() => {
     })
 })
 
-// Switch/toggle rows (context, thinking, Chrome MCP, fast mode) below the
+// Switch rows (thinking, Chrome MCP, fast mode) below the
 // matrix — assembled by the shared ``buildSwitchRows`` and rendered by
 // ``AgentSettingsSwitches``. ``valueFor`` feeds the session's current effective
 // value per field.
 const switchRows = computed(() =>
     buildSwitchRows(providerHelpers.value, {
+        fields: SWITCH_FIELDS,
         fieldContext,
         valueFor: (field) => currentEffective.value[field],
     }),
@@ -469,10 +469,16 @@ function handleToggleShortcut() {
     if (pop.open) {
         closeAndFocusTextarea()
     } else {
-        mountBody()
-        pop.show()
+        openModelPicker()
     }
 }
+
+function openModelPicker() {
+    mountBody()
+    popoverRef.value?.show()
+}
+
+defineExpose({ openModelPicker })
 
 function handlePopoverKeydown(e) {
     // Escape inside the popover: close it and return focus to the textarea.
@@ -623,8 +629,12 @@ onBeforeUnmount(() => {
                         @select="onMatrixSelect"
                     />
 
-                    <!-- Switches (context toggle, thinking, Chrome MCP, fast mode) share
-                         one wrapping flex row; the permission select renders below. -->
+                    <div class="setting-row">
+                        <span class="setting-label">{{ $t('session.stats.context.label') }}</span>
+                        <ContextWindowOptions :settings="settings" />
+                    </div>
+
+                    <!-- Thinking, Chrome MCP and fast mode share one wrapping row. -->
                     <AgentSettingsSwitches :rows="switchRows" @change="onSwitchRowChange" />
 
                     <!-- Select rows (permission) — each on its own row, at the end -->

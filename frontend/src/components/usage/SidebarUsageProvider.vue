@@ -50,6 +50,11 @@ function handleRowGapHover(event, key) {
     cancelPendingDetails(key)
 }
 
+function handlePaceFocus(key) {
+    // The row anchor receives focus events in capture, including focus on its gauge.
+    detailTips.get(key)?.hide()
+}
+
 const uid = useId()
 const nameId = `${uid}-name`
 const staleId = `${uid}-stale`
@@ -68,7 +73,7 @@ function selectedPace(data, period) {
     if (!data) return null
     const chosen = getSelectedPace(props.provider, period)
     const recent = chosen === 'window' ? null : getRecentPaceOptions(data).find(({ key }) => key === chosen)
-    return recent ?? { rate: data.burnRate, duration: t('usage.quota.pace.window') }
+    return recent ?? { rate: data.burnRate, label: t('usage.quota.pace.window') }
 }
 
 const selectedPaces = computed(() => ({
@@ -95,7 +100,7 @@ const rows = computed(() => {
         const elapsedPct = remainingMs > 0 && remainingMs <= data.windowMs
             ? 100 * (1 - remainingMs / data.windowMs)
             : null
-        const { rate, duration } = selectedPaces.value[period]
+        const { rate, label, measured } = selectedPaces.value[period]
         const pace = paceGaugeState(rate)
         result.push({
             key: period,
@@ -106,7 +111,8 @@ const rows = computed(() => {
             timeLeft: time ? formatQuotaDuration(time.leftMs, { wholeDays: true }) : '',
             elapsedPct,
             pace,
-            paceDuration: duration,
+            paceLabel: label,
+            paceMeasured: measured,
             paceText: pace ? formatPace(rate) : '',
             paceColor: paceColor(data, rate),
         })
@@ -143,10 +149,17 @@ const rows = computed(() => {
                 <span v-if="row.elapsedPct != null" class="usage-track-time" :style="{ '--elapsed': row.elapsedPct + '%' }" aria-hidden="true"></span>
             </div>
             <span class="usage-percent">{{ row.percent }}</span>
-            <span class="usage-pace-cell" @mouseover.stop="cancelPendingDetails(row.key)">
+            <span
+                :id="`${row.id}-pace`"
+                class="usage-pace-cell"
+                :tabindex="row.pace ? 0 : undefined"
+                :aria-labelledby="row.pace ? `${row.id}-pace-value` : undefined"
+                @focus="handlePaceFocus(row.key)"
+                @mouseover.stop="cancelPendingDetails(row.key)"
+            >
                 <template v-if="row.pace">
-                    <span :id="`${row.id}-pace`" class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.paceColor, '--pace-pos': row.pace.position }"></span>
-                    <span class="usage-pace-value">{{ row.paceText }}</span>
+                    <span class="usage-pace" :class="{ 'is-pegged': row.pace.pegged }" :style="{ '--pace-color': row.paceColor, '--pace-pos': row.pace.position }"></span>
+                    <span :id="`${row.id}-pace-value`" class="usage-pace-value">{{ row.paceText }}</span>
                 </template>
             </span>
         </div>
@@ -169,8 +182,9 @@ const rows = computed(() => {
             <AppTooltip v-if="row.timeLeft" :for="`${row.id}-track`" class="usage-overlay" hoist trigger="hover">
                 {{ $t('usage.quota.timeLeft', { duration: row.timeLeft }) }}
             </AppTooltip>
-            <AppTooltip v-if="row.pace" :for="`${row.id}-pace`" class="usage-overlay" hoist trigger="hover">
-                {{ row.paceDuration }}
+            <AppTooltip v-if="row.pace" :for="`${row.id}-pace`" class="usage-overlay" hoist force trigger="hover focus">
+                <div>{{ row.paceLabel }}</div>
+                <div v-if="row.paceMeasured">{{ row.paceMeasured }}</div>
             </AppTooltip>
             <AppTooltip v-if="row.key === 'extra'" :ref="tip => setDetailTip(row.key, tip)" :for="row.id" class="usage-overlay" hoist force interactive dismiss-on-outside-press :placement="tooltipPlacement" :trigger="trigger">
                 <QuotaExtraUsageContent :quota="quota" />

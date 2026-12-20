@@ -410,18 +410,15 @@ function computePeriodCost(raw, resetsAt = null, windowMs = null) {
     }
 }
 
-/**
- * Format a single duration in ms as a human-readable string.
- *
- * @param {number} ms - Duration in milliseconds (must be > 0)
- * @param {boolean} roundToHour - If true, round to nearest hour (for 7d window).
- *                                 If false, round to nearest 10 minutes (for 5h window).
- * @returns {string} Formatted duration, e.g. "20 h", "50 min", "1 h"
- */
-function formatDuration(ms, roundToHour) {
-    const { t } = i18n.global
-    if (roundToHour) return t('usage.quota.span.hours', { hours: Math.round(ms / 3_600_000) })
-    const totalMinutes = Math.round(ms / 600_000) * 10
+/** Format a pace interval to the nearest minute, or second below one minute. */
+export function formatRecentDelta(ms) {
+    if (ms == null || ms <= 0) return null
+    const { t, locale } = i18n.global
+    if (ms < MINUTE_MS) {
+        return new Intl.NumberFormat(locale.value, { style: 'unit', unit: 'second', unitDisplay: 'short' })
+            .format(Math.max(1, Math.round(ms / 1000)))
+    }
+    const totalMinutes = Math.round(ms / MINUTE_MS)
     const hours = Math.floor(totalMinutes / 60)
     const minutes = totalMinutes % 60
     if (hours < 1) return t('usage.quota.span.minutes', { minutes })
@@ -429,37 +426,17 @@ function formatDuration(ms, roundToHour) {
 }
 
 /**
- * Format a recent burn rate time delta for display in tooltips.
- *
- * @param {number|null} deltaMs - Time span in milliseconds
- * @param {boolean} roundToHour - If true, round to nearest hour (for 7d window).
- *                                 If false, round to nearest 10 minutes (for 5h window).
- * @returns {string|null} Formatted duration, e.g. "2 h", "50 min", "1 h", or null
- */
-export function formatRecentDelta(deltaMs, roundToHour) {
-    if (deltaMs == null || deltaMs <= 0) return null
-    return formatDuration(deltaMs, roundToHour)
-}
-
-/**
- * Selectable recent paces, in display order. Sparse history can produce the
- * same label for several lookbacks; on weekly quotas keep the shortest such
- * lookback so its selection stays tied to the span it most closely measures.
+ * Selectable recent paces, in display order. Distinct lookbacks can use the
+ * same measured interval when history is sparse.
  */
 export function getRecentPaceOptions(quota) {
-    const weekly = quota.windowMs === SEVEN_DAYS_MS
-    const options = new Map()
-    for (const pace of quota.recentPaces ?? []) {
-        const { deltaMs, lookbackMs } = pace
-        const roundToHour = weekly && lookbackMs >= SIX_HOURS_MS && deltaMs >= lookbackMs - THIRTY_MIN_MS
-        const duration = weekly && deltaMs < 10 * MINUTE_MS
-            ? i18n.global.t('usage.quota.span.minutes', { minutes: Math.max(1, Math.round(deltaMs / MINUTE_MS)) })
-            : formatRecentDelta(deltaMs, roundToHour)
-        if (duration && (weekly || !options.has(duration))) {
-            options.set(duration, { ...pace, duration })
-        }
-    }
-    return [...options.values()]
+    const { t } = i18n.global
+    return (quota.recentPaces ?? []).map(({ key, rate, lookbackMs, deltaMs }) => ({
+        key,
+        rate,
+        label: t('usage.quota.last', { duration: formatRecentDelta(lookbackMs) }),
+        measured: t('usage.quota.pace.measured', { duration: formatRecentDelta(deltaMs) }),
+    }))
 }
 
 /**

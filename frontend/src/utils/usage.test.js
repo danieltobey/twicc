@@ -62,12 +62,13 @@ test('compact durations: minutes, hours, then days from 48 hours up', () => {
     assert.equal(formatQuotaDuration(143 * HOUR, { wholeDays: true }), '5d')
 })
 
-test('recent window labels', () => {
-    assert.equal(formatRecentDelta(62 * MIN, false), '1 h')
-    assert.equal(formatRecentDelta(70 * MIN, false), '1 h 10 min')
-    assert.equal(formatRecentDelta(31 * MIN, false), '30 min')
-    assert.equal(formatRecentDelta(23.8 * HOUR, true), '24 h')
-    assert.equal(formatRecentDelta(null, true), null)
+test('measured pace intervals round to the nearest minute', () => {
+    assert.equal(formatRecentDelta(22_000), '22 sec')
+    assert.equal(formatRecentDelta(62 * MIN), '1 h 2 min')
+    assert.equal(formatRecentDelta(70 * MIN), '1 h 10 min')
+    assert.equal(formatRecentDelta(31 * MIN), '31 min')
+    assert.equal(formatRecentDelta(23.8 * HOUR), '23 h 48 min')
+    assert.equal(formatRecentDelta(null), null)
 })
 
 const capturedAt = Date.UTC(2026, 11, 16, 20)
@@ -90,11 +91,34 @@ test('weekly lookbacks measure weekly utilization over their actual spans', () =
         },
     })
     const weekly = getRecentPaceOptions(sevenDay)
-    assert.deepEqual(weekly.map(({ key, duration }) => [key, duration]), [
-        ['24h', '24 h'], ['6h', '6 h'], ['2h', '1 h 10 min'], ['30m', '30 min'],
+    assert.deepEqual(weekly.map(({ key, label, measured }) => [key, label, measured]), [
+        ['24h', 'Last 24 h', 'Measured over 24 h'],
+        ['6h', 'Last 6 h', 'Measured over 6 h'],
+        ['2h', 'Last 2 h', 'Measured over 1 h 10 min'],
+        ['30m', 'Last 30 min', 'Measured over 30 min'],
     ])
     assert.deepEqual(weekly.map(({ rate }) => formatPace(rate)), ['0.4×', '0.6×', '1.4×', '3.4×'])
     assert.deepEqual(getRecentPaceOptions(fiveHour).map(({ key, rate }) => [key, rate]), [['30m', 1.5]])
+})
+
+test('weekly labels stay fixed for the partial 24-hour and 6-hour readings in the usage popover', () => {
+    const { sevenDay } = computeUsageData({
+        fetched_at: isoOffset(0),
+        seven_day_utilization: 32,
+        seven_day_resets_at: isoOffset((168 - 67.2) * HOUR),
+        references: {
+            one_day: weeklyRef(-1190 * MIN, 23),
+            six_hours: weeklyRef(-190 * MIN, 22.75),
+            seven_day_two_hours: weeklyRef(-118 * MIN, 27),
+            seven_day_thirty_min: weeklyRef(-27 * MIN, 28),
+        },
+    })
+    assert.deepEqual(getRecentPaceOptions(sevenDay).map(({ label, measured, rate }) => [label, measured, formatPace(rate)]), [
+        ['Last 24 h', 'Measured over 19 h 50 min', '0.8×'],
+        ['Last 6 h', 'Measured over 3 h 10 min', '4.9×'],
+        ['Last 2 h', 'Measured over 1 h 58 min', '4.3×'],
+        ['Last 30 min', 'Measured over 27 min', '15×'],
+    ])
 })
 
 test('weekly rates count consumption on both sides of a reset and keep zero rates selectable', () => {
@@ -107,11 +131,11 @@ test('weekly rates count consumption on both sides of a reset and keep zero rate
             seven_day_thirty_min: weeklyRef(-4 * MIN, 1),
         },
     })
-    assert.deepEqual(getRecentPaceOptions(sevenDay).map(({ key, duration, rate }) => [key, duration, formatPace(rate)]),
-        [['2h', '2 h', '2.5×'], ['30m', '4 min', '0.0×']])
+    assert.deepEqual(getRecentPaceOptions(sevenDay).map(({ key, measured, rate }) => [key, measured, formatPace(rate)]),
+        [['2h', 'Measured over 2 h', '2.5×'], ['30m', 'Measured over 4 min', '0.0×']])
 })
 
-test('sparse weekly readings omit missing or invalid data and collapse duplicate spans', () => {
+test('sparse weekly readings omit missing or invalid data and keep equal spans selectable', () => {
     const partial = weeklyRef(-20 * MIN, 19)
     const { sevenDay } = computeUsageData({
         fetched_at: isoOffset(0),
@@ -124,7 +148,24 @@ test('sparse weekly readings omit missing or invalid data and collapse duplicate
             seven_day_thirty_min: partial,
         },
     })
-    assert.deepEqual(getRecentPaceOptions(sevenDay).map(({ key, duration }) => [key, duration]), [['30m', '20 min']])
+    assert.deepEqual(getRecentPaceOptions(sevenDay), [
+        { key: '2h', label: 'Last 2 h', measured: 'Measured over 20 min', rate: 5.04 },
+        { key: '30m', label: 'Last 30 min', measured: 'Measured over 20 min', rate: 5.04 },
+    ])
+})
+
+test('five-hour lookbacks can share the same measured interval', () => {
+    const partial = { fetched_at: isoOffset(-21 * MIN), five_hour_utilization: 43 }
+    const { fiveHour } = computeUsageData({
+        fetched_at: isoOffset(0),
+        five_hour_resets_at: isoOffset(2 * HOUR),
+        five_hour_utilization: 50,
+        references: { two_hours: partial, thirty_min: partial },
+    })
+    assert.deepEqual(getRecentPaceOptions(fiveHour).map(({ key, label, measured, rate }) => [key, label, measured, formatPace(rate)]), [
+        ['2h', 'Last 2 h', 'Measured over 21 min', '1.0×'],
+        ['30m', 'Last 30 min', 'Measured over 21 min', '1.0×'],
+    ])
 })
 
 test('five-hour pace still uses its two-hour cross-reset reading', () => {

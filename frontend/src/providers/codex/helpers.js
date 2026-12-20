@@ -516,8 +516,7 @@ export class CodexHelpers extends BaseProviderHelpers {
             return !this.modelSupportsFast(context?.effectiveModel)
         }
         if (field === 'context_max') {
-            const windowSize = this.modelContextWindow(context?.effectiveModel)
-            if (windowSize) return choiceValue !== windowSize
+            return choiceValue !== this.modelContextWindow(context?.effectiveModel)
         }
         return false
     }

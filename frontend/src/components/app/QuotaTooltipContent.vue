@@ -11,12 +11,13 @@ const { t, locale } = useI18n()
  * The time figures follow `now`; the status, the quota and the pace are those of the last
  * fetched snapshot.
  */
-import { computed, ref } from 'vue'
+import { computed, useId } from 'vue'
 import {
     formatPace, formatQuotaDuration, formatQuotaMoment, formatResetTimePrecise,
     getPaceBand, getPaceSeverity, getQuotaSeverity, getQuotaStatus, getQuotaTime, getRecentPaceOptions, getUsedPct, paceGaugeState,
 } from '../../utils/usage'
 import { getSelectedPace, setSelectedPace } from '../../composables/useSelectedPace'
+import AppTooltip from '../ui/AppTooltip.vue'
 import CostDisplay from '../ui/CostDisplay.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 
@@ -90,6 +91,7 @@ const used = computed(() => getUsedPct(props.quota))
 // Ink on the quota fill: dark on the amber one, white on green and red.
 const quotaInk = computed(() => getQuotaSeverity(props.quota) === 'warning' ? 'var(--wa-color-neutral-0, #000)' : 'white')
 const time = computed(() => getQuotaTime(props.quota, props.now))
+const paceId = useId()
 
 // Pace boxes: the whole window, then the recent windows that carry a real measure (not a fallback).
 const paceItems = computed(() => {
@@ -98,8 +100,8 @@ const paceItems = computed(() => {
     if (burnRate != null) {
         items.push({ key: 'window', label: t('usage.quota.pace.window'), value: formatPace(burnRate), rate: burnRate, severity: getQuotaSeverity(props.quota) })
     }
-    for (const { key, rate, duration } of getRecentPaceOptions(props.quota)) {
-        items.push({ key, label: t('usage.quota.last', { duration }), value: formatPace(rate), rate, severity: getPaceSeverity(rate) })
+    for (const pace of getRecentPaceOptions(props.quota)) {
+        items.push({ ...pace, value: formatPace(pace.rate), severity: getPaceSeverity(pace.rate) })
     }
     return items
 })
@@ -190,16 +192,23 @@ const costItems = computed(() => {
                 <button
                     v-for="item in paceItems"
                     :key="item.key"
+                    :id="`${paceId}-${item.key}`"
                     type="button"
                     class="quota-tip-pace-box"
                     :class="{ 'is-selected': shownPace?.key === item.key }"
+                    :aria-labelledby="`${paceId}-${item.key}-label ${paceId}-${item.key}-value`"
                     :aria-pressed="shownPace?.key === item.key"
                     @click="setSelectedPace(provider, periodKey, item.key)"
                 >
-                    <small>{{ item.label }}</small>
-                    <strong :class="`quota-tip-pace-${item.severity}`">{{ item.value }}</strong>
+                    <small :id="`${paceId}-${item.key}-label`">{{ item.label }}</small>
+                    <strong :id="`${paceId}-${item.key}-value`" :class="`quota-tip-pace-${item.severity}`">{{ item.value }}</strong>
                 </button>
             </div>
+            <template v-for="item in paceItems" :key="item.key">
+                <AppTooltip v-if="item.measured" :for="`${paceId}-${item.key}`" class="quota-tip-pace-measured" hoist force deferred>
+                    {{ item.measured }}
+                </AppTooltip>
+            </template>
         </div>
 
         <div v-if="costItems.length" class="quota-tip-costs">

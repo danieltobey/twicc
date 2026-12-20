@@ -8,6 +8,7 @@ import { getProviderHelpers, getProviderStore, getProviderOptions, getProviderIc
 import { resolveProjectAgentDefaults, agentDefaultsChain } from '../utils/projectAgentDefaults'
 import { buildEffortColumns, buildMatrixBlocks } from '../utils/agentMatrix'
 import { resolvePresetBundle } from '../utils/presetFormat'
+import { buildContextWindowChoices } from '../utils/contextWindowChoices.js'
 
 // Sentinel value used by the popover selects to encode the "follow global
 // default" choice. When set, the corresponding selected ref is null.
@@ -244,6 +245,13 @@ export function useSessionAgentSettings(sessionIdSource) {
         if (!session.value || !providerHelpers.value) return false
         return providerHelpers.value.isContextMaxLocked(session.value, effectiveModel.value)
     })
+    const contextWindow = computed(() => buildContextWindowChoices(providerHelpers.value, {
+        effectiveModel: effectiveModel.value,
+        isStarting: isStarting.value,
+        isContextMaxForced: isContextMaxForced.value,
+        selectedValue: selectedContextMax.value,
+        defaultValue: resolvedDefaults.value.context_max,
+    }, store.getEffectiveContextMax(sessionId.value)))
 
     // Trust clamp surfacing (trust design §13.4, same machinery as
     // isContextMaxForced): when the session's stored permission mode falls
@@ -706,6 +714,7 @@ export function useSessionAgentSettings(sessionIdSource) {
         effectiveModel,
         resolvedDefaults,
         isContextMaxForced,
+        contextWindow,
         sessionIsUntrusted,
         isPermissionModeForced,
         clampedPermissionMode,

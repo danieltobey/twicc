@@ -564,6 +564,9 @@ export class ClaudeCodeHelpers extends BaseProviderHelpers {
 
     isChoiceDisabled(field, choiceValue, context) {
         if (super.isChoiceDisabled(field, choiceValue, context)) return true
+        if (field === 'context_max' && choiceValue === CONTEXT_MAX.EXTENDED) {
+            return !this.modelSupports1m(context?.effectiveModel)
+        }
         if (field === 'effort') {
             if (choiceValue === EFFORT.X_HIGH) return !this.modelSupportsEffortXhigh(context?.effectiveModel)
             if (choiceValue === EFFORT.MAX) return !this.modelSupportsEffortMax(context?.effectiveModel)
@@ -595,13 +598,6 @@ export class ClaudeCodeHelpers extends BaseProviderHelpers {
             return false
         }
         return super.isFieldDisabled(field, context)
-    }
-
-    fieldHasChoice(field, context) {
-        // 1M context is gated on the model (see isFieldDisabled), not per
-        // option, so the base per-option count would wrongly see two choices.
-        if (field === 'context_max') return this.modelSupports1m(context?.effectiveModel)
-        return super.fieldHasChoice(field, context)
     }
 
     getFieldHelpText(field, context) {

@@ -266,8 +266,13 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
   weekly allowance for each weekly rate so a change in work pace or agent effort
   becomes visible quickly. Each option shows a multiplier like "1.1×" in its
   severity colour. 1× = using quota exactly as fast as time passes. A recent window with
-  no data is left out, as today; the label gives the span really measured ("Last 1 h
-  10 min" is possible). No explanatory text.
+  no data is left out, as today. Keep labels fixed at the selected nominal
+  duration even if history is partial. Show the actual measured interval
+  on hover or keyboard focus. Use the measured duration for the rate.
+  Verify 24h and 6h stay identifiable with 19h50m and 3h10m of data,
+  including matching measured spans, and keep the sidebar label consistent.
+  Verified in isolated Chromium on desktop and at 360px on 2026-12-20 with
+  simulated history, including distinct selections for identical samples.
 - Text meets 4.5:1 contrast in light and dark (3:1 for the large pace figures).
 
 ### F20. Quota popover: pace gauge in the status strip, labels inside the bars *(fork, changes F13)* — approved 2026-12-15
@@ -986,6 +991,31 @@ requests, structured widgets and transcript scroll position. A metadata-only
 reload restored the preferred text in order. Debug mode also logged tooltip
 errors reproduced on the previous build.
 
+### F49. Context window selector in the composer *(fork)* — implemented 2026-12-20
+
+The current context size is hard to find or change while composing.
+
+1. Clicking or tapping the context ring opens a compact selector with tokens
+   used and the configured window. Show a size button before usage is known,
+   including new drafts. Support keyboard activation and Escape with focus return.
+2. For Claude, offer 200K and 1M where supported. Reuse the existing settings
+   controls and explain locked choices, including the high-usage safeguard.
+   Show pending changes separately and explain when they take effect next turn.
+3. Select the model first using the existing model picker. Then show only
+   window sizes compatible with that model, updating as the selection changes.
+   For a model with a single fixed window, show that size and explain that
+   it is fixed. A window choice never changes the model or effort.
+4. Share the existing chat settings and Apply/Send behavior. Preserve drafts,
+   project defaults and the current turn. No new global setting.
+
+Verify both providers on desktop and narrow touch screens, including a new
+draft, forced sizes, staged changes, cancellation and a working chat. Confirm
+the model stays unchanged unless explicitly selected.
+
+Verified in isolated Chromium using simulated provider data on desktop and
+at 360px. Checked keyboard focus return, draft sends, model-specific choices,
+loading, active-turn deferral, and approval locks.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -1154,3 +1184,5 @@ renumbered or reused (Daniel's rule, 2026-12-15).
   preserving untouched source. Daniel approved the composer spec.
 - ~~Q21~~ Pin both asynchronous Codex questions and important updates with
   Reply and Dismiss. Daniel confirmed 2026-12-20 (F48).
+- ~~Q22~~ Model first, then only its compatible window sizes (F49).
+- ~~Q23~~ Fixed nominal pace labels with measured intervals on hover (F13).
