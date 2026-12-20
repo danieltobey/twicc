@@ -1067,6 +1067,10 @@ and `~/.twicc/.env`). Untouched.
 
 ## Verification
 
+- For each new feature with a visible component, provide one matched pair
+  of before and after screenshots. Capture the same view, theme and sample
+  data so the change is easy to see. Always include screenshots of the
+  feature's settings, even if the behavior itself has no visible component.
 - Frontend unit tests for F1 (key handling, picker guard, hint text) and F3
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off
