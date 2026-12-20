@@ -995,9 +995,11 @@ errors reproduced on the previous build.
 
 The current context size is hard to find or change while composing.
 
-1. Clicking or tapping the context ring opens a compact selector with tokens
-   used and the configured window. Show a size button before usage is known,
-   including new drafts. Support keyboard activation and Escape with focus return.
+1. Keep the context chooser in the model and effort panel only. The ring
+   shows the usage percentage. Hover or focus shows the token count and
+   configured window as `48,000 / 200,000`.
+   Tap the ring on touch screens. Omit “Measured over” and pace details
+   from context UI. Do not invent a usage value for new drafts.
 2. For Claude, offer 200K and 1M where supported. Reuse the existing settings
    controls and explain locked choices, including the high-usage safeguard.
    Show pending changes separately and explain when they take effect next turn.
@@ -1013,8 +1015,9 @@ draft, forced sizes, staged changes, cancellation and a working chat. Confirm
 the model stays unchanged unless explicitly selected.
 
 Verified in isolated Chromium using simulated provider data on desktop and
-at 360px. Checked keyboard focus return, draft sends, model-specific choices,
-loading, active-turn deferral, and approval locks.
+at 360px with touch emulation. Checked the usage ratio on hover, focus and
+tap, localized numbers, keyboard and touch Discard, draft sends, compatible
+and forced sizes, loading, active-turn deferral and approval locks.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -1098,10 +1101,10 @@ and `~/.twicc/.env`). Untouched.
 
 ## Verification
 
-- For each new feature with a visible component, provide one matched pair
-  of before and after screenshots. Capture the same view, theme and sample
-  data so the change is easy to see. Always include screenshots of the
-  feature's settings, even if the behavior itself has no visible component.
+- For each visible feature, provide matched before and after screenshots
+  on both desktop and mobile. Use the same view, theme and sample data for
+  each pair. Always include both desktop and mobile screenshots of related
+  settings, even if the behavior itself has no visible component.
 - Frontend unit tests for F1 (key handling, picker guard, hint text) and F3
   (visibility rules, click doesn't navigate).
 - Headless screenshots in light/dark, desktop and phone widths, setting on and off

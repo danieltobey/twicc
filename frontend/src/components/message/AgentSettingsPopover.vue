@@ -441,6 +441,11 @@ function focusFirstElement() {
     first?.focus()
 }
 
+function discardSettings() {
+    restoreSettings()
+    focusFirstElement()
+}
+
 function handleAfterShow(e) {
     // Ignore wa-after-show events that bubble up from inner wa-select /
     // wa-dropdown menus — only the popover's own open event should trigger
@@ -469,16 +474,10 @@ function handleToggleShortcut() {
     if (pop.open) {
         closeAndFocusTextarea()
     } else {
-        openModelPicker()
+        mountBody()
+        pop.show()
     }
 }
-
-function openModelPicker() {
-    mountBody()
-    popoverRef.value?.show()
-}
-
-defineExpose({ openModelPicker })
 
 function handlePopoverKeydown(e) {
     // Escape inside the popover: close it and return focus to the textarea.
@@ -593,10 +592,10 @@ onBeforeUnmount(() => {
                 <!-- Actions & callouts (non-scrollable) — hidden on drafts since there's no process to apply to -->
                 <div v-if="(!isDraft && hasDropdownsChanged) || startupSettingsWarning || idleSettingsWarning" class="settings-panel-actions">
                     <div v-if="!isDraft && hasDropdownsChanged" class="settings-panel-links">
-                        <a class="settings-action-link" @click.prevent="restoreSettings">
-                            <wa-icon name="xmark"></wa-icon>
+                        <button type="button" class="settings-action-link" @click="discardSettings">
+                            <wa-icon name="xmark" aria-hidden="true"></wa-icon>
                             {{ $t('session.agentSettings.popover.discard') }}
-                        </a>
+                        </button>
                     </div>
                     <wa-callout v-if="!isDraft && hasDropdownsChanged" variant="brand" class="settings-info-callout">
                         <wa-icon name="circle-info" slot="icon"></wa-icon>
@@ -843,6 +842,10 @@ onBeforeUnmount(() => {
 }
 
 .settings-action-link {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
     font-size: var(--wa-font-size-s);
     color: var(--wa-color-brand-60);
     cursor: pointer;
@@ -852,6 +855,10 @@ onBeforeUnmount(() => {
     gap: var(--wa-space-3xs);
     &:hover {
         text-decoration: underline;
+    }
+    &:focus-visible {
+        outline: var(--wa-focus-ring);
+        outline-offset: var(--wa-focus-ring-offset);
     }
 }
 

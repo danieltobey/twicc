@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { computed, defineComponent, h, nextTick, ref } from 'vue'
 import { compileComponent, descendants, makeRenderer } from '../../../tests/helpers/scrollerComponentHarness.js'
-import { buildContextWindowChoices } from '../../utils/contextWindowChoices.js'
+import { buildContextWindowChoices, contextWindowLabel } from '../../utils/contextWindowChoices.js'
 
 const SegmentedControl = defineComponent({
     props: ['modelValue', 'options'],
@@ -17,6 +17,7 @@ const SegmentedControl = defineComponent({
 })
 const ContextWindowOptions = compileComponent(new URL('./ContextWindowOptions.vue', import.meta.url), {
     '../ui/SegmentedControl.vue': SegmentedControl,
+    '../../utils/contextWindowChoices.js': { contextWindowLabel },
 })
 
 function mountChoices(model, modelWindows, defaultSize) {
@@ -28,10 +29,14 @@ function mountChoices(model, modelWindows, defaultSize) {
         isChoiceDisabled: (_, value, context) => !modelWindows[context.effectiveModel].includes(value),
         isFieldDisabled: (_, context) => context.isStarting || context.isContextMaxForced,
         getFieldHelpText: () => 'Forced by token usage',
+        getChoiceLabel: (_, size) => size === 1_000_000 ? '1M' : `${size / 1000}K`,
     }
+    const session = ref({ draft: false })
     const selectedModel = ref(model)
+    const activeModel = ref(model)
     const selectedEffort = ref('medium')
     const selectedContextMax = ref(null)
+    const activeContextMax = ref(null)
     const isStarting = ref(false)
     const isContextMaxForced = ref(false)
     const contextWindow = computed(() => buildContextWindowChoices(helpers, {
@@ -43,13 +48,17 @@ function mountChoices(model, modelWindows, defaultSize) {
     }, defaultSize))
     const { renderer, root } = makeRenderer()
     const app = renderer.createApp(ContextWindowOptions, {
-        settings: { contextWindow, isStarting, selectedContextMax },
+        settings: {
+            session, providerHelpers: ref(helpers), contextWindow, isStarting,
+            selectedModel, activeModel, selectedContextMax, activeContextMax,
+        },
     })
     app.mount(root)
     return {
-        app, root, registry, selectedModel, selectedEffort, selectedContextMax, isStarting, isContextMaxForced,
+        app, root, registry, session, selectedModel, selectedEffort, selectedContextMax, isStarting, isContextMaxForced,
         segment: () => descendants(root, node => node.type === 'segments')[0]?.props,
         fixed: () => descendants(root, node => node.props.class === 'context-window-fixed')[0]?.text,
+        pending: () => descendants(root, node => node.props.class === 'context-window-pending')[0],
     }
 }
 
@@ -74,6 +83,27 @@ test('window selection stages only context and follows the existing model select
     await nextTick()
     assert.equal(segment(), undefined)
     assert.equal(fixed(), '200000')
+})
+
+test('the picker shows the configured and staged windows until the change is discarded', async t => {
+    const fixture = mountChoices('sonnet', { sonnet: [200_000, 1_000_000] }, 200_000)
+    t.after(() => fixture.app.unmount())
+    assert.equal(fixture.pending(), undefined)
+
+    fixture.segment().choose('1000000')
+    await nextTick()
+    assert.deepEqual(fixture.pending().children.filter(node => node.type === 'span').map(node => node.text),
+        ['Configured window: 200K', 'Pending window: 1M'])
+
+    fixture.selectedContextMax.value = null
+    await nextTick()
+    assert.equal(fixture.pending(), undefined)
+
+    fixture.session.value.draft = true
+    fixture.segment().choose('1000000')
+    await nextTick()
+    assert.equal(fixture.segment().selected, '1000000')
+    assert.equal(fixture.pending(), undefined)
 })
 
 test('startup and the usage safeguard lock the compatible choices', async t => {

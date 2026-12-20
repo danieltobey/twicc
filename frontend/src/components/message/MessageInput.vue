@@ -192,7 +192,6 @@ const providerLabel = computed(() => getProviderLabel(session.value?.provider))
 // and border. The summary drops items whole to fit in it, so the chip always has
 // the width of what it shows.
 const settingsSlotRef = ref(null)
-const agentSettingsPopoverRef = ref(null)
 const settingsSummaryWidth = ref(null)
 function measureSettingsSlot() {
     const slot = settingsSlotRef.value
@@ -2139,15 +2138,8 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                 </div>
                 <!-- Fork (F27): how full the context window is, beside the settings chip. It is a sibling of
                      the slot, not inside it, so the chip's measured room (the slot's width) is unchanged. -->
-                <ContextUsageRing
-                    :key="sessionId"
-                    :settings="settings"
-                    :button-label="buttonLabel"
-                    :sending-locked="sendingLocked"
-                    @open-model-picker="agentSettingsPopoverRef?.openModelPicker()"
-                />
+                <ContextUsageRing :key="sessionId" :session-id="sessionId" />
                 <AgentSettingsPopover
-                    ref="agentSettingsPopoverRef"
                     :for="settingsButtonId"
                     :session="session"
                     :settings="settings"
