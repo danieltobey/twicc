@@ -44,11 +44,12 @@ const hasApproveMenu = computed(() => canPersistSession.value || canPersistAlway
 
 const toolTitle = computed(() => meta.value.tool_title)
 const toolDescription = computed(() => meta.value.tool_description)
-const explanation = computed(() =>
+const suppliedExplanation = computed(() =>
     (typeof input.value.reason === 'string' && input.value.reason.trim()) ||
-    (typeof toolDescription.value === 'string' && toolDescription.value.trim()) ||
-    permissionSummaryText(t, { provider: 'codex', tool: 'mcpToolCall', input: input.value }),
+    (typeof toolDescription.value === 'string' && toolDescription.value.trim()) || '',
 )
+const explanation = computed(() => suppliedExplanation.value ||
+    permissionSummaryText(t, { provider: 'codex', tool: 'mcpToolCall', input: input.value }))
 // Pre-rendered params: [{name, value, displayName}] — preferred display.
 // Malformed (null / non-object) entries are dropped so they can't throw at render.
 const paramsDisplay = computed(() => {
@@ -101,7 +102,7 @@ usePendingRequestSubmitShortcut((e) => {
 <template>
     <div v-scroll-shadow class="mcp-approval-body">
         <div class="codex-pending-section">
-            <PermissionExplanation :text="explanation" />
+            <PermissionExplanation :text="explanation" :generated="!suppliedExplanation" />
             <div class="codex-pending-summary">
                 <span class="codex-summary-label">{{ $t('session.approval.mcpToolCall') }}</span>
                 <wa-badge variant="neutral">

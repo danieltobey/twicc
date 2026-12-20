@@ -1,5 +1,6 @@
 """User-directed async messages use stable ids across ingestion and reload."""
 import asyncio
+from datetime import UTC, datetime
 from queue import Empty, Queue
 
 import orjson
@@ -27,6 +28,9 @@ def delivery(identifier, text):
 
 @pytest.mark.django_db(transaction=True)
 def test_live_reload_and_indexed_hydration(tmp_path):
+    from django.db.migrations.recorder import MigrationRecorder
+    MigrationRecorder.Migration.objects.filter(app='core', name='0202_sessionitem_async_message').update(
+        applied=datetime(2026, 12, 19, tzinfo=UTC))
     project = Project.objects.create(id='async-messages-project')
     session = Session.objects.create(id='async-messages-session', project=project, provider=Provider.CODEX)
     records = [call('call_a', 'Question'), delivery('call_a', 'Canonical question'),
@@ -45,9 +49,9 @@ def test_live_reload_and_indexed_hydration(tmp_path):
     response = asyncio.run(client.get(f'/api/projects/{project.id}/sessions/{session.id}/async-messages/'))
     assert response.status_code == 200
     assert response.json()['messages'] == [
-        {'id': 'call_a', 'text': 'Canonical question', 'line_num': 1, 'source': 'delivery'},
-        {'id': 'call_b', 'text': 'Question', 'line_num': 3, 'source': 'call'},
-        {'id': 'call_c', 'text': 'Informational update', 'line_num': 4, 'source': 'delivery'},
+        {'id': 'call_a', 'text': 'Canonical question', 'line_num': 1, 'source': 'delivery', 'pin_eligible': True, 'resolved': False},
+        {'id': 'call_b', 'text': 'Question', 'line_num': 3, 'source': 'call', 'pin_eligible': True, 'resolved': False},
+        {'id': 'call_c', 'text': 'Informational update', 'line_num': 4, 'source': 'delivery', 'pin_eligible': True, 'resolved': False},
     ]
     session.items.update(async_message_id=None, async_message_source=None)
     queue = Queue()
@@ -113,3 +117,74 @@ def test_native_async_sdk_item_neither_streams_nor_marks_final():
     asyncio.run(run())
     agent._broadcast_stream_event.assert_not_awaited()
     assert not agent._completion_finals
+
+
+def user_reply(text):
+    return {'timestamp': '2026-12-20T12:00:02Z', 'type': 'event_msg', 'payload': {
+        'type': 'item_completed', 'item': {'type': 'UserMessage', 'id': 'user-id',
+                                         'content': [{'type': 'text', 'text': text}]}}}
+
+
+def test_targeted_reply_parser_requires_genuine_nonempty_exact_envelope():
+    from twicc.providers.codex.async_messages import async_message_reply
+    envelope = 'Replying to your asynchronous message (call_a):\n\n> Line one\n> Line two\n\nYes'
+    assert async_message_reply(user_reply(envelope)) == 'call_a'
+    wrapped = '::: Answers to your questions\n\n**Question:** Choice\n\n**Answer:** Yes\n\n:::\n\n' + envelope
+    assert async_message_reply(user_reply(wrapped)) == 'call_a'
+    assert async_message_reply(user_reply(envelope.rsplit('Yes', 1)[0] + '  ')) is None
+    assert async_message_reply(user_reply('prefix\n' + envelope)) is None
+    assert async_message_reply(user_reply('Replying to your asynchronous message (call_a):\n\nYes')) is None
+    spoof = user_reply(envelope)
+    spoof['twiccOriginalContent'] = {'content': 'internal'}
+    assert async_message_reply(spoof) is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_cutoff_earliest_source_and_durable_reply_after_recompute(tmp_path):
+    from django.db.migrations.recorder import MigrationRecorder
+    cutoff = datetime(2026, 12, 20, 12, tzinfo=UTC)
+    migration = MigrationRecorder.Migration.objects.filter(app='core', name='0202_sessionitem_async_message')
+    migration.update(applied=cutoff)
+    project = Project.objects.create(id='f48-correction-project')
+    session = Session.objects.create(id='f48-correction-session', project=project, provider=Provider.CODEX)
+    old = call('old', 'Old question')
+    old['timestamp'] = '2026-12-20T11:59:59Z'
+    old_late_delivery = delivery('old', 'Old canonical')
+    undated = call('undated', 'Unknown time')
+    undated.pop('timestamp')
+    new = call('new', 'Update without question mark')
+    new['timestamp'] = '2026-12-20T12:00:01Z'
+    other = call('other', 'Still open')
+    other['timestamp'] = '2026-12-20T12:00:01Z'
+    other_delivery = delivery('other', 'Still open canonical')
+    other_delivery.pop('timestamp')
+    answer = user_reply('::: Answers to your questions\n\n**Question:** Q\n\n**Answer:** A\n\n:::\n\n'
+                        'Replying to your asynchronous message (new):\n\n> Update without question mark\n\nOK')
+    path = tmp_path / 'rollout.jsonl'
+    path.write_bytes(b''.join(orjson.dumps(row) + b'\n' for row in [old, old_late_delivery, undated, new, other, answer, other_delivery]))
+    compute = CodexSessionCompute()
+    drain_live_sync(compute, session, path)
+    assert session.items.get(line_num=6).async_message_reply_to == 'new'
+    client = AsyncClient()
+    url = f'/api/projects/{project.id}/sessions/{session.id}/async-messages/'
+    def snapshot():
+        response = asyncio.run(client.get(url))
+        assert response.status_code == 200
+        return {row['id']: row for row in response.json()['messages']}
+    result = snapshot()
+    assert not result['old']['pin_eligible']
+    assert not result['undated']['pin_eligible']
+    assert result['new']['pin_eligible'] and result['new']['resolved']
+    assert result['other']['pin_eligible'] and not result['other']['resolved']
+    assert result['other']['text'] == 'Still open canonical'
+    session.items.update(async_message_reply_to=None)
+    queue = Queue()
+    compute.compute_session_metadata(session.id, queue, run_id=0)
+    while True:
+        try:
+            update = orjson.loads(queue.get_nowait())
+        except Empty:
+            break
+        if update.get('type') == 'session_complete':
+            compute.apply_session_complete(update)
+    assert snapshot()['new']['resolved']

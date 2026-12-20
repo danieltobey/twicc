@@ -401,7 +401,7 @@ const pendingRequest = computed(() => pendingRequests.value[0] || null)
 // its form.
 const hasPendingRequest = computed(() => pendingRequests.value.length > 0)
 const pinnedAsyncMessages = computed(() => props.parentSessionId ? [] : asyncMessagePins.visible(
-    props.sessionId, store.getCodexAsyncMessages(props.sessionId),
+    props.sessionId, store.getCodexAsyncMessagePins(props.sessionId),
 ))
 const showAsyncMessagePins = computed(() => !hasPendingRequest.value && pinnedAsyncMessages.value.length > 0)
 const asyncMessageReplyId = ref(null)

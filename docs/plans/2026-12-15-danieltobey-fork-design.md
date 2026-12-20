@@ -748,7 +748,11 @@ The fallback applies to items 2 and 4 above.
 1. Show a short description above the action details on every Claude and
    Codex tool approval. Prefer the agent's description when available.
 2. Otherwise describe the action and target using reliable request fields,
-   such as a file to edit or a host to contact. For opaque commands or
+   such as a file to edit or a host to contact. For a single literal `rm`
+   command, including one inside a simple `bash -lc` wrapper, name the
+   deletion target and explain recursive deletion and suppressed prompts
+   when requested. Keep the exact path visible. Never execute or expand
+   command text to infer its meaning. For opaque commands or
    unknown tools, identify the executable or tool and state when its effects
    are unknown. Never infer safety or invent a purpose.
 3. Preserve the exact request details, editing and approval controls. Keep
@@ -758,6 +762,13 @@ The fallback applies to items 2 and 4 above.
 Verify both providers with and without supplied text, including blank
 descriptions, file changes, compound shell commands and unknown tools.
 Check that editing a command cannot leave a stale explanation visible.
+Verify wrapped `rm -rf --`, quoted paths with spaces, and a plain file
+removal. Compound commands, substitutions, globs and unsupported flags
+must not get a misleading single-target summary.
+
+Verified 2026-12-20 with simulated Claude and Codex prompts in Chromium.
+All 25 removal checks and 16 prior approval cases passed. Generated
+summaries preserve complete paths even with periods and repeated spaces.
 
 Verified 2026-12-20 in 16 desktop Chromium cases using simulated provider
 requests, including Claude edits and Codex structured reads, mixed commands,
@@ -894,8 +905,10 @@ visible copy inside a collapsed tool group, leaving the user unaware of it.
    the corresponding `send_message_to_user_async` call is available, show its
    message text. Match by call ID so live events and saved records produce
    one bubble even when the same text is sent again under a different ID.
-3. Pin every user-directed asynchronous question and update regardless of
-   punctuation. Ordinary commentary stays under F40. Place the pins below
+3. Pin only new, unanswered user-directed asynchronous questions and updates
+   regardless of punctuation. Messages predating the first F48 installation
+   remain in the transcript only, including after backfill or a fresh browser
+   visit. Ordinary commentary stays under F40. Place the pins below
    the activity indicator, directly above the input at its width, using the
    F11 permission layout. Reserve space so the panel
    stays visible as messages arrive or the user scrolls. Preserve F23 bottom
@@ -913,10 +926,21 @@ visible copy inside a collapsed tool group, leaving the user unaware of it.
    structured question widgets retain their behavior.
 
 No new settings or changes to agent instructions. Reply quotes the selected
-message and includes its call ID with the outgoing text. Cleared IDs are
-stored per chat in the current browser and origin. Previously recorded async
-messages can appear as pins after the one-time Codex history recomputation
-or in another browser. Ordinary final answers do not generate pins.
+message and includes its call ID with the outgoing text. A successful
+targeted reply resolves the matching pin for that chat across browsers.
+Dismissal stays local to the current browser and origin. Ordinary final
+answers do not generate pins.
+
+Revision requested 2026-12-20. Verify an upgrade with old questions, a new
+unanswered question received while the chat is closed, a targeted answer
+in a second browser and a fresh history recompute. Only the new unanswered
+message should appear as a pin until answered. Preserve all transcript text.
+
+Verified 2026-12-20 with backend tests and separate desktop and narrow
+Chromium simulations. The earliest valid source row determines eligibility
+using its original timestamp and migration 0202's application time. Missing
+timestamps stay transcript-only. Later delivery text can still replace the
+displayed body. Targeted replies survive reload in a fresh browser.
 
 Verify with a question between two tool calls and a later final reply. Check
 that the question appears once with details collapsed, remains readable

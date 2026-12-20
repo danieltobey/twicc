@@ -7,7 +7,7 @@ export function applySessionItemsAdded(store, message) {
     }
     if (store.areSessionItemsFetched(message.session_id)) {
         store.addSessionItems(message.session_id, message.items, message.updated_metadata)
-    } else if (message.items?.some(item => item.async_message_id)) {
+    } else if (message.items?.some(item => item.async_message_id || item.async_message_reply_to)) {
         // A live delivery can arrive while the transcript is still opening.
         store.noteCodexAsyncMessageItems(message.session_id, message.items)
     }

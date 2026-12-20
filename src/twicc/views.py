@@ -1566,27 +1566,41 @@ async def session_async_messages(request, project_id, session_id, parent_session
         return JsonResponse({"messages": []})
 
     def read():
+        from django.db.migrations.recorder import MigrationRecorder
         from twicc.providers.codex.async_messages import async_message
 
-        rows = list(SessionItem.objects.filter(session_id=session_id, async_message_id__isnull=False)
-                    .order_by('line_num').defer('content'))
-        load_current(rows)
-        messages = {}
-        for row in rows:
-            try:
-                parsed = orjson.loads(effective_current(row))
-            except orjson.JSONDecodeError:
-                continue
-            value = async_message(parsed) if isinstance(parsed, dict) else None
-            if value is None:
-                continue
-            identifier, source, text = value
-            previous = messages.get(identifier)
-            if previous is None:
-                messages[identifier] = {'id': identifier, 'text': text, 'line_num': row.line_num, 'source': source}
-            elif source == 'delivery' and previous['source'] != 'delivery':
-                previous.update(text=text, source=source)
-        return list(messages.values())
+        with transaction.atomic():
+            cutoff = (MigrationRecorder.Migration.objects.filter(app='core', name='0202_sessionitem_async_message')
+                      .values_list('applied', flat=True).first())
+            rows = list(SessionItem.objects.filter(session_id=session_id, async_message_id__isnull=False)
+                        .order_by('line_num').defer('content'))
+            load_current(rows)
+            messages = {}
+            for row in rows:
+                try:
+                    parsed = orjson.loads(effective_current(row))
+                except orjson.JSONDecodeError:
+                    continue
+                value = async_message(parsed) if isinstance(parsed, dict) else None
+                if value is None:
+                    continue
+                identifier, source, text = value
+                previous = messages.get(identifier)
+                if previous is None:
+                    messages[identifier] = {
+                        'id': identifier, 'text': text, 'line_num': row.line_num, 'source': source,
+                        'pin_eligible': bool(cutoff and row.timestamp and row.timestamp > cutoff), 'resolved': False,
+                    }
+                elif source == 'delivery' and previous['source'] != 'delivery':
+                    previous.update(text=text, source=source)
+            if messages:
+                replies = (SessionItem.objects.filter(session_id=session_id, async_message_reply_to__isnull=False)
+                           .values_list('line_num', 'async_message_reply_to'))
+                for line_num, identifier in replies:
+                    message = messages.get(identifier)
+                    if message and line_num > message['line_num']:
+                        message['resolved'] = True
+            return list(messages.values())
 
     return JsonResponse({'messages': await sync_to_async(read)()})
 

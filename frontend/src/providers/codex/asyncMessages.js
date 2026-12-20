@@ -53,6 +53,44 @@ export function mergeCodexAsyncMessages(previous, incoming) {
     return changed ? [...byId.values()].sort((a, b) => a.line_num - b.line_num) : previous
 }
 
+/** Merge only server evidence. An older HTTP result cannot reopen a reply we observed live. */
+export function mergeCodexAsyncPinEvidence(previous, messages = [], replyItems = []) {
+    let next = previous
+    function update(id, evidence) {
+        if (next === previous) next = new Map(previous)
+        next.set(id, evidence)
+    }
+    for (const message of messages) {
+        if (typeof message?.id !== 'string' || !message.id || typeof message.pin_eligible !== 'boolean'
+            || !Number.isSafeInteger(message.line_num) || message.line_num < 1) continue
+        const before = next?.get(message.id)
+        const earlier = before?.line == null || message.line_num < before.line
+        const sameLine = before?.line === message.line_num
+        const line = earlier ? message.line_num : before.line
+        const eligible = earlier ? message.pin_eligible : before.eligible && (!sameLine || message.pin_eligible)
+        const resolved = !!(before?.resolved || message.resolved === true)
+        if (before?.line !== line || before?.eligible !== eligible || before?.resolved !== resolved) {
+            update(message.id, { ...before, line, eligible, resolved })
+        }
+    }
+    for (const item of replyItems) {
+        const id = item.async_message_reply_to
+        if (typeof id !== 'string' || !id || !Number.isSafeInteger(item.line_num) || item.line_num < 1) continue
+        const before = next?.get(id)
+        if (item.line_num > (before?.replyLine ?? 0)) update(id, { ...before, replyLine: item.line_num })
+    }
+    return next
+}
+
+export function openCodexAsyncMessagePins(messages, evidence) {
+    if (!evidence?.size) return EMPTY_ASYNC_MESSAGES
+    return messages.filter(message => {
+        const state = evidence.get(message.id)
+        return state?.eligible === true && state.line === message.line_num
+            && !state.resolved && !(state.replyLine > state.line)
+    })
+}
+
 const fallbackPayloads = new WeakMap()
 
 /** Adapt a call-only or unloaded row to the ordinary Codex assistant renderer. */

@@ -83,7 +83,7 @@ usePendingRequestSubmitShortcut((event) => {
 <template>
     <div v-scroll-shadow class="auto-review-denial-body">
         <div class="denial-section">
-            <PermissionExplanation :text="explanation" />
+            <PermissionExplanation :text="explanation" generated />
             <div class="denial-summary">
                 <span class="summary-label">{{ $t('session.autoReview.denied') }}</span>
                 <wa-badge variant="neutral">{{ actionLabel }}</wa-badge>

@@ -46,3 +46,26 @@ test('missing or blank permission explanations render as empty', () => {
     }
     assert.equal(formatPermissionExplanation('List the project files'), 'List the project files')
 })
+
+test('literal removal summaries preserve target and requested options', () => {
+    const summary = (command, provider = 'codex') => permissionSummary({
+        provider, tool: provider === 'codex' ? 'commandExecution' : 'Bash', input: { command },
+    })
+    assert.deepEqual(summary("/bin/bash -lc 'rm -rf -- /tmp/fixture'"),
+        { key: 'removeRecursiveForce', params: { path: '/tmp/fixture' } })
+    assert.deepEqual(summary(`/bin/bash -lc 'rm -rf -- "/tmp/a b"'`),
+        { key: 'removeRecursiveForce', params: { path: '/tmp/a b' } })
+    assert.deepEqual(summary("rm -- 'file with spaces'", 'claude'),
+        { key: 'remove', params: { path: 'file with spaces' } })
+    assert.deepEqual(summary('rm --recursive --force -- /tmp/a'),
+        { key: 'removeRecursiveForce', params: { path: '/tmp/a' } })
+    assert.deepEqual(summary('rm -r /tmp/a'), { key: 'removeRecursive', params: { path: '/tmp/a' } })
+    assert.deepEqual(summary('rm -f /tmp/a'), { key: 'removeForce', params: { path: '/tmp/a' } })
+    for (const command of [
+        'rm -rf /tmp/a && echo done', 'rm -rf /tmp/*', 'rm -rf "$TARGET"',
+        'rm -rf $(pwd)', 'rm -rf /tmp/a /tmp/b', 'rm -i /tmp/a',
+        'rm -rf /tmp/a > /tmp/log', "bash -lc 'rm -rf /tmp/a; echo done'",
+        "rm 'unterminated", 'rm -rf ~/a', 'bash -lc "rm -rf /tmp/a" extra',
+        'rm\u00a0-rf -- /tmp/a', 'rm\f-rf -- /tmp/a', 'rm #comment',
+    ]) assert.ok(!summary(command).key.startsWith('remove'), command)
+})

@@ -4,9 +4,10 @@ import { formatPermissionExplanation } from '../../../../../utils/permissionExpl
 
 const props = defineProps({
     text: { type: String, default: '' },
+    generated: { type: Boolean, default: false },
 })
 
-const explanation = computed(() => formatPermissionExplanation(props.text))
+const explanation = computed(() => props.generated ? props.text : formatPermissionExplanation(props.text))
 </script>
 
 <template>
@@ -16,7 +17,7 @@ const explanation = computed(() => formatPermissionExplanation(props.text))
 <style scoped>
 .permission-explanation {
     margin: 0 0 var(--wa-space-xs);
-    white-space: normal;
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
 </style>

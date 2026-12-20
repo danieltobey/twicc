@@ -84,7 +84,7 @@ function makeStore({ fetches = [], overrides = {} } = {}) {
             sessions: { root: { itemsFetched: true } },
             sessionExpandedGroups: {}, sessionDebugOverride: {}, sessionInternalExpandedGroups: {}, sessionVisualItems: {},
             visualItemCache: {}, workingToolVisibility: {}, workingTools: {}, optimisticMessages: {}, midTurnMessages: {}, workflowLinks: {}, toolStates: {}, liveItems: {}, openDetails: {},
-            streamingBlocks: {}, codexAsyncMessages: {},
+            streamingBlocks: {}, codexAsyncMessages: {}, codexAsyncPinEvidence: {},
         },
         sessions: { root: { id: 'root', project_id: 'p', provider: 'claude_code', last_started_at: T0, last_stopped_at: null } },
         processStates: { root: { state: PROCESS_STATE.ASSISTANT_TURN, started_at: unix(T0) } },
@@ -360,15 +360,22 @@ test('Store lifetime: unloadSession(root) drops the root run states and interact
     assert.deepEqual(Object.keys(store.localState.agentInteractions), ['root2'])
 })
 
-test('unloading a session drops its Codex async messages and aborts their pending hydration', () => {
+test('unloading a session drops its Codex async messages and pin evidence and aborts only its hydration', () => {
     const controller = new AbortController()
-    const codexAsyncMessagesInFlight = new Map([['root', { controller }]])
+    const otherController = new AbortController()
+    const codexAsyncMessagesInFlight = new Map([['root', { controller }], ['other', { controller: otherController }]])
     const store = makeStore({ overrides: { codexAsyncMessagesInFlight } })
     store.localState.codexAsyncMessages = { root: [{ id: 'call_root' }], other: [{ id: 'call_other' }] }
+    const rootEvidence = new Map([['call_root', { line: 4, eligible: true, resolved: false, replyLine: 8 }]])
+    const otherEvidence = new Map([['call_other', { line: 3, eligible: true, resolved: false }]])
+    store.localState.codexAsyncPinEvidence = { root: rootEvidence, other: otherEvidence }
     store.unloadSession('root')
     assert.equal(controller.signal.aborted, true)
     assert.equal(codexAsyncMessagesInFlight.has('root'), false)
+    assert.equal(otherController.signal.aborted, false)
+    assert.equal(codexAsyncMessagesInFlight.has('other'), true)
     assert.deepEqual(store.localState.codexAsyncMessages, { other: [{ id: 'call_other' }] })
+    assert.deepEqual(store.localState.codexAsyncPinEvidence, { other: otherEvidence })
 })
 test('Store lifetime: applyAgentRunState for a root whose items are not loaded removes any synthetic state and sets none', () => {
     const store = makeStore()

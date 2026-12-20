@@ -282,7 +282,7 @@ onBeforeUnmount(() => {
             @submit="emit('submit', $event)"
         />
         <template v-else>
-            <PermissionExplanation :text="explanation" />
+            <PermissionExplanation :text="explanation" :generated="!reason.trim()" />
             <!-- commandExecution rich body (also the apply_patch-via-shell fallback) -->
             <template v-if="showCommandBody">
                 <div class="codex-pending-section">
@@ -569,6 +569,7 @@ onBeforeUnmount(() => {
 }
 
 .codex-summary-code {
+    white-space: pre-wrap;
     font-family: var(--wa-font-family-mono);
     font-size: var(--wa-font-size-s);
     background: var(--wa-color-neutral-fill-quiet);

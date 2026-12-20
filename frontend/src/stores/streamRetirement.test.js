@@ -71,6 +71,7 @@ test('a Codex async call retires its streaming mirror and rejects late starts fo
     f.store.noteCodexAsyncMessageItems = (sessionId, items) => {
         f.store.localState.codexAsyncMessages[sessionId] = items.map(row => ({ id: row.async_message_id }))
     }
+    f.store.loadCodexAsyncMessagesForItems = () => {}
     const call = { line_num: 1, kind: 'assistant_message', async_message_id: id, async_message_source: 'call',
         content: JSON.stringify({ type: 'response_item', payload: { type: 'function_call', call_id: id } }) }
     f.store.addSessionItems(f.sessionId, [call])

@@ -1,8 +1,38 @@
 """User-directed Codex async messages, distinct from structured question widgets."""
 
 import orjson
+import re
 
-from .canonical import agent_message_text, completed_item
+from .canonical import agent_message_text, completed_item, user_message_text
+
+
+_STRUCTURED_ANSWERS = re.compile(r'\A(:{3,}) Answers to your questions\n\n.*?\n\n\1\n\n', re.DOTALL)
+_TARGETED_REPLY = re.compile(
+    r'\AReplying to your asynchronous message \(([^)\n]+)\):\n\n(?:> [^\n]*\n)+\n(.*)\Z',
+    re.DOTALL,
+)
+
+
+def async_message_reply(record: dict) -> str | None:
+    """Recognize an actual user reply in the exact F48 envelope, not quoted text alone."""
+    item = completed_item(record)
+    if not item or item.get('type') != 'UserMessage':
+        return None
+    from .async_questions import classify_user_text
+
+    if classify_user_text(record) != 'human':
+        return None
+    text = user_message_text(record)
+    if not text:
+        return None
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    wrapper = _STRUCTURED_ANSWERS.match(text)
+    if wrapper:
+        text = text[wrapper.end():]
+    match = _TARGETED_REPLY.fullmatch(text)
+    if not match or not match.group(1).strip() or not match.group(2).strip():
+        return None
+    return match.group(1)
 
 
 def async_message(record: dict) -> tuple[str, str, str] | None:

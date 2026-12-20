@@ -83,7 +83,7 @@ import {
     restoreStagedAsyncQuestionSend,
 } from '../utils/draftStorage'
 import { createAsyncQuestionActions } from '../utils/asyncQuestionState'
-import { EMPTY_ASYNC_MESSAGES, mergeCodexAsyncMessages, readCodexAsyncMessage } from '../providers/codex/asyncMessages.js'
+import { EMPTY_ASYNC_MESSAGES, mergeCodexAsyncMessages, mergeCodexAsyncPinEvidence, openCodexAsyncMessagePins, readCodexAsyncMessage } from '../providers/codex/asyncMessages.js'
 import {
     applyUnavailableRefusal, captureRefusalTarget, getSessionUnavailableReason, noteUnavailableReasonUpdate,
 } from '../utils/sessionAvailability.js'
@@ -786,6 +786,7 @@ export const useDataStore = defineStore('data', {
             // { sessionId: [{ lineNum, isGroupHead?, isExpanded? }, ...] }
             sessionVisualItems: {},
             codexAsyncMessages: {}, // sessionId -> sparse, ordered Codex deliveries
+            codexAsyncPinEvidence: {}, // sessionId -> cutoff and reply evidence by Codex call ID
 
             // Visual item reference cache - used to stabilize object references
             // across recomputes so Vue skips re-renders for unchanged items.
@@ -1672,6 +1673,10 @@ export const useDataStore = defineStore('data', {
 
         getCodexAsyncMessages: (state) => (sessionId) =>
             state.localState.codexAsyncMessages[sessionId] || EMPTY_ASYNC_MESSAGES,
+
+        getCodexAsyncMessagePins: (state) => (sessionId) =>
+            openCodexAsyncMessagePins(state.localState.codexAsyncMessages[sessionId] || EMPTY_ASYNC_MESSAGES,
+                state.localState.codexAsyncPinEvidence[sessionId]),
 
         getAsyncQuestionDraft: (state) => (sessionId) =>
             state.localState.asyncQuestionDrafts[sessionId] || null,
@@ -2688,9 +2693,12 @@ export const useDataStore = defineStore('data', {
 
                 // Place item at correct index
                 targetArray[index] = item
-                if (item.async_message_id) (asyncItems ||= []).push(item)
+                if (item.async_message_id || item.async_message_reply_to) (asyncItems ||= []).push(item)
             }
-            if (asyncItems) this.noteCodexAsyncMessageItems(sessionId, asyncItems)
+            if (asyncItems) {
+                this.noteCodexAsyncMessageItems(sessionId, asyncItems)
+                if (recompute) this.loadCodexAsyncMessagesForItems(sessionId, asyncItems)
+            }
 
             // Extending jumped over lines this batch may not fill (typical after
             // a reconnect: the broadcasts for those lines were lost during the
@@ -3342,6 +3350,13 @@ export const useDataStore = defineStore('data', {
 
         noteCodexAsyncMessageItems(sessionId, items) {
             this.mergeCodexAsyncMessageRecords(sessionId, items.map(readCodexAsyncMessage).filter(Boolean))
+            this.noteCodexAsyncPinEvidence(sessionId, [], items)
+        },
+
+        noteCodexAsyncPinEvidence(sessionId, messages, replies = []) {
+            const previous = this.localState.codexAsyncPinEvidence[sessionId]
+            const next = mergeCodexAsyncPinEvidence(previous, messages, replies)
+            if (next !== previous) this.localState.codexAsyncPinEvidence[sessionId] = next
         },
 
         mergeCodexAsyncMessageRecords(sessionId, messages) {
@@ -3352,30 +3367,55 @@ export const useDataStore = defineStore('data', {
             return true
         },
 
-        // Only indexed messages missing from the opening window need a history fetch.
-        // Keep it off the opening-window critical path and merge live arrivals.
+        loadCodexAsyncMessagesForItems(sessionId, items) {
+            if (!items.some(item => item.async_message_id)) return
+            const session = this.getSession(sessionId)
+            if (!session?.project_id) return
+            const baseUrl = session.parent_session_id
+                ? `/api/projects/${session.project_id}/sessions/${session.parent_session_id}/subagent/${sessionId}`
+                : `/api/projects/${session.project_id}/sessions/${sessionId}`
+            this.loadCodexAsyncMessages(baseUrl, sessionId, items)
+        },
+
+        // Fetch sparse history when either an async body or its pin eligibility is
+        // unknown. A live record may be the second half of a pre-install message.
         async loadCodexAsyncMessages(baseUrl, sessionId, metadata) {
-            const pending = codexAsyncMessagesInFlight.get(sessionId)
-            if (pending) return pending.promise
             const known = new Map(this.getCodexAsyncMessages(sessionId).map(message => [message.id, message]))
-            const needsBodies = metadata.some(item => {
-                if (!item.async_message_id) return false
+            const evidence = this.localState.codexAsyncPinEvidence[sessionId]
+            let requiredThrough = 0
+            for (const item of metadata) {
+                if (!item.async_message_id) continue
                 const message = known.get(item.async_message_id)
-                return !message || message.line_num > item.line_num
-                    || (item.async_message_source === 'delivery' && message.source !== 'delivery')
-            })
-            if (!needsBodies) return
+                const cutoffLine = evidence?.get(item.async_message_id)?.line
+                if (cutoffLine == null || cutoffLine > item.line_num || !message || message.line_num > item.line_num
+                    || (item.async_message_source === 'delivery' && message.source !== 'delivery')) {
+                    requiredThrough = Math.max(requiredThrough, item.line_num)
+                }
+            }
+            if (!requiredThrough) return
+            const pending = codexAsyncMessagesInFlight.get(sessionId)
+            if (pending) {
+                pending.requiredThrough = Math.max(pending.requiredThrough, requiredThrough)
+                return pending.promise
+            }
             const controller = new AbortController()
-            const entry = { controller }
+            const entry = { controller, requiredThrough }
             entry.promise = Promise.resolve().then(async () => {
                 try {
-                    const res = await apiFetch(`${baseUrl}/async-messages/`, {
-                        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-                    })
-                    if (!res.ok) return
-                    const { messages } = await res.json()
-                    if (controller.signal.aborted || !Array.isArray(messages)) return
-                    if (this.mergeCodexAsyncMessageRecords(sessionId, messages)) this.recomputeVisualItems(sessionId)
+                    // A marked line broadcast after a request began may be missing
+                    // from its snapshot. One coalesced follow-up covers the new tail.
+                    let requestedThrough
+                    do {
+                        requestedThrough = entry.requiredThrough
+                        const res = await apiFetch(`${baseUrl}/async-messages/`, {
+                            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+                        })
+                        if (!res.ok) return
+                        const { messages } = await res.json()
+                        if (controller.signal.aborted || !Array.isArray(messages)) return
+                        this.noteCodexAsyncPinEvidence(sessionId, messages)
+                        if (this.mergeCodexAsyncMessageRecords(sessionId, messages)) this.recomputeVisualItems(sessionId)
+                    } while (entry.requiredThrough > requestedThrough)
                 } catch (error) {
                     if (!controller.signal.aborted) console.warn('Failed to load Codex async messages:', error)
                 } finally {
@@ -4020,11 +4060,14 @@ export const useDataStore = defineStore('data', {
                 changed = true
             }
             let next = 1
+            let asyncReplies
             for (const m of metadata) {
                 for (; next < m.line_num; next++) fill(next, debugOnlyStub(next))
                 fill(m.line_num, metadataItem(m))
+                if (m.async_message_reply_to) (asyncReplies ||= []).push(m)
                 next = m.line_num + 1
             }
+            if (asyncReplies) this.noteCodexAsyncPinEvidence(sessionId, [], asyncReplies)
             for (; next <= lastLine; next++) fill(next, debugOnlyStub(next))
             if (changed) {
                 this.recomputeVisualItems(sessionId)
@@ -4044,6 +4087,7 @@ export const useDataStore = defineStore('data', {
             codexAsyncMessagesInFlight.get(sessionId)?.controller.abort()
             codexAsyncMessagesInFlight.delete(sessionId)
             delete this.localState.codexAsyncMessages[sessionId]
+            delete this.localState.codexAsyncPinEvidence[sessionId]
             // Read before the cleanup: an agent's own run state outlives its unload.
             const ownRun = this.localState.agentRunStates[sessionId]
             if (this.localState.sessions[sessionId]) {
@@ -5826,10 +5870,13 @@ export const useDataStore = defineStore('data', {
          */
         initSessionItemsFromMetadata(sessionId, metadata, { recompute = true, lastLine = 0 } = {}) {
             const items = []
+            let asyncReplies
             for (const m of metadata) {
                 while (items.length < m.line_num - 1) items.push(debugOnlyStub(items.length + 1))
                 items.push(metadataItem(m))
+                if (m.async_message_reply_to) (asyncReplies ||= []).push(m)
             }
+            if (asyncReplies) this.noteCodexAsyncPinEvidence(sessionId, [], asyncReplies)
             while (items.length < lastLine) items.push(debugOnlyStub(items.length + 1))
             this.sessionItems[sessionId] = items
 
@@ -5879,10 +5926,14 @@ export const useDataStore = defineStore('data', {
                     }
                     updatedItems.push(sessionItemsArray[index])
                     if (item.async_message_id) (asyncItems ||= []).push(sessionItemsArray[index])
+                    else if (item.async_message_reply_to) (asyncItems ||= []).push(item)
                 }
             }
 
-            if (asyncItems) this.noteCodexAsyncMessageItems(sessionId, asyncItems)
+            if (asyncItems) {
+                this.noteCodexAsyncMessageItems(sessionId, asyncItems)
+                if (recompute) this.loadCodexAsyncMessagesForItems(sessionId, asyncItems)
+            }
             this.clearOptimisticMessageIfMatched(sessionId, updatedItems)
             this.resolveMidTurnMessages(sessionId, updatedItems)
             this._retireStreamingBlocks(sessionId, updatedItems)

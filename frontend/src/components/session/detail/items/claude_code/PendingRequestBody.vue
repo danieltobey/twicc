@@ -412,11 +412,11 @@ const toolInput = computed(() =>
 )
 
 // The original description applies to the original command, not an edited draft.
-const explanation = computed(() => {
+const suppliedExplanation = computed(() => {
     const description = toolInput.value.description
-    const supplied = !isEditing.value && typeof description === 'string' ? description.trim() : ''
-    return supplied || permissionSummaryText(t, { provider: 'claude', tool: toolName.value, input: toolInput.value })
+    return !isEditing.value && typeof description === 'string' ? description.trim() : ''
 })
+const explanation = computed(() => suppliedExplanation.value || permissionSummaryText(t, { provider: 'claude', tool: toolName.value, input: toolInput.value }))
 
 // Overrides for JsonHumanView based on tool name, enriched with language from file path.
 // For tools like Write/Edit/NotebookEdit, detects the language from the file_path/notebook_path
@@ -1003,7 +1003,7 @@ usePendingRequestDraft({
     <template v-else-if="requestType === 'tool_approval'">
         <!-- Tool details -->
         <div v-scroll-shadow class="pending-request-details">
-            <PermissionExplanation :text="explanation" />
+            <PermissionExplanation :text="explanation" :generated="!suppliedExplanation" />
             <div class="tool-name-badge">
                 <wa-badge variant="neutral">{{ toolNameDisplay }}</wa-badge>
             </div>
@@ -1298,6 +1298,9 @@ usePendingRequestDraft({
 </template>
 
 <style scoped>
+:deep(.jhv-code) {
+    white-space: pre-wrap;
+}
 
 .pending-request-details {
     display: flex;

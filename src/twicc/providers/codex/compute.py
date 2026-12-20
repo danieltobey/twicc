@@ -4574,6 +4574,10 @@ class CodexSessionCompute(BaseSessionCompute):
         message = async_message(parsed_json)
         return (message[0], message[1]) if message else (None, None)
 
+    def async_message_reply(self, parsed_json: dict) -> str | None:
+        from .async_messages import async_message_reply
+        return async_message_reply(parsed_json)
+
     def compute_item_kind(self, parsed_json: dict) -> ItemKind | None:
         # NOTE: any change to this classification MUST bump
         # CODEX_COMPUTE_VERSION so existing sessions are recomputed.

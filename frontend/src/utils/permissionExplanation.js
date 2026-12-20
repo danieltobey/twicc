@@ -1,5 +1,58 @@
 const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' })
 
+// Accept only a deliberately small shell subset. Never expand or execute it.
+// Quotes group literal text; escapes, expansions and operators are rejected.
+function literalWords(text) {
+    if (typeof text !== 'string' || /[\\$`#\n\r]/.test(text)) return null
+    const words = []
+    let word = '', quote = '', started = false
+    for (const char of text) {
+        if (quote) {
+            if (char === quote) quote = ''
+            else word += char
+        } else if (char === "'" || char === '"') {
+            quote = char
+            started = true
+        } else if (char === ' ' || char === '\t') {
+            if (started) { words.push(word); word = ''; started = false }
+        } else {
+            if (/[;|&<>()\s\x00-\x1f\x7f]/.test(char)) return null
+            word += char
+            started = true
+        }
+    }
+    if (quote) return null
+    if (started) words.push(word)
+    return words
+}
+
+function literalRemoval(command) {
+    let words = literalWords(command)
+    if (!words?.length) return null
+    if (['bash', '/bin/bash', '/usr/bin/bash'].includes(words[0])) {
+        if (words.length !== 3 || !['-c', '-lc'].includes(words[1])) return null
+        words = literalWords(words[2])
+    }
+    if (!words?.length || !['rm', '/bin/rm', '/usr/bin/rm'].includes(words[0])) return null
+    let recursive = false, force = false, endOptions = false
+    const paths = []
+    for (const word of words.slice(1)) {
+        if (!endOptions && word === '--') { endOptions = true; continue }
+        if (!endOptions && word.startsWith('-')) {
+            if (word === '--recursive') recursive = true
+            else if (word === '--force') force = true
+            else if (/^-[rRf]+$/.test(word)) {
+                recursive ||= /[rR]/.test(word)
+                force ||= word.includes('f')
+            } else return null
+        } else paths.push(word)
+    }
+    // Even quoted glob characters are rejected: do not imply expansion or a
+    // broader footprint. Empty, control-character and dynamic paths are opaque.
+    if (paths.length !== 1 || !paths[0] || /[*?\[\]{}~\x00-\x1f\x7f]/.test(paths[0])) return null
+    return { key: `remove${recursive ? 'Recursive' : ''}${force ? 'Force' : ''}`, params: { path: paths[0] } }
+}
+
 export function formatPermissionExplanation(text) {
     if (typeof text !== 'string') return ''
 
@@ -15,7 +68,9 @@ export function permissionSummary({ provider, tool, input = {} }) {
     const data = input && typeof input === 'object' ? input : {}
     const value = (v) => typeof v === 'string' && v.trim() ? v.trim() : ''
     const commandSummary = (command) => {
-        const executable = value(command).match(/^\s*([\w./+-]+)(?=\s|$)/)?.[1]
+        const removal = literalRemoval(command)
+        if (removal) return removal
+        const executable = value(command).match(/^[ \t]*([\w./+-]+)(?=[ \t]|$)/)?.[1]
         return executable
             ? { key: 'commandExecutable', params: { executable } }
             : { key: 'commandUnknown' }
