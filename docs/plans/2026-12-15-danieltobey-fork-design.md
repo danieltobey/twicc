@@ -205,8 +205,9 @@ shown above the message box.
   bottom following and preserve the reading position when scrolled up.
   Keep the approval controls reachable on narrow and short screens. Explicit
   Maximize opens the existing full-session overlay.
-- Agent questions retain the full chat panel width in normal, minimized and
-  maximized states. The message box and goal bar stay in the column.
+- Blocking agent questions retain the full chat panel width in normal, minimized
+  and maximized states. F48 covers nonblocking messages above the input.
+  The message box and goal bar stay in the column.
 - **Dismiss button** in the popup header, next to the existing minimize/maximize
   buttons (icon ✕, tooltip "Dismiss: the agent keeps waiting").
   - Hides the popup **completely** (not even the minimized bar). **Nothing is sent to
@@ -675,7 +676,8 @@ near the column edge, where the width adjuster can intercept the pointer.
   transcript order. Count commentary entries separately from tool calls. Show
   “3 tools, 4 commentary” for a mixed group, “3 tools” for tools alone and
   “4 commentary” for commentary alone. Count each entry once across updates.
-  Final replies keep their regular chat bubbles outside the group.
+  Final replies keep their regular chat bubbles outside the group. F48 requires
+  the same visibility for asynchronous messages addressed to the user.
 - Start commentary collapsed. Simplified and Conversation group commentary
   with tools. Expanding a group reveals individually expandable commentary
   and tool rows. Conversation keeps its usual Show Details behavior for
@@ -717,12 +719,12 @@ so Daniel can decide whether to approve it.
 2. Have the active agent supply the explanation when it requests the action. Use the
    provider's description or justification field when it carries agent-written text.
    Document which approval types can carry that text. If a provider supplies no
-   agent-written explanation for a specific request, display the approval immediately
-   with the existing action details. Keep the exact command, patch, or permission
+   agent-written explanation for a specific request, display the fallback summary
+   below with the existing action details. Keep the exact command, patch, or permission
    visible and keep the approval controls available.
 3. Enable by default with no new setting. Use data already sent with the request
    and avoid extra model calls.
-4. Claude Bash uses the tool's `description`. Codex command, file-change and
+4. Claude tools use the supplied `description` outside editing. Codex command, file-change and
    additional-permission prompts use the request's `reason` when supplied.
    Other approval types retain their existing details. Codex patches remain
    available in the corresponding chat item. New sessions get the instruction
@@ -738,6 +740,29 @@ Claude's real Bash approval was checked 2026-12-16. Daniel saw the explanation,
 command and controls, approved it, and the command printed the expected text.
 The description was specified in the test prompt. A real Codex approval and
 agent-generated explanation remain to be checked.
+
+#### F41 revision — description on every tool approval (approved 2026-12-20)
+
+The fallback applies to items 2 and 4 above.
+
+1. Show a short description above the action details on every Claude and
+   Codex tool approval. Prefer the agent's description when available.
+2. Otherwise describe the action and target using reliable request fields,
+   such as a file to edit or a host to contact. For opaque commands or
+   unknown tools, identify the executable or tool and state when its effects
+   are unknown. Never infer safety or invent a purpose.
+3. Preserve the exact request details, editing and approval controls. Keep
+   the existing two-sentence limit, no new setting and no additional model
+   calls. Show the request immediately.
+
+Verify both providers with and without supplied text, including blank
+descriptions, file changes, compound shell commands and unknown tools.
+Check that editing a command cannot leave a stale explanation visible.
+
+Verified 2026-12-20 in 16 desktop Chromium cases using simulated provider
+requests, including Claude edits and Codex structured reads, mixed commands,
+file changes, network, MCP and review prompts. Live Codex generation and
+execution remain unverified.
 
 ### F42. Live agent and tool activity in the chat indicator *(fork)* — approved and implemented 2026-12-16
 
@@ -856,6 +881,59 @@ The Raw and Formatted composer modes, toolbar, source preservation and
 verification are specified in [Markdown editing in the chat composer](2026-12-16-composer-markdown-design.md).
 Both modes continue lists and exit or outdent empty items with Enter when it
 inserts a newline. When Enter sends, Shift+Enter handles list continuation.
+
+### F48. Pin asynchronous Codex questions and updates *(fork)* — approved 2026-12-20
+
+Codex can send a question or update during a turn. TwiCC can hide the only
+visible copy inside a collapsed tool group, leaving the user unaware of it.
+
+1. Show each user-directed asynchronous message immediately as a normal
+   assistant bubble in transcript order, outside F40 groups in every display
+   mode. Keep it visible as work continues and after reopening the chat.
+2. Use the Codex `AgentMessage` with `delivery: "async"` when present. If only
+   the corresponding `send_message_to_user_async` call is available, show its
+   message text. Match by call ID so live events and saved records produce
+   one bubble even when the same text is sent again under a different ID.
+3. Pin every user-directed asynchronous question and update regardless of
+   punctuation. Ordinary commentary stays under F40. Place the pins below
+   the activity indicator, directly above the input at its width, using the
+   F11 permission layout. Reserve space so the panel
+   stays visible as messages arrive or the user scrolls. Preserve F23 bottom
+   following and the reading position. Keep multiple pins accessible
+   in a bounded, scrollable panel. A blocking request takes priority without
+   clearing pins. Restore this chat's pins on return or reload.
+4. Offer Reply and Dismiss for each pin. Reply targets the message in the
+   composer. Clear that pin only after successful submission or explicit
+   dismissal. Dismiss sends nothing. Unrelated messages, failed sends and
+   turn completion leave pins intact. Keep the original transcript bubble.
+5. Keep the composer available for a normal reply with the existing send
+   controls. The agent can continue independent work. Receiving this message
+   neither ends the turn nor creates a pending approval. A delivery receipt
+   or silence never grants permission. Existing blocking requests and
+   structured question widgets retain their behavior.
+
+No new settings or changes to agent instructions. Reply quotes the selected
+message and includes its call ID with the outgoing text. Cleared IDs are
+stored per chat in the current browser and origin. Previously recorded async
+messages can appear as pins after the one-time Codex history recomputation
+or in another browser. Ordinary final answers do not generate pins.
+
+Verify with a question between two tool calls and a later final reply. Check
+that the question appears once with details collapsed, remains readable
+while work continues, and survives reload. Exercise a reply during the turn,
+a call-only transcript, repeated identical questions with distinct IDs, and
+a real blocking request that still waits for an explicit decision. Check
+that a question without a question mark and an informational update both
+stay pinned while ordinary commentary stays grouped. Check dismissal, failed
+and unrelated sends, chat switching, and scroll position on desktop and
+narrow screens.
+
+Verified 2026-12-20 in isolated Chromium with simulated provider events.
+All four display modes passed. Desktop and 360×500 checks covered reply
+acknowledgement, rejection and retry, independent pin scrolling, blocking
+requests, structured widgets and transcript scroll position. A metadata-only
+reload restored the preferred text in order. Debug mode also logged tooltip
+errors reproduced on the previous build.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -1019,3 +1097,5 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q19~~ Keep plain-text and file paste.
 - ~~Q20~~ Formatted may use equivalent Markdown spelling in edited blocks,
   preserving untouched source. Daniel approved the composer spec.
+- ~~Q21~~ Pin both asynchronous Codex questions and important updates with
+  Reply and Dismiss. Daniel confirmed 2026-12-20 (F48).

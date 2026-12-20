@@ -24,7 +24,7 @@ from channels.layers import get_channel_layer
 import orjson
 
 from twicc import search
-from twicc.core.content_storage.readers import effective_current, iter_current_items, iter_matching_items, aload_current
+from twicc.core.content_storage.readers import effective_current, iter_current_items, iter_matching_items, aload_current, load_current
 from twicc.agent.registry import get_agent_manager_registry
 from twicc.blocking_waits import DIRECTORY_WAITS
 from twicc.core.enums import ItemDisplayLevel, ItemKind, Provider
@@ -1553,6 +1553,42 @@ async def session_async_questions(request, project_id, session_id):
     if session.provider != Provider.CODEX:
         return JsonResponse({"revision": 0, "batches": [], "resolutions": {}, "widget_enabled": False})
     return JsonResponse({**memory, "widget_enabled": session.question_widget is not False})
+
+
+async def session_async_messages(request, project_id, session_id, parent_session_id=None):
+    """Read only indexed async-message bodies, independent of transcript pagination."""
+    if request.method != "GET":
+        return HttpResponseNotAllowed(["GET"])
+    session = await _resolve_session_or_404(session_id, project_id, parent_session_id)
+    if (refused := await arefuse_unavailable(session)) is not None:
+        return refused
+    if session.provider != Provider.CODEX:
+        return JsonResponse({"messages": []})
+
+    def read():
+        from twicc.providers.codex.async_messages import async_message
+
+        rows = list(SessionItem.objects.filter(session_id=session_id, async_message_id__isnull=False)
+                    .order_by('line_num').defer('content'))
+        load_current(rows)
+        messages = {}
+        for row in rows:
+            try:
+                parsed = orjson.loads(effective_current(row))
+            except orjson.JSONDecodeError:
+                continue
+            value = async_message(parsed) if isinstance(parsed, dict) else None
+            if value is None:
+                continue
+            identifier, source, text = value
+            previous = messages.get(identifier)
+            if previous is None:
+                messages[identifier] = {'id': identifier, 'text': text, 'line_num': row.line_num, 'source': source}
+            elif source == 'delivery' and previous['source'] != 'delivery':
+                previous.update(text=text, source=source)
+        return list(messages.values())
+
+    return JsonResponse({'messages': await sync_to_async(read)()})
 
 
 def _sidebar_placement_error_response(error: SidebarPlacementError) -> JsonResponse:

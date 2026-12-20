@@ -425,6 +425,8 @@ def serialize_session_item(item):
         "group_tail": item.group_tail,
         "kind": item.kind,
         "model_output": item.model_output,
+        "async_message_id": item.async_message_id,
+        "async_message_source": item.async_message_source,
         # Item timestamp (ISO 8601, UTC) — the moment the provider wrote this
         # JSONL line. Surfaced so the frontend can place per-block day separators
         # without parsing the raw content (and even before content is loaded).
@@ -432,7 +434,7 @@ def serialize_session_item(item):
     }
 
 
-SESSION_ITEM_METADATA_FIELDS = ("line_num", "display_level", "group_head", "group_tail", "kind", "timestamp", "model_output")
+SESSION_ITEM_METADATA_FIELDS = ("line_num", "display_level", "group_head", "group_tail", "kind", "timestamp", "model_output", "async_message_id", "async_message_source")
 
 
 def serialize_session_items_metadata(queryset):

@@ -19,7 +19,7 @@ test('rows, activity, skeleton, footer and jump buttons follow the column', () =
     assert.match(list, /\.chat-column-centered \.chat-activity,/)
     assert.match(list, /\.chat-column-centered \.chat-skeleton-overlay \{/)
     const centeredFooter = '.chat-column-centered .session-footer > :deep(*:not(.pending-question-block)) {'
-    assert.ok(list.includes(`${centeredFooter}\n    max-width: var(--chat-column-max-width);`))
+    assert.ok(list.includes(`${centeredFooter}\n    width: 100%;\n    max-width: var(--chat-column-max-width);`))
     assert.ok(list.includes(`${centeredFooter}\n        width: calc(100% - 18rem);`))
     assert.match(list, /\.chat-column-centered :deep\(\.chat-nav-toolbar\) \{\s*right: max\(0px, calc\(\(100% - var\(--chat-column-max-width\)\) \/ 2\)\);/)
     assert.match(list, /<style>[\s\S]*?@property --chat-column-max-width \{\s*syntax: '<length>';\s*inherits: true;/)

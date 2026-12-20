@@ -54,7 +54,8 @@ import ContextUsageRing from './ContextUsageRing.vue'
 import AgentSettingsPopover from './AgentSettingsPopover.vue'
 import CollapsedBar from './CollapsedBar.vue'
 import AsyncQuestions from './AsyncQuestions.vue'
-import { ASYNC_QUESTION_RECOVERY_NOTICE_KEY, ASYNC_QUESTION_RECOVERY_NOTICE, classifyAsyncQuestionSend, prepareAsyncQuestionSend } from '../../utils/asyncQuestions.js'
+import { ASYNC_QUESTION_RECOVERY_NOTICE_KEY, ASYNC_QUESTION_RECOVERY_NOTICE, classifyAsyncQuestionSend, formatAsyncQuestionMessage, prepareAsyncQuestionSend } from '../../utils/asyncQuestions.js'
+import { formatAsyncMessageReply } from '../../utils/asyncMessagePins.js'
 import { padInsertion } from '../../utils/sessionLink.js'
 import { SHORTCUT, commandActivationShortcutId, isGoPendingChord } from '../../utils/shortcutRegistry.js'
 import { isShortcutEnabled } from '../../utils/shortcutGate.js'
@@ -97,6 +98,7 @@ const props = defineProps({
     },
     // Blocking requests own the footer fields. Keep optional choices in the store.
     hideAsyncQuestions: { type: Boolean, default: false },
+    asyncMessageReplyTarget: { type: Object, default: null },
     // When true, another panel (a pending request and/or the goal bar) is
     // rendered above the composer in the footer — regardless of that panel's
     // own expanded/collapsed state. Drives the top separator hairline so the
@@ -170,7 +172,7 @@ const isAllProjectsMode = computed(() => route.name?.startsWith('projects-'))
 // pending request (at most one of the two footer panels is expanded at a time).
 // `sent` fires after a message (not a settings-only update) left; `cancelled`
 // after Cancel deleted the draft with `stayOnCancel`.
-const emit = defineEmits(['needs-title', 'request-expand', 'request-collapse', 'sent', 'cancelled', 'keep-draft'])
+const emit = defineEmits(['needs-title', 'request-expand', 'request-collapse', 'sent', 'cancelled', 'keep-draft', 'clear-async-message-reply'])
 
 // Get session data to check if it's a draft
 const session = computed(() => store.getSession(props.sessionId))
@@ -1505,7 +1507,7 @@ async function attemptSelectionCommentSend() {
         toast.warning(t('composer.errors.sendUnavailable'))
         return
     }
-    await handleSend('queue')
+    await handleSend('queue', { includeAsyncMessageReply: false })
 }
 
 /**
@@ -1521,7 +1523,7 @@ async function attemptSelectionCommentSend() {
  * On an existing session, attachments alone are a message: the payload then
  * carries empty text plus the attachment refs (see canSendAttachmentsOnly).
  */
-async function handleSend(mode = settingsStore.getSendMode) {
+async function handleSend(mode = settingsStore.getSendMode, { includeAsyncMessageReply = true } = {}) {
     // Cover trust resolution and question staging for every send entry point.
     if (sendInProgress.value) return
     sendInProgress.value = true
@@ -1532,6 +1534,9 @@ async function handleSend(mode = settingsStore.getSendMode) {
         const rawText = messageText.value
         const text = rawText.trim()
         const classification = asyncQuestionSendClassification.value
+        const sendingSessionId = props.sessionId
+        const replyTarget = includeAsyncMessageReply && text && !isComposerCommand.value
+            ? props.asyncMessageReplyTarget : null
         if (classification.commandBlocked) {
             toast.warning(t('composer.errors.commandWithAnswers'))
             return
@@ -1595,6 +1600,15 @@ async function handleSend(mode = settingsStore.getSendMode) {
             pendingQuestionIds: store.getPendingAsyncQuestionIds(props.sessionId),
         })
         const questionSend = !!outgoing.asyncQuestions
+        if (replyTarget && props.asyncMessageReplyTarget?.id !== replyTarget.id) return
+        const replyText = replyTarget ? formatAsyncMessageReply(replyTarget, text) : null
+        if (replyTarget) {
+            outgoing.asyncMessageReplyId = replyTarget.id
+            if (questionSend) {
+                outgoing.asyncMessageReplyText = replyText
+                outgoing.text = formatAsyncQuestionMessage(outgoing.sourceBatches, outgoing.asyncQuestions.answers, replyText)
+            }
+        }
         const requestId = generateUUID()
         if (questionSend && !store.reserveAsyncQuestionSend(props.sessionId, requestId, outgoing)) return
 
@@ -1607,7 +1621,7 @@ async function handleSend(mode = settingsStore.getSendMode) {
             session_id: props.sessionId,
             project_id: props.projectId,
             provider: session.value?.provider,
-            text: questionSend ? rawText : text,
+            text: replyText ?? (questionSend ? rawText : text),
             // Settings: null = use global default, explicit value = forced for this session
             permission_mode: selectedPermissionMode.value,
             selected_model: selectedModel.value,
@@ -1650,7 +1664,7 @@ async function handleSend(mode = settingsStore.getSendMode) {
         // added after this send stays). A failed dispatch keeps the draft: the
         // text, the answers and every attachment record. Legacy medias never reach
         // this point (attachmentsReady).
-        const forgetSent = ids => store.forgetAttachments(props.sessionId, { ids }).catch(err =>
+        const forgetSent = ids => store.forgetAttachments(sendingSessionId, { ids }).catch(err =>
             console.warn('Failed to forget sent attachments:', err))
         const sentAttachments = snapshotAttachments(records).map(attachment => ({
             ...attachment,
@@ -1683,7 +1697,8 @@ async function handleSend(mode = settingsStore.getSendMode) {
                 previewUrlFor: id => store.getAttachmentPreviewUrl(id),
                 register: isSettingsOnlyUpdate ? null : attachments => {
                     store.registerOutgoingSend(props.sessionId, props.projectId, requestId, {
-                        text, attachments,
+                        text: payload.text, attachments,
+                        ...(replyTarget ? { asyncMessageReplyId: replyTarget.id } : {}),
                     })
                 },
                 forget: forgetSent,
@@ -1694,6 +1709,10 @@ async function handleSend(mode = settingsStore.getSendMode) {
         }
 
         if (success) {
+            if (replyTarget) {
+                if (composerUnmounted || props.sessionId !== sendingSessionId) return
+                emit('clear-async-message-reply', replyTarget.id)
+            }
             selectionCommentSendController.cancel()
             // Sync active values to match what was just sent to the backend.
             // This makes the "Update..." button disappear immediately.
@@ -1918,6 +1937,18 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             @format="markdown.format"
             @capture-focus="markdown.captureToolbarFocus"
         />
+        <div v-if="asyncMessageReplyTarget && !sendingLocked" class="async-message-reply-target">
+            <div class="async-message-reply-preview">
+                <strong>{{ $t('session.asyncMessagePins.replyingTo') }}</strong>
+                <span :title="asyncMessageReplyTarget.text">{{ asyncMessageReplyTarget.text }}</span>
+            </div>
+            <wa-button
+                size="small"
+                appearance="plain"
+                :aria-label="$t('session.asyncMessagePins.cancelReply')"
+                @click="$emit('clear-async-message-reply', asyncMessageReplyTarget.id)"
+            ><wa-icon name="xmark"></wa-icon></wa-button>
+        </div>
         <wa-textarea
             v-show="!formattedReady"
             ref="textareaRef"
@@ -2346,6 +2377,33 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
 .async-question-notice {
     font-size: var(--wa-font-size-s);
     color: var(--wa-color-text-quiet);
+}
+
+.async-message-reply-target {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--wa-space-xs);
+    border-inline-start: 2px solid var(--wa-color-brand-60);
+    padding-inline-start: var(--wa-space-xs);
+    font-size: var(--wa-font-size-s);
+}
+
+.async-message-reply-preview {
+    display: flex;
+    align-items: baseline;
+    gap: var(--wa-space-xs);
+    min-width: 0;
+}
+
+.async-message-reply-preview strong {
+    flex: none;
+}
+
+.async-message-reply-preview span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 /* The composer stands out (level 2) instead of the recessed look of other fields. The

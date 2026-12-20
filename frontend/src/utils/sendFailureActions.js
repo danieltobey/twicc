@@ -1,5 +1,6 @@
 import { retainsAsyncQuestionSend } from './asyncQuestions.js'
 import { isUntakenMidTurnFailure } from './midTurnBubbles.js'
+import { asyncMessagePins } from './asyncMessagePins.js'
 
 /** Send failure consumption is shared with Pinia, including persistent snapshot disposal. */
 export function createSendFailureActions(inflightSends, { deleteInflight } = {}) {
@@ -41,8 +42,11 @@ export function createSendFailureActions(inflightSends, { deleteInflight } = {})
         confirmInflightSend(sessionId, requestId, options) {
             // A late ack of a mid-turn message the agent did not take keeps its
             // failed bubble and its stored snapshot: only its real line heals it.
-            if (!inflightSends.has(requestId) && isUntakenMidTurnFailure(this.localState.failedSends?.[sessionId]?.[requestId])) return
+            const entry = inflightSends.get(requestId) ?? this.localState.failedSends?.[sessionId]?.[requestId]
+            if (!inflightSends.has(requestId) && isUntakenMidTurnFailure(entry)) return
+            if (entry?.asyncMessageReplyId && entry.sessionId !== sessionId) return
             if (!this._dropInflightSend(requestId, options)) return
+            if (entry?.asyncMessageReplyId) asyncMessagePins.clear(sessionId, entry.asyncMessageReplyId)
             if (sessionId) this.removeFailedSend(sessionId, requestId)
         },
         shouldAuditInflightSend(requestId) {

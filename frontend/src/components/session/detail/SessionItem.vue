@@ -62,6 +62,8 @@ const props = defineProps({
         type: Number,
         required: true
     },
+    // A Codex async bubble is anchored at the call, but its content is published by the delivery row.
+    contentLineNum: { type: Number, default: undefined },
     // True when simplified mode already controls this whole item through a
     // session-level GroupToggle. Claude's ContentList must then render the
     // item's blocks directly instead of adding a second internal toggle.
@@ -251,13 +253,14 @@ useStreamingPublication({ identity: publicationIdentity,
 const entryType = computed(() => props.content?.type || 'unknown')
 
 const sessionProvider = computed(() => dataStore.getSession(props.sessionId)?.provider)
+const persistedLine = computed(() => props.contentLineNum === undefined ? props.lineNum : props.contentLineNum)
 
 // Eligibility and native grouping come only from the backend descriptor.
 const summaryVisit = inject(MESSAGE_SUMMARY_VISIT, null)
 const summary = useMessageSummary(() => {
     if (!summaryVisit || props.kind !== 'assistant_message' || props.syntheticKind || props.content?.syntheticKind
-        || !Number.isInteger(props.lineNum) || props.lineNum < 1) return null
-    return { session_id: props.sessionId, line_num: props.lineNum }
+        || !Number.isInteger(persistedLine.value) || persistedLine.value < 1) return null
+    return { session_id: props.sessionId, line_num: persistedLine.value }
 }, summaryVisit)
 provide(MESSAGE_SUMMARY_CONTEXT, summary)
 
@@ -268,8 +271,8 @@ const inlineContext = computed(() => {
     if (!context?.runtime || context.sourceSessionId !== props.sessionId || props.parentSessionId
         || dataStore.getSession(props.sessionId)?.type !== 'session'
         || props.kind !== 'assistant_message' || props.syntheticKind || props.content?.syntheticKind
-        || !Number.isInteger(props.lineNum) || props.lineNum < 1) return null
-    return { sessionId: props.sessionId, lineNum: props.lineNum, sourceOffset: 0,
+        || !Number.isInteger(persistedLine.value) || persistedLine.value < 1) return null
+    return { sessionId: props.sessionId, lineNum: persistedLine.value, sourceOffset: 0,
         finalized: true, publicationAllowed: true, recognizedSpans: [] }
 })
 

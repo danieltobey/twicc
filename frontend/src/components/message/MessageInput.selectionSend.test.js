@@ -8,6 +8,7 @@ import { createSelectionCommentSendController } from '../../utils/selectionComme
 import { effectiveSendMode } from '../../utils/sendMode.js'
 import { useComposerMarkdown } from '../../composables/useComposerMarkdown.js'
 import { composerAttachmentsReady, sendComposerMessage, setAttachmentPayloadFields, snapshotAttachments } from '../../utils/composerAttachments.js'
+import { formatAsyncMessageReply } from '../../utils/asyncMessagePins.js'
 
 // Execute the actual composer methods with real Vue reactivity and a stubbed transport.
 // The rest of MessageInput's pickers and visual controls do not participate in this flow.
@@ -17,7 +18,7 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
     const names = new Set(['handleSend', 'sendMessage', 'insertTextAtCursor', 'updateTextareaContent',
         'startSelectionCommentSend', 'attemptSelectionCommentSend', 'observeSelectionScreenshot',
         'selectionCommentSendController', 'selectionCommentSendPending', 'selectionScreenshotId',
-        'selectionScreenshotState', 'sendInProgress', 'isDisabled'])
+        'selectionScreenshotState', 'sendInProgress', 'isDisabled', 'composerUnmounted'])
     const selected = ast.filter(node => (node.type === 'FunctionDeclaration' && names.has(node.id.name))
         || (node.type === 'VariableDeclaration' && node.declarations.some(d => names.has(d.id.name))))
         .map(node => source.slice(node.start, node.end)).join('\n')
@@ -55,6 +56,7 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
         attachmentsBlockSend: computed(() => !composerAttachmentsReady(records.value, store.localState.attachmentRuntime, 0)),
         asyncQuestionSendClassification: ref({ canSend: true, commandBlocked: false, settingsOnly: false }),
         adjustTextareaHeight: () => {}, emit: () => {}, generateUUID: () => 'request-1',
+        formatAsyncMessageReply,
         prepareAsyncQuestionSend: () => ({}),
         settings: { providerStore: ref({}), resolvedDefaults: ref({}) },
         resolveProjectTrust: () => ({ state: true }), ensureProjectTrust: async () => ({ state: true }),
@@ -78,6 +80,34 @@ test('selection send uses existing composer and payload settings', async () => {
         assert.equal(f.events[0], 'prepared')
         assert.equal(f.events.includes('focus'), false)
         assert.equal(f.messageText.value, '')
+    } finally { f.cleanup() }
+})
+
+test('a selected pin attaches context only to an explicit composer reply', async () => {
+    const f = fixture({ text: 'Yes' })
+    try {
+        f.props.asyncMessageReplyTarget = { id: 'call_1', text: 'Use this approach' }
+        const snapshots = []
+        f.store.registerOutgoingSend = (...args) => snapshots.push(args[3])
+        await f.handleSend()
+        assert.equal(f.frames[0].text, 'Replying to your asynchronous message (call_1):\n\n> Use this approach\n\nYes')
+        assert.equal(snapshots[0].asyncMessageReplyId, 'call_1')
+        assert.equal(snapshots[0].text, f.frames[0].text)
+        await f.startSelectionCommentSend('An unrelated comment', { onPrepared() {} })
+        assert.equal(f.frames[1].text, 'An unrelated comment')
+        assert.equal(snapshots[1].asyncMessageReplyId, undefined)
+    } finally { f.cleanup() }
+})
+
+test('a failed socket dispatch preserves the targeted reply draft', async () => {
+    const f = fixture({ text: 'Keep my reply', overrides: { sendWsMessage: () => false } })
+    try {
+        const target = { id: 'call_1', text: 'Choose an approach' }
+        f.props.asyncMessageReplyTarget = target
+        await f.handleSend()
+        assert.equal(f.messageText.value, 'Keep my reply')
+        assert.deepEqual(f.props.asyncMessageReplyTarget, target)
+        assert.ok(!f.events.includes('registered'))
     } finally { f.cleanup() }
 })
 

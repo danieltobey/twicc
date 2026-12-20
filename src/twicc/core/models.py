@@ -992,6 +992,8 @@ class SessionItem(models.Model):
     kind = models.CharField(max_length=50, null=True, blank=True)  # Item category/type
 
     model_output = models.PositiveBigIntegerField(default=0)  # ModelOutput flags and counts
+    async_message_id = models.TextField(null=True, blank=True)
+    async_message_source = models.CharField(max_length=8, null=True, blank=True)
 
     # Cost and usage fields (from API response)
     message_id = models.CharField(max_length=100, null=True, blank=True, db_index=True)  # API message ID for deduplication
@@ -1014,6 +1016,8 @@ class SessionItem(models.Model):
             )
         ]
         indexes = [
+            models.Index(fields=['session', 'line_num'], name='idx_item_async_message',
+                         condition=Q(async_message_id__isnull=False)),
             models.Index(
                 fields=["session", "kind", "line_num"],
                 name="idx_session_kind_line",

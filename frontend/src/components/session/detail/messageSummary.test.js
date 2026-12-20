@@ -261,12 +261,17 @@ test('Codex before/plan/after segments consume one row context and create no add
 
 test('the actual SessionItem source gate excludes synthetic, user, tool, reasoning and compact rows', async () => {
     const module = messageSummaryModule()
-    const source = read('./SessionItem.vue'), start = source.indexOf('const summaryVisit ='), end = source.indexOf('// Only persisted assistant rows', start)
+    const source = read('./SessionItem.vue'), start = source.indexOf('const persistedLine ='), end = source.indexOf('// Only persisted assistant rows', start)
+    assert.ok(start >= 0 && end > start)
     const props = { kind: 'assistant_message', sessionId: 's', lineNum: 12, content: null, syntheticKind: null }
     let visit = module.createMessageSummaryVisit()
-    const sourceFor = () => new Function('props', 'inject', 'provide', 'MESSAGE_SUMMARY_VISIT', 'MESSAGE_SUMMARY_CONTEXT', 'useMessageSummary', source.slice(start, end) + '\nreturn summary;')(
-        props, () => visit, () => {}, module.MESSAGE_SUMMARY_VISIT, module.MESSAGE_SUMMARY_CONTEXT, getter => getter())
+    const setup = new Function('props', 'computed', 'inject', 'provide', 'MESSAGE_SUMMARY_VISIT', 'MESSAGE_SUMMARY_CONTEXT', 'useMessageSummary',
+        source.slice(start, end) + '\nreturn summary;')
+    const sourceFor = () => setup(props, Vue.computed, () => visit, () => {}, module.MESSAGE_SUMMARY_VISIT, module.MESSAGE_SUMMARY_CONTEXT, getter => getter())
     assert.deepEqual(sourceFor(), { session_id: 's', line_num: 12 })
+    props.contentLineNum = 14; assert.deepEqual(sourceFor(), { session_id: 's', line_num: 14 })
+    props.contentLineNum = null; assert.equal(sourceFor(), null, 'a call-only bubble has no summary source')
+    delete props.contentLineNum
     for (const kind of ['user_message', 'tool_use', 'reasoning', 'compact_summary', 'content_items']) { props.kind = kind; assert.equal(sourceFor(), null) }
     props.kind = 'assistant_message'; props.syntheticKind = 'streaming_block'; assert.equal(sourceFor(), null)
     props.syntheticKind = null; props.content = { syntheticKind: 'streaming_block' }; assert.equal(sourceFor(), null)

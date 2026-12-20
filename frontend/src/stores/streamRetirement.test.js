@@ -35,7 +35,7 @@ function makeRetirementFixture({ provider = 'codex', fetches = [] } = {}) {
     names.push('_findStreamingReplacement')
     const actions = new Function(...Object.keys(deps), `return { ${names.map(action).join('')} }`)(...Object.values(deps))
     const store = defineStore(sessionId, { state: () => ({ sessions: { [sessionId]: { provider } }, processStates: {}, sessionItems: {},
-        localState: { sessions: {}, streamingBlocks: {}, sessionExpandedGroups: {}, openDetails: {}, optimisticMessages: {}, visualItemCache: {} } }),
+        localState: { sessions: {}, streamingBlocks: {}, codexAsyncMessages: {}, sessionExpandedGroups: {}, openDetails: {}, optimisticMessages: {}, visualItemCache: {} } }),
         actions: { ...actions, getSession(id) { return this.sessions[id] },
             setDetailOpen(id, key, open) { (this.localState.openDetails[id] ??= {})[key] = open },
             isDetailOpen(id, key) { return !!this.localState.openDetails[id]?.[key] },
@@ -64,6 +64,24 @@ function item(type = 'text', id = 'A', line_num = 1) {
 const start = (f, type = 'text', id = 'A') => f.store.streamBlockStart(f.sessionId, id, 0, type)
 const current = f => f.store.localState.streamingBlocks[f.sessionId]
 test.afterEach(() => destroyAllBuffers())
+test('a Codex async call retires its streaming mirror and rejects late starts for that ID', () => {
+    const f = makeRetirementFixture()
+    const id = 'call_async'
+    start(f, 'text', id)
+    f.store.noteCodexAsyncMessageItems = (sessionId, items) => {
+        f.store.localState.codexAsyncMessages[sessionId] = items.map(row => ({ id: row.async_message_id }))
+    }
+    const call = { line_num: 1, kind: 'assistant_message', async_message_id: id, async_message_source: 'call',
+        content: JSON.stringify({ type: 'response_item', payload: { type: 'function_call', call_id: id } }) }
+    f.store.addSessionItems(f.sessionId, [call])
+    assert.equal(current(f), undefined)
+    assert.deepEqual(f.retirements.at(-1), [{ streamingLineNum: SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum, realLineNum: 1 }])
+    start(f, 'text', id)
+    assert.equal(current(f), undefined)
+    start(f, 'text', 'still-working')
+    assert.equal(current(f).messageId, 'still-working')
+})
+
 test('orphan thinking removal preserves expansion of surviving event-segment tools', () => {
     const f = makeRetirementFixture()
     start(f, 'thinking')

@@ -4557,6 +4557,9 @@ class CodexSessionCompute(BaseSessionCompute):
     def model_output_flags(self, parsed_json: dict, kind: ItemKind | None) -> int:
         if kind != ItemKind.ASSISTANT_MESSAGE:
             return 0
+        from .async_messages import async_message
+        if async_message(parsed_json) is not None:
+            return ModelOutput.TEXT | ModelOutput.FINAL
         item = completed_item(parsed_json)
         if not item or item.get("type") != "AgentMessage":
             return 0
@@ -4566,11 +4569,21 @@ class CodexSessionCompute(BaseSessionCompute):
             return ModelOutput.TEXT | ModelOutput.FINAL
         return ModelOutput.TEXT
 
+    def async_message_metadata(self, parsed_json: dict) -> tuple[str | None, str | None]:
+        from .async_messages import async_message
+        message = async_message(parsed_json)
+        return (message[0], message[1]) if message else (None, None)
+
     def compute_item_kind(self, parsed_json: dict) -> ItemKind | None:
         # NOTE: any change to this classification MUST bump
         # CODEX_COMPUTE_VERSION so existing sessions are recomputed.
         wrapper_type = parsed_json.get("type")
         payload = _payload(parsed_json)
+
+        if wrapper_type == _TYPE_RESPONSE_ITEM and payload and payload.get('name') == 'send_message_to_user_async':
+            from .async_messages import async_message
+            if async_message(parsed_json) is not None:
+                return ItemKind.ASSISTANT_MESSAGE
 
         if wrapper_type == _TYPE_TWICC_PROVIDER_ERROR or _native_provider_error(parsed_json) is not None:
             return ItemKind.API_ERROR

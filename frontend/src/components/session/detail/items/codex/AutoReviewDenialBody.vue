@@ -5,6 +5,8 @@ import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import AppTooltip from '../../../../ui/AppTooltip.vue'
 import { usePendingRequestSubmitShortcut } from '../../../../../composables/usePendingRequestSubmitShortcut'
 import { canStealFocus } from '../../../../../utils/focusGuard'
+import PermissionExplanation from '../shared/PermissionExplanation.vue'
+import { permissionSummaryText } from '../../../../../utils/permissionExplanation'
 
 const props = defineProps({
     pendingRequest: { type: Object, required: true },
@@ -19,6 +21,9 @@ const approveButtonRef = ref(null)
 const input = computed(() => props.pendingRequest.tool_input || {})
 const action = computed(() => input.value.action || {})
 const actionType = computed(() => action.value.type || 'unknown')
+const explanation = computed(() => permissionSummaryText(t, {
+    provider: 'codex', tool: 'autoReviewDenial', input: input.value,
+}))
 
 const actionLabel = computed(() => ({
     command: t('session.autoReview.actions.command'),
@@ -78,6 +83,7 @@ usePendingRequestSubmitShortcut((event) => {
 <template>
     <div v-scroll-shadow class="auto-review-denial-body">
         <div class="denial-section">
+            <PermissionExplanation :text="explanation" />
             <div class="denial-summary">
                 <span class="summary-label">{{ $t('session.autoReview.denied') }}</span>
                 <wa-badge variant="neutral">{{ actionLabel }}</wa-badge>

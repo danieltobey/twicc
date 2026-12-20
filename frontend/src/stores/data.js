@@ -83,10 +83,12 @@ import {
     restoreStagedAsyncQuestionSend,
 } from '../utils/draftStorage'
 import { createAsyncQuestionActions } from '../utils/asyncQuestionState'
+import { EMPTY_ASYNC_MESSAGES, mergeCodexAsyncMessages, readCodexAsyncMessage } from '../providers/codex/asyncMessages.js'
 import {
     applyUnavailableRefusal, captureRefusalTarget, getSessionUnavailableReason, noteUnavailableReasonUpdate,
 } from '../utils/sessionAvailability.js'
 import { carriesAsyncQuestionAnswers, retainsAsyncQuestionSend } from '../utils/asyncQuestions'
+import { asyncMessagePins } from '../utils/asyncMessagePins.js'
 import { saveInflightSend, updateInflightSend, deleteInflightSend, getAllInflightSends, reconcileStoredInflightSend } from '../utils/inflightStorage'
 import { liveDraftKey, sweepPendingRequestDrafts } from '../utils/pendingRequestDraftStorage'
 import { withAutoDenyDeadlines } from '../utils/autoDeny'
@@ -275,6 +277,7 @@ function describeFetchFailure(error) {
     return error?.message || i18n.global.t('session.data.errors.unexpected')
 }
 const itemsCoverageInFlight = new Map() // sessionId -> Promise<boolean>
+const codexAsyncMessagesInFlight = new Map()
 // Sessions whose last recompute allows a DEBUG_ONLY-only append to skip the next one.
 const debugAppendSafeSessions = new Set()
 
@@ -287,6 +290,7 @@ function metadataItem(m) {
         group_tail: m.group_tail,
         kind: m.kind,
         model_output: m.model_output,
+        ...(m.async_message_id ? { async_message_id: m.async_message_id, async_message_source: m.async_message_source } : {}),
         timestamp: m.timestamp ?? null,  // ISO 8601; available before content loads
         content: null,  // Will be filled by content fetch
     }
@@ -781,6 +785,7 @@ export const useDataStore = defineStore('data', {
             // Visual items - computed from sessionItems, display mode, and expanded groups
             // { sessionId: [{ lineNum, isGroupHead?, isExpanded? }, ...] }
             sessionVisualItems: {},
+            codexAsyncMessages: {}, // sessionId -> sparse, ordered Codex deliveries
 
             // Visual item reference cache - used to stabilize object references
             // across recomputes so Vue skips re-renders for unchanged items.
@@ -1664,6 +1669,9 @@ export const useDataStore = defineStore('data', {
 
         getAsyncQuestionSnapshot: (state) => (sessionId) =>
             state.localState.asyncQuestionSnapshots[sessionId] || null,
+
+        getCodexAsyncMessages: (state) => (sessionId) =>
+            state.localState.codexAsyncMessages[sessionId] || EMPTY_ASYNC_MESSAGES,
 
         getAsyncQuestionDraft: (state) => (sessionId) =>
             state.localState.asyncQuestionDrafts[sessionId] || null,
@@ -2632,6 +2640,10 @@ export const useDataStore = defineStore('data', {
                     existingItem.group_tail = update.group_tail
                     existingItem.kind = update.kind
                     if (update.model_output !== undefined) existingItem.model_output = update.model_output
+                    if (update.async_message_id !== undefined) {
+                        existingItem.async_message_id = update.async_message_id
+                        existingItem.async_message_source = update.async_message_source
+                    }
                     if (update.timestamp !== undefined) {
                         existingItem.timestamp = update.timestamp
                     }
@@ -2659,6 +2671,7 @@ export const useDataStore = defineStore('data', {
             }
 
             let extendedOverGap = false
+            let asyncItems
             for (const item of newItems) {
                 const index = item.line_num - 1 // line_num is 1-based, array is 0-based
 
@@ -2675,7 +2688,9 @@ export const useDataStore = defineStore('data', {
 
                 // Place item at correct index
                 targetArray[index] = item
+                if (item.async_message_id) (asyncItems ||= []).push(item)
             }
+            if (asyncItems) this.noteCodexAsyncMessageItems(sessionId, asyncItems)
 
             // Extending jumped over lines this batch may not fill (typical after
             // a reconnect: the broadcasts for those lines were lost during the
@@ -3324,6 +3339,53 @@ export const useDataStore = defineStore('data', {
             if (!res.ok) throw localUiError('session.data.errors.deleteBookmark')
             delete this.artifactBookmarks[id]
         },
+
+        noteCodexAsyncMessageItems(sessionId, items) {
+            this.mergeCodexAsyncMessageRecords(sessionId, items.map(readCodexAsyncMessage).filter(Boolean))
+        },
+
+        mergeCodexAsyncMessageRecords(sessionId, messages) {
+            const previous = this.getCodexAsyncMessages(sessionId)
+            const next = mergeCodexAsyncMessages(previous, messages)
+            if (next === previous) return false
+            this.localState.codexAsyncMessages[sessionId] = next
+            return true
+        },
+
+        // Only indexed messages missing from the opening window need a history fetch.
+        // Keep it off the opening-window critical path and merge live arrivals.
+        async loadCodexAsyncMessages(baseUrl, sessionId, metadata) {
+            const pending = codexAsyncMessagesInFlight.get(sessionId)
+            if (pending) return pending.promise
+            const known = new Map(this.getCodexAsyncMessages(sessionId).map(message => [message.id, message]))
+            const needsBodies = metadata.some(item => {
+                if (!item.async_message_id) return false
+                const message = known.get(item.async_message_id)
+                return !message || message.line_num > item.line_num
+                    || (item.async_message_source === 'delivery' && message.source !== 'delivery')
+            })
+            if (!needsBodies) return
+            const controller = new AbortController()
+            const entry = { controller }
+            entry.promise = Promise.resolve().then(async () => {
+                try {
+                    const res = await apiFetch(`${baseUrl}/async-messages/`, {
+                        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+                    })
+                    if (!res.ok) return
+                    const { messages } = await res.json()
+                    if (controller.signal.aborted || !Array.isArray(messages)) return
+                    if (this.mergeCodexAsyncMessageRecords(sessionId, messages)) this.recomputeVisualItems(sessionId)
+                } catch (error) {
+                    if (!controller.signal.aborted) console.warn('Failed to load Codex async messages:', error)
+                } finally {
+                    if (codexAsyncMessagesInFlight.get(sessionId) === entry) codexAsyncMessagesInFlight.delete(sessionId)
+                }
+            })
+            codexAsyncMessagesInFlight.set(sessionId, entry)
+            return entry.promise
+        },
+
         /**
          * Load complete metadata and the opening content window. Both the
          * conversation and reconnect recovery await this same initial load.
@@ -3401,6 +3463,7 @@ export const useDataStore = defineStore('data', {
                     this.updateSessionItemsContent(sessionId, items, { recompute: false })
                     if (liveItems.length) this.addSessionItems(sessionId, liveItems, null, { recompute: false })
                     this.recomputeVisualItems(sessionId)
+                    if (metadata.some(item => item.async_message_id)) this.loadCodexAsyncMessages(baseUrl, sessionId, metadata)
                     local.itemsLoadingError = false
                     local.itemsLoadingErrorReason = null
                     local.itemsLoadingErrorMessage = null
@@ -3617,6 +3680,12 @@ export const useDataStore = defineStore('data', {
                     const metadata = await this.loadSessionMetadata(projectId, sessionId, parentSessionId)
                     if (metadata) {
                         this.mergeSessionItemsMetadata(sessionId, metadata, { lastLine: serverLastLine })
+                        if (metadata.some(item => item.async_message_id)) {
+                            const baseUrl = parentSessionId
+                                ? `/api/projects/${projectId}/sessions/${parentSessionId}/subagent/${sessionId}`
+                                : `/api/projects/${projectId}/sessions/${sessionId}`
+                            this.loadCodexAsyncMessages(baseUrl, sessionId, metadata)
+                        }
                     } else {
                         ok = false
                     }
@@ -3972,6 +4041,9 @@ export const useDataStore = defineStore('data', {
          */
         unloadSession(sessionId) {
             this.clearSessionEventHistory?.(sessionId)
+            codexAsyncMessagesInFlight.get(sessionId)?.controller.abort()
+            codexAsyncMessagesInFlight.delete(sessionId)
+            delete this.localState.codexAsyncMessages[sessionId]
             // Read before the cleanup: an agent's own run state outlives its unload.
             const ownRun = this.localState.agentRunStates[sessionId]
             if (this.localState.sessions[sessionId]) {
@@ -4335,7 +4407,8 @@ export const useDataStore = defineStore('data', {
                 if (this.localState.workingToolVisibility?.[sessionId]) delete this.localState.workingToolVisibility[sessionId]
                 if (this.localState.workingTools?.[sessionId]) delete this.localState.workingTools[sessionId]
             }
-            let visualItems = computeVisualItems(projection.items, mode, projection.expandedHeads, isAssistantTurn, detailedBlocks, eventBoundaries)
+            let visualItems = computeVisualItems(projection.items, mode, projection.expandedHeads, isAssistantTurn, detailedBlocks,
+                eventBoundaries, this.localState.codexAsyncMessages?.[sessionId])
 
             visualItems = orderCompactItems(visualItems, this.sessions[sessionId]?.compacted)
 
@@ -4726,7 +4799,10 @@ export const useDataStore = defineStore('data', {
                 if (!matched.has(bubble.line_num)) continue
                 const requestId = bubble._midTurn.requestId
                 const entry = inflightSends.get(requestId)
-                if (entry && !entry.moveSend && !retainsAsyncQuestionSend(entry)) this._dropInflightSend(requestId)
+                if (entry && !entry.moveSend && !retainsAsyncQuestionSend(entry)) {
+                    if (entry.asyncMessageReplyId) this.confirmInflightSend(sessionId, requestId)
+                    else this._dropInflightSend(requestId)
+                }
             }
             for (const { bubbleLineNum, lineNum } of matches) this._followSendAnchor(sessionId, bubbleLineNum, lineNum)
         },
@@ -4983,7 +5059,10 @@ export const useDataStore = defineStore('data', {
                 const key = inflightSendMatchKey(entry)
                 if (!key || !keys.get(key)?.some(item => failedSendHealsWith(entry, item))) continue
                 if (this.localState.sharedSendChecks?.[id]) this.checkSharedSend(sessionId, id, true)
-                else if (!entry.moveSend) this._dropInflightSend(id)
+                else if (!entry.moveSend) {
+                    if (entry.asyncMessageReplyId) this.confirmInflightSend(sessionId, id)
+                    else this._dropInflightSend(id)
+                }
             }
             // A failed bubble whose message finally arrived was delivered after
             // all (audited failures are best-effort guesses) — self-heal by
@@ -5003,6 +5082,7 @@ export const useDataStore = defineStore('data', {
                         if (entry.moveSend) continue
                         // The send anchor follows its message to the real line without applying it again (spec §B3).
                         this._followSendAnchor(sessionId, entry.item?.line_num, healing.line_num, { preservePosition: false })
+                        if (entry.asyncMessageReplyId) asyncMessagePins.clear(sessionId, entry.asyncMessageReplyId)
                         this.removeFailedSend(sessionId, entry.requestId)
                     }
                 }
@@ -5058,6 +5138,8 @@ export const useDataStore = defineStore('data', {
                 sentAt: entry.sentAt || failedAt,
                 asyncQuestions: entry.async_questions || entry.asyncQuestions,
                 rawText: entry.rawText,
+                asyncMessageReplyId: entry.asyncMessageReplyId,
+                asyncMessageReplyText: entry.asyncMessageReplyText,
                 sourceBatches: entry.sourceBatches,
                 questionDraft: entry.questionDraft,
                 projectId: entry.projectId,
@@ -5767,6 +5849,7 @@ export const useDataStore = defineStore('data', {
             if (!sessionItemsArray) return
 
             const updatedItems = []
+            let asyncItems
             for (const item of items) {
                 const index = item.line_num - 1  // line_num is 1-based
                 if (sessionItemsArray[index]) {
@@ -5787,13 +5870,19 @@ export const useDataStore = defineStore('data', {
                         sessionItemsArray[index].kind = item.kind
                     }
                     if (item.model_output !== undefined) sessionItemsArray[index].model_output = item.model_output
+                    if (item.async_message_id !== undefined) {
+                        sessionItemsArray[index].async_message_id = item.async_message_id
+                        sessionItemsArray[index].async_message_source = item.async_message_source
+                    }
                     if (item.timestamp !== undefined) {
                         sessionItemsArray[index].timestamp = item.timestamp
                     }
                     updatedItems.push(sessionItemsArray[index])
+                    if (item.async_message_id) (asyncItems ||= []).push(sessionItemsArray[index])
                 }
             }
 
+            if (asyncItems) this.noteCodexAsyncMessageItems(sessionId, asyncItems)
             this.clearOptimisticMessageIfMatched(sessionId, updatedItems)
             this.resolveMidTurnMessages(sessionId, updatedItems)
             this._retireStreamingBlocks(sessionId, updatedItems)
@@ -6927,6 +7016,7 @@ export const useDataStore = defineStore('data', {
          * then adds the new block entry.
          */
         streamBlockStart(sessionId, messageId, blockIndex, blockType, isFinal = false) {
+            if (this.localState.codexAsyncMessages?.[sessionId]?.some(message => message.id === messageId)) return
             const replacement = this._findStreamingReplacement(sessionId, messageId, { blockIndex, blockType, uuid: null })
             if (replacement) {
                 const retired = this._retireStreamingBlocks(sessionId, [replacement])
@@ -7158,7 +7248,8 @@ export const useDataStore = defineStore('data', {
             for (const item of newItems) {
                 const parsed = getParsedContent(item)
                 const idx = streaming.blocks.findIndex(block =>
-                    helpers.matchesStreamingBlock(parsed, item.kind, streaming.messageId, block))
+                    (item.async_message_id === streaming.messageId && block.blockType === 'text')
+                    || helpers.matchesStreamingBlock(parsed, item.kind, streaming.messageId, block))
                 if (idx !== -1) {
                     const block = streaming.blocks[idx]
                     const streamingLineNum = SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum - block.blockIndex

@@ -1614,6 +1614,9 @@ class BaseSessionCompute:
     def model_output_flags(self, parsed_json: dict, kind: ItemKind | None) -> int:
         return 0
 
+    def async_message_metadata(self, parsed_json: dict) -> tuple[str | None, str | None]:
+        return None, None
+
     def extract_item_timestamp(self, parsed_json: dict) -> datetime | None:
         """Return the item's timestamp as a UTC-aware ``datetime``, or ``None``."""
         raise NotImplementedError
@@ -3523,6 +3526,8 @@ class BaseSessionCompute:
                 'group_tail': item.group_tail,
                 'kind': item.kind,
                 'model_output': item.model_output,
+                'async_message_id': item.async_message_id,
+                'async_message_source': item.async_message_source,
                 'message_id': item.message_id,
                 'cost': str(item.cost) if item.cost is not None else None,
                 'context_usage': item.context_usage,
@@ -3759,6 +3764,7 @@ class BaseSessionCompute:
             item.display_level = metadata['display_level']
             item.kind = metadata['kind']
             item.model_output = self.model_output_flags(parsed, item.kind)
+            item.async_message_id, item.async_message_source = self.async_message_metadata(parsed)
 
             # Track compact summary for session.compacted flag
             if item.kind == ItemKind.COMPACT_SUMMARY:
@@ -4194,7 +4200,7 @@ class BaseSessionCompute:
             'async_question_facts': [fact._asdict() for fact in async_question_facts],
             'item_updates': all_item_updates,
             'item_fields': [
-                'display_level', 'group_head', 'group_tail', 'kind', 'model_output', 'message_id',
+                'display_level', 'group_head', 'group_tail', 'kind', 'model_output', 'message_id', 'async_message_id', 'async_message_source',
                 'cost', 'context_usage', 'timestamp', 'git_directory', 'git_branch',
             ],
             'content_overrides': content_overrides,
@@ -5191,6 +5197,7 @@ class BaseSessionCompute:
             item.display_level = item_metadata['display_level']
             item.kind = item_metadata['kind']
             item.model_output = self.model_output_flags(parsed, item.kind)
+            item.async_message_id, item.async_message_source = self.async_message_metadata(parsed)
 
             # Track compact summary for session.compacted flag
             if item.kind == ItemKind.COMPACT_SUMMARY:
@@ -5374,6 +5381,8 @@ class BaseSessionCompute:
             update_fields = {} if item.line_num in inserted_line_nums else {
                 'message_id': item.message_id,
                 'model_output': item.model_output,
+                'async_message_id': item.async_message_id,
+                'async_message_source': item.async_message_source,
                 'cost': item.cost,
                 'context_usage': item.context_usage,
                 'timestamp': item.timestamp,

@@ -298,6 +298,7 @@ const navigation = useChatNavigation({
                 <SessionItem v-else
                     :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd }"
                     :content="getParsedContent(item)" :kind="item.kind" :synthetic-kind="null"
+                    :content-line-num="item.contentLineNum"
                     :project-id="projectId" :session-id="sessionId" :parent-session-id="parentSessionId"
                     :line-num="item.lineNum" :externally-grouped="item.externallyGrouped || false"
                     :commentary="item.commentary || false" :output-only="item.outputOnly || false"

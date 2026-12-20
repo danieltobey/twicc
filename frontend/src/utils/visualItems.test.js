@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { DISPLAY_LEVEL, DISPLAY_MODE, SYNTHETIC_ITEM } from '../constants.js'
+import { agentMessageText } from '../providers/codex/canonical.js'
 import { getParsedContent } from './parsedContent.js'
 import { computeVisualItems, makeBackgroundWorkStatusItem, markLiveTimestampAnchor, visualItemEqual } from './visualItems.js'
 
@@ -291,4 +292,58 @@ test('a notice does not fold into or get jumped across by a commentary delimiter
     assert.deepEqual(result.filter(item => item.isGroupHead).map(item => [item.lineNum, item.groupSize, item.commentaryCount]),
         [[2, 0, 1], [3, 1, 1]])
     assert.deepEqual(result.map(item => item.lineNum), [1, 2, 3])
+})
+
+function asyncSource(line, id, source, text) {
+    const record = source === 'call'
+        ? { type: 'response_item', payload: { type: 'function_call', name: 'send_message_to_user_async',
+            call_id: id, arguments: JSON.stringify({ message: text }) } }
+        : { type: 'event_msg', payload: { type: 'item_completed', item: { type: 'AgentMessage', id,
+            phase: 'final_answer', delivery: 'async', content: [{ type: 'Text', text }] } } }
+    return { ...outputRow(line, 'assistant_message', 17), async_message_id: id, async_message_source: source,
+        content: text == null ? null : JSON.stringify(record) }
+}
+
+test('Codex async deliveries stay in order in all modes and count neither as a tool nor as commentary', () => {
+    const user = outputRow(1, 'user_message', 0)
+    const before = outputRow(2, 'assistant_message', 9)
+    const firstTool = outputRow(3, 'tool_use', 0, DISPLAY_LEVEL.COLLAPSIBLE, 3)
+    const call = asyncSource(4, 'call_first', 'call', 'call text')
+    const after = outputRow(5, 'assistant_message', 9)
+    const secondTool = outputRow(6, 'tool_use', 0, DISPLAY_LEVEL.COLLAPSIBLE, 6)
+    const delivery = asyncSource(7, 'call_first', 'delivery', 'delivered text')
+    const identical = asyncSource(8, 'call_again', 'delivery', 'delivered text')
+    const final = outputRow(9, 'assistant_message', 17)
+    const source = [user, before, firstTool, call, after, secondTool, delivery, identical, final]
+    for (const mode of Object.values(DISPLAY_MODE)) {
+        const rows = computeVisualItems(source, mode, [], true)
+        const messages = rows.filter(row => row.asyncMessageId)
+        assert.deepEqual(messages.map(row => [row.lineNum, row.asyncMessageId, agentMessageText(getParsedContent(row))]),
+            [[4, 'call_first', 'delivered text'], [8, 'call_again', 'delivered text']])
+        assert.deepEqual(messages.map(row => row.contentLineNum), [7, 8])
+        assert.ok(messages.every(row => !row.commentary && !row.externallyGrouped && !row.isGroupHead && row.kind === 'assistant_message'))
+        assert.equal(rows.at(-1).lineNum, 9)
+        if (compactModes.includes(mode)) {
+            assert.deepEqual(rows.map(row => row.lineNum), [1, 2, 4, 5, 8, 9])
+            assert.deepEqual(rows.filter(row => row.isGroupHead).map(row => [row.lineNum, row.groupSize, row.commentaryCount]),
+                [[2, 1, 1], [5, 1, 1]])
+            assert.deepEqual(computeVisualItems(source, mode, [2, 5]).map(row => row.lineNum), [1, 2, 3, 4, 5, 6, 8, 9])
+        }
+    }
+})
+
+test('a lone call renders immediately and indexed canonical text replaces it at the same line', () => {
+    const call = asyncSource(20, 'call_lone', 'call', 'call fallback')
+    const delivery = asyncSource(24, 'call_lone', 'delivery', null)
+    const projected = (items, asyncRecords) => computeVisualItems(items, DISPLAY_MODE.CONVERSATION, [], true, new Set(), [], asyncRecords)
+    const [first] = projected([call])
+    assert.equal(agentMessageText(getParsedContent(first)), 'call fallback')
+    assert.equal(first.contentLineNum, null)
+    assert.strictEqual(getParsedContent(projected([call])[0]), getParsedContent(first), 'unrelated updates reuse the fallback payload')
+    const records = [{ id: 'call_lone', source: 'delivery', line_num: 20, text: 'hydrated delivery' }]
+    const rows = projected([call, delivery], records)
+    assert.deepEqual(rows.map(row => row.lineNum), [20])
+    assert.equal(agentMessageText(getParsedContent(rows[0])), 'hydrated delivery')
+    const [bodyless] = projected([asyncSource(20, 'call_lone', 'call', null), delivery], records)
+    assert.equal(agentMessageText(getParsedContent(bodyless)), 'hydrated delivery')
 })

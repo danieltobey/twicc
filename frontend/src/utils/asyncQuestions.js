@@ -184,7 +184,8 @@ export function asyncQuestionRetryState(entry, snapshot) {
         const source = sources.find(batch => batch.item_id === id)
         return current && (!source || JSON.stringify(current.questions) === JSON.stringify(source.questions))
     }))
-    return { canRetry: !uncertain && entry.code !== 'async_questions_stale' && !!ready, text: payload ? (entry.rawText ?? '') : entry.text, asyncQuestions: payload }
+    return { canRetry: !uncertain && entry.code !== 'async_questions_stale' && !!ready,
+        text: payload ? (entry.asyncMessageReplyText ?? entry.rawText ?? '') : entry.text, asyncQuestions: payload }
 }
 
 /** Remove only unchanged captured values. Typing during a commit stays in the draft. */

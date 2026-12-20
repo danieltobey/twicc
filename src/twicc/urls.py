@@ -136,6 +136,8 @@ urlpatterns = [
     path("api/projects/<str:project_id>/sessions/<str:session_id>/", views.session_detail),
     path("api/async-questions/existence/", views.async_question_session_existence),
     path("api/projects/<str:project_id>/sessions/<str:session_id>/async-questions/", views.session_async_questions),
+    path("api/projects/<str:project_id>/sessions/<str:session_id>/async-messages/", views.session_async_messages),
+    path("api/projects/<str:project_id>/sessions/<str:parent_session_id>/subagent/<str:session_id>/async-messages/", views.session_async_messages),
     path("api/projects/<str:project_id>/sessions/<str:session_id>/async-questions/reconcile/", views.reconcile_session_async_questions),
     path("api/projects/<str:project_id>/sessions/<str:session_id>/items/", views.session_items),
     path("api/projects/<str:project_id>/sessions/<str:session_id>/items/metadata/", views.session_items_metadata),

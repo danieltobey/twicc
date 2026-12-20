@@ -146,21 +146,22 @@ test('multiline native inline-code plan wrappers remain ordinary examples', () =
 })
 
 
-function setupExcerpt(path, start, end, dependencies) {
-    const source = readFileSync(new URL(path, import.meta.url), 'utf8')
-    const left = source.indexOf(start), right = source.indexOf(end, left)
-    assert.ok(left >= 0 && right > left)
-    return new Function(...Object.keys(dependencies), source.slice(left, right) + '\nreturn inlineContext;')(...Object.values(dependencies))
-}
-
 test('actual SessionItem context gates native, user, tool, reasoning and synthetic rows', () => {
+    const source = readFileSync(new URL('../components/session/detail/SessionItem.vue', import.meta.url), 'utf8')
+    const lineStart = source.indexOf('const persistedLine =')
+    const contextStart = source.indexOf('const providedInlineContext =')
+    const contextEnd = source.indexOf('// Whether this item', contextStart)
+    assert.ok(lineStart >= 0 && contextStart > lineStart && contextEnd > contextStart)
+    const setup = new Function('props', 'computed', 'unref', 'INLINE_ARTIFACT_CONTEXT', 'inject', 'dataStore',
+        source.slice(lineStart, source.indexOf('\n', lineStart)) + '\n' + source.slice(contextStart, contextEnd) + '\nreturn inlineContext;')
     const props = { sessionId: 's', parentSessionId: null, kind: 'assistant_message', lineNum: 42, content: {}, syntheticKind: null }
     let sessionType = 'session', sourceSessionId = 's'
-    const read = () => setupExcerpt('../components/session/detail/SessionItem.vue', 'const providedInlineContext =', '// Whether this item', {
-        props, computed, unref, INLINE_ARTIFACT_CONTEXT: Symbol(),
-        inject: () => ({ sourceSessionId, runtime: {} }), dataStore: { getSession: () => ({ type: sessionType }) },
-    }).value
+    const read = () => setup(props, computed, unref, Symbol(), () => ({ sourceSessionId, runtime: {} }),
+        { getSession: () => ({ type: sessionType }) }).value
     assert.equal(read().lineNum, 42)
+    props.contentLineNum = 47; assert.equal(read().lineNum, 47, 'a Codex async bubble uses its delivery line')
+    props.contentLineNum = null; assert.equal(read(), null, 'a call-only bubble has no publication coordinates')
+    delete props.contentLineNum
     for (const kind of ['user_message', 'tool_use', 'reasoning', 'content_items']) { props.kind = kind; assert.equal(read(), null) }
     props.kind = 'assistant_message'
     sessionType = 'subagent'; assert.equal(read(), null)

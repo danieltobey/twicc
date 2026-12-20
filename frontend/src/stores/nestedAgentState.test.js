@@ -70,7 +70,7 @@ function makeStore({ fetches = [], overrides = {} } = {}) {
         withAutoDenyDeadlines, clearBlockInactivityTimer() {}, destroySessionBuffers() {}, debugAppendSafeSessions: new Set(),
         visualItemsViews: createVisualItemsViews({ document: null }), getSessionUnavailableReason,
         applyUnavailableRefusal, captureRefusalTarget, noteUnavailableReasonUpdate, recordedCostsFor, rowCosts, mergeSidebarPlacement,
-        metricsCosts, patchAgentCosts, midTurnOrphanTimers: new Map(),
+        metricsCosts, patchAgentCosts, midTurnOrphanTimers: new Map(), codexAsyncMessagesInFlight: new Map(),
         writeWorkingTools: new Function('jsonValuesEqual', `${writeWorkingToolsSource}; return writeWorkingTools`)(jsonValuesEqual),
         ...overrides,
     }
@@ -84,7 +84,7 @@ function makeStore({ fetches = [], overrides = {} } = {}) {
             sessions: { root: { itemsFetched: true } },
             sessionExpandedGroups: {}, sessionDebugOverride: {}, sessionInternalExpandedGroups: {}, sessionVisualItems: {},
             visualItemCache: {}, workingToolVisibility: {}, workingTools: {}, optimisticMessages: {}, midTurnMessages: {}, workflowLinks: {}, toolStates: {}, liveItems: {}, openDetails: {},
-            streamingBlocks: {},
+            streamingBlocks: {}, codexAsyncMessages: {},
         },
         sessions: { root: { id: 'root', project_id: 'p', provider: 'claude_code', last_started_at: T0, last_stopped_at: null } },
         processStates: { root: { state: PROCESS_STATE.ASSISTANT_TURN, started_at: unix(T0) } },
@@ -358,6 +358,17 @@ test('Store lifetime: unloadSession(root) drops the root run states and interact
     store.unloadSession('root')
     assert.deepEqual(Object.keys(store.localState.agentRunStates), ['foreign'])
     assert.deepEqual(Object.keys(store.localState.agentInteractions), ['root2'])
+})
+
+test('unloading a session drops its Codex async messages and aborts their pending hydration', () => {
+    const controller = new AbortController()
+    const codexAsyncMessagesInFlight = new Map([['root', { controller }]])
+    const store = makeStore({ overrides: { codexAsyncMessagesInFlight } })
+    store.localState.codexAsyncMessages = { root: [{ id: 'call_root' }], other: [{ id: 'call_other' }] }
+    store.unloadSession('root')
+    assert.equal(controller.signal.aborted, true)
+    assert.equal(codexAsyncMessagesInFlight.has('root'), false)
+    assert.deepEqual(store.localState.codexAsyncMessages, { other: [{ id: 'call_other' }] })
 })
 test('Store lifetime: applyAgentRunState for a root whose items are not loaded removes any synthetic state and sets none', () => {
     const store = makeStore()

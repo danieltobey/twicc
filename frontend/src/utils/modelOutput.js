@@ -18,11 +18,18 @@ export const STREAM_FINAL_OUTPUT = FINAL
 // a tool boundary using only the metadata already loaded for the transcript.
 export function modelOutputRows(items, isAssistantTurn) {
     const rows = new Map()
+    const asyncRows = new Map()
     let toolFollows = false
     let inActiveTurn = isAssistantTurn
 
     for (let index = items.length - 1; index >= 0; index--) {
         const item = items[index]
+        if (item.async_message_id) {
+            let pair = asyncRows.get(item.async_message_id)
+            if (!pair) asyncRows.set(item.async_message_id, pair = {})
+            pair[item.async_message_source] = item
+            continue
+        }
         if (item.kind === 'user_message') {
             toolFollows = false
             inActiveTurn = false
@@ -47,7 +54,7 @@ export function modelOutputRows(items, isAssistantTurn) {
         if (final) toolFollows = false
         if (tool) toolFollows = true
     }
-    return rows
+    return { rows, asyncRows }
 }
 
 export function modelOutputToolCount(item) {

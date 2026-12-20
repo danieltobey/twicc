@@ -41,3 +41,12 @@ for (const [name, session] of [
         ])
     })
 }
+
+test('a live Codex async message is recorded while transcript history is still opening', () => {
+    const store = makeStore({ compute_version_up_to_date: true })
+    store.areSessionItemsFetched = () => false
+    store.noteCodexAsyncMessageItems = (...args) => store.calls.push(['async', ...args])
+    const items = [{ line_num: 4, async_message_id: 'call_4', async_message_source: 'call' }]
+    assert.equal(applySessionItemsAdded(store, { ...message, items }), true)
+    assert.deepEqual(store.calls, [['live', 'session-1', [4]], ['async', 'session-1', items]])
+})

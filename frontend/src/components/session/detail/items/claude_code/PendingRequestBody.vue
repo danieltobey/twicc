@@ -24,6 +24,7 @@ import { ref, computed, reactive, watch, nextTick, onMounted, onBeforeUnmount, u
 import JsonHumanView from '../../../../json/JsonHumanView.vue'
 import AppTooltip from '../../../../ui/AppTooltip.vue'
 import PermissionExplanation from '../shared/PermissionExplanation.vue'
+import { permissionSummaryText } from '../../../../../utils/permissionExplanation'
 import ElicitationFormBody from '../shared/ElicitationFormBody.vue'
 import ElicitationUrlBody from '../shared/ElicitationUrlBody.vue'
 import { getLanguageFromPath } from '../../../../../utils/languages'
@@ -413,17 +414,16 @@ const toolInput = computed(() =>
 // The original description applies to the original command, not an edited draft.
 const explanation = computed(() => {
     const description = toolInput.value.description
-    return toolName.value === 'Bash' && !isEditing.value && typeof description === 'string'
-        ? description.trim()
-        : ''
+    const supplied = !isEditing.value && typeof description === 'string' ? description.trim() : ''
+    return supplied || permissionSummaryText(t, { provider: 'claude', tool: toolName.value, input: toolInput.value })
 })
 
 // Overrides for JsonHumanView based on tool name, enriched with language from file path.
 // For tools like Write/Edit/NotebookEdit, detects the language from the file_path/notebook_path
 // in tool input and adds it to the overrides so code gets syntax highlighting.
 const toolOverrides = computed(() => {
-    if (explanation.value) {
-        return { ...TOOL_OVERRIDES_BASE.Bash, description: { hidden: true } }
+    if (typeof toolInput.value.description === 'string' && toolInput.value.description.trim()) {
+        return { ...TOOL_OVERRIDES_BASE[toolName.value], description: { hidden: true } }
     }
     const base = TOOL_OVERRIDES_BASE[toolName.value]
     if (!base) return {}

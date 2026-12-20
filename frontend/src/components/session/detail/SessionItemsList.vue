@@ -43,6 +43,8 @@ import { useCodeCommentsStore } from '../../../stores/codeComments'
 import MessageInput from '../../message/MessageInput.vue'
 import ComposerDropOverlay from '../../message/ComposerDropOverlay.vue'
 import PendingRequestForm from '../../message/PendingRequestForm.vue'
+import AsyncMessagePins from '../../message/AsyncMessagePins.vue'
+import { asyncMessagePins } from '../../../utils/asyncMessagePins.js'
 import { dismissPendingRequest, isPendingRequestDismissed, undismissPendingRequest } from '../../../utils/dismissedPendingRequests.js'
 import GoalBlock from '../../message/GoalBlock.vue'
 import ProcessIndicator from '../../ui/ProcessIndicator.vue'
@@ -398,6 +400,27 @@ const pendingRequest = computed(() => pendingRequests.value[0] || null)
 // request stands alone (no composer). Every pending request is answerable from
 // its form.
 const hasPendingRequest = computed(() => pendingRequests.value.length > 0)
+const pinnedAsyncMessages = computed(() => props.parentSessionId ? [] : asyncMessagePins.visible(
+    props.sessionId, store.getCodexAsyncMessages(props.sessionId),
+))
+const showAsyncMessagePins = computed(() => !hasPendingRequest.value && pinnedAsyncMessages.value.length > 0)
+const asyncMessageReplyId = ref(null)
+const asyncMessageReplyTarget = computed(() => pinnedAsyncMessages.value.find(pin => pin.id === asyncMessageReplyId.value) ?? null)
+watch(() => props.sessionId, () => { asyncMessageReplyId.value = null })
+
+function replyToAsyncMessage(id) {
+    asyncMessageReplyId.value = id
+    goToComposer(true)
+}
+
+function dismissAsyncMessage(id) {
+    asyncMessagePins.clear(props.sessionId, id)
+    clearAsyncMessageReply(id)
+}
+
+function clearAsyncMessageReply(id) {
+    if (asyncMessageReplyId.value === id) asyncMessageReplyId.value = null
+}
 
 // The shown request's popup was dismissed on this device (its Dismiss button):
 // the form is not rendered and a compact "Waiting for your answer · Show" marker
@@ -2864,7 +2887,9 @@ defineExpose({
                         <SessionItem
                             v-else
                             :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd }"
+                            :data-async-message-id="item.asyncMessageId"
                             :content="getParsedContent(item)"
+                            :content-line-num="item.contentLineNum"
                             :kind="item.kind"
                             :synthetic-kind="item.syntheticKind || null"
                                 :publication-identity="item.publicationIdentity || null"
@@ -2964,7 +2989,7 @@ defineExpose({
             </Transition>
         </div>
 
-        <div class="session-footer">
+        <div class="session-footer" :class="{ 'has-async-message-pins': showAsyncMessagePins }">
             <!-- Footer motion (step 7d): each block mounts and unmounts through a JS-only
                  Transition (height + fade); the banners grow in (v-footer-enter). -->
             <!-- Unavailable history: nothing may write to this session, so the banner replaces
@@ -3115,6 +3140,12 @@ defineExpose({
                         >{{ $t('session.pending.dismissedShow') }}</wa-button>
                     </div>
                 </Transition>
+                <AsyncMessagePins
+                    v-if="showAsyncMessagePins"
+                    :messages="pinnedAsyncMessages"
+                    @reply="replyToAsyncMessage"
+                    @dismiss="dismissAsyncMessage"
+                />
                 <!-- Message input (main sessions only). Always rendered so prepared text is
                      preserved. Sending is locked while session computation is pending or an
                      answerable request is open; the textarea remains usable. Opening it reduces
@@ -3128,7 +3159,9 @@ defineExpose({
                     :sending-locked-reason="composerSendingLock.reason"
                     :sending-locked-presentation="composerSendingLock.presentation"
                     :hide-async-questions="hasPendingRequest"
-                    :has-panel-above="hasPendingRequest || !!currentGoal"
+                    :has-panel-above="hasPendingRequest || !!currentGoal || showAsyncMessagePins"
+                    :async-message-reply-target="asyncMessageReplyTarget"
+                    @clear-async-message-reply="clearAsyncMessageReply"
                     :jump-to-latest-reply="jumpToLatestReply"
                     @needs-title="emit('needs-title')"
                     @request-expand="openBlock = 'message-input'"
@@ -3237,6 +3270,7 @@ defineExpose({
    normal and minimized mode. Questions span the panel in every mode, and an
    explicitly maximized request overlays the session area. */
 .chat-column-centered .session-footer > :deep(*:not(.pending-question-block)) {
+    width: 100%;
     max-width: var(--chat-column-max-width);
     margin-inline: auto;
 }
@@ -3439,6 +3473,19 @@ defineExpose({
    including while it leaves and the composer expands underneath it. */
 .session-footer:has(> .pending-request-block:not(.pending-question-block)) {
     max-height: 75%;
+}
+
+/* Within the capped footer, let the scrollable pins use the space remaining
+   after the composer and its controls have taken their natural height.
+   Allow for the wrapped activity and the scrollport on narrow screens. */
+.session-footer.has-async-message-pins {
+    display: flex;
+    flex-direction: column;
+    max-height: clamp(65%, calc(100% - 10rem), 75%);
+}
+
+.session-footer.has-async-message-pins > :deep(*:not(.async-message-pins)) {
+    flex: none;
 }
 
 .session-footer:has(.pending-request-form.maximized),

@@ -14,6 +14,7 @@ import McpToolCallApprovalBody from './McpToolCallApprovalBody.vue'
 import PlanImplementationBody from './PlanImplementationBody.vue'
 import RequestUserInputBody from './RequestUserInputBody.vue'
 import PermissionExplanation from '../shared/PermissionExplanation.vue'
+import { permissionSummaryText } from '../../../../../utils/permissionExplanation'
 import ElicitationFormBody from '../shared/ElicitationFormBody.vue'
 import ElicitationUrlBody from '../shared/ElicitationUrlBody.vue'
 
@@ -127,6 +128,9 @@ const commandSource = computed(
 const command = computed(() => commandSource.value.command)
 const cwd = computed(() => commandSource.value.cwd)
 const reason = computed(() => typeof toolInput.value.reason === 'string' ? toolInput.value.reason : '')
+const explanation = computed(() => reason.value.trim() || permissionSummaryText(t, {
+    provider: 'codex', tool: toolName.value, input: toolInput.value,
+}))
 const commandActions = computed(() => commandSource.value.commandActions || [])
 const networkApprovalContext = computed(() => toolInput.value.networkApprovalContext)
 const proposedExecpolicyAmendment = computed(() => toolInput.value.proposedExecpolicyAmendment)
@@ -278,7 +282,7 @@ onBeforeUnmount(() => {
             @submit="emit('submit', $event)"
         />
         <template v-else>
-            <PermissionExplanation :text="reason" />
+            <PermissionExplanation :text="explanation" />
             <!-- commandExecution rich body (also the apply_patch-via-shell fallback) -->
             <template v-if="showCommandBody">
                 <div class="codex-pending-section">

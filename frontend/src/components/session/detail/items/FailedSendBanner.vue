@@ -146,6 +146,7 @@ async function retry() {
         if (!sendWsMessage(payload)) return
         store.registerOutgoingSend(props.sessionId, props.projectId, requestId, {
             text: entry.text,
+            ...(entry.asyncMessageReplyId ? { asyncMessageReplyId: entry.asyncMessageReplyId } : {}),
             ...(entry.moveSend ? { moveSend: true } : {}),
             attachments: entry.attachments || [],
             medias: refs.length ? [] : (entry.medias || []),

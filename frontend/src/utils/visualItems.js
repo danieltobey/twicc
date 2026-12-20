@@ -5,6 +5,7 @@ import { getParsedContent, setParsedContent } from './parsedContent.js'
 import { dayKeyOfTimestamp, formatDayKey, formatDaySeparatorLabel, refreshDayKeysTimeZone } from './date.js'
 import { isTextNavigationToolRow } from './chatBlocks.js'
 import { modelOutputRows, modelOutputToolCount, modelOutputCommentaryCount } from './modelOutput.js'
+import { asyncMessagePayload, readCodexAsyncMessage } from '../providers/codex/asyncMessages.js'
 
 // Conversation mode retains model output and hides tool rows until details open.
 function isVisibleInConversation(item, keptAssistantLineNums, output) {
@@ -16,7 +17,7 @@ function isVisibleInConversation(item, keptAssistantLineNums, output) {
 // Provider groups stop at assistant text. In the compact views, commentary
 // joins the adjacent tool groups while final text and timeline events still
 // separate them. Thinking keeps its own disclosure in transcript order.
-function groupCommentary(items, outputRows, expanded, detailedBlocks, eventBoundaries, includeOtherDetails) {
+function groupCommentary(items, outputRows, asyncRows, expanded, detailedBlocks, eventBoundaries, includeOtherDetails) {
     const byLine = new Map()
     const cuts = new Set(eventBoundaries.map(boundary => boundary.beforeLine))
     let start = 0
@@ -32,7 +33,7 @@ function groupCommentary(items, outputRows, expanded, detailedBlocks, eventBound
             for (let i = start; i < end; i++) {
                 const item = items[i]
                 const output = outputRows.get(item.line_num)
-                if (item.display_level !== DISPLAY_LEVEL.DEBUG_ONLY && (includeOtherDetails
+                if (!item.async_message_id && item.display_level !== DISPLAY_LEVEL.DEBUG_ONLY && (includeOtherDetails
                     || output?.commentary || output?.thinkingOnly || modelOutputToolCount(item))) {
                     byLine.set(item.line_num, group)
                 }
@@ -49,6 +50,10 @@ function groupCommentary(items, outputRows, expanded, detailedBlocks, eventBound
         if (cuts.has(line)) {
             endRun(i)
             start = i
+        }
+        if (item.async_message_id) {
+            if (asyncRows.has(line)) endRun(i)
+            continue
         }
         if (item.display_level === DISPLAY_LEVEL.DEBUG_ONLY) continue
         if (item.kind === 'user_message') detailed = detailedBlocks.has(line)
@@ -110,11 +115,34 @@ function groupCommentary(items, outputRows, expanded, detailedBlocks, eventBound
  *     (conversation mode only). Always set on the first non-user-message visual item after
  *     the last user_message of a user block.
  */
-export function computeVisualItems(items, mode, expandedGroups = [], isAssistantTurn = false, detailedBlocks = new Set(), eventBoundaries = []) {
+export function computeVisualItems(items, mode, expandedGroups = [], isAssistantTurn = false, detailedBlocks = new Set(), eventBoundaries = [], asyncMessages = []) {
     if (!items || items.length === 0) return []
 
     const result = []
-    const outputRows = modelOutputRows(items, isAssistantTurn)
+    const { rows: outputRows, asyncRows: asyncPairs } = modelOutputRows(items, isAssistantTurn)
+    const asyncRows = new Map()
+    if (asyncPairs.size) {
+        const durableById = new Map(asyncMessages.map(message => [message.id, message]))
+        for (const [id, { call, delivery }] of asyncPairs) {
+            // Keep the first occurrence's place while preferring completed delivery text.
+            const anchor = call && (!delivery || call.line_num < delivery.line_num) ? call : delivery
+            if (!anchor) continue
+            const row = {
+                lineNum: anchor.line_num, kind: 'assistant_message', timestamp: anchor.timestamp ?? null,
+                content: null, contentLineNum: null, groupHead: null, groupTail: null,
+                externallyGrouped: false, asyncMessageId: id,
+            }
+            if (delivery && readCodexAsyncMessage(delivery)) {
+                row.contentLineNum = delivery.line_num
+                setParsedContent(row, getParsedContent(delivery))
+            } else {
+                const durable = durableById.get(id)
+                const message = durable?.source === 'delivery' ? durable : (call && readCodexAsyncMessage(call)) || durable
+                if (message) setParsedContent(row, asyncMessagePayload(anchor, message.text))
+            }
+            asyncRows.set(anchor.line_num, row)
+        }
+    }
 
     // Helper to build visual items.
     // Forwards the parsed content cache from the source item so that
@@ -144,7 +172,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
 
     const expandedSet = new Set(expandedGroups) // Convert to Set for O(1) lookup
     const commentaryGroups = mode === DISPLAY_MODE.SIMPLIFIED || mode === DISPLAY_MODE.CONVERSATION
-        ? groupCommentary(items, outputRows, expandedSet, mode === DISPLAY_MODE.CONVERSATION ? detailedBlocks : new Set(),
+        ? groupCommentary(items, outputRows, asyncRows, expandedSet, mode === DISPLAY_MODE.CONVERSATION ? detailedBlocks : new Set(),
             eventBoundaries, mode === DISPLAY_MODE.SIMPLIFIED)
         : null
 
@@ -175,7 +203,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
     const toolCounts = new Map()
     if (mode === DISPLAY_MODE.SIMPLIFIED) {
         for (const item of items) {
-            if (item.group_head != null && item.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
+            if (!item.async_message_id && item.group_head != null && item.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
                 groupSizes.set(item.group_head, (groupSizes.get(item.group_head) || 0) + 1)
                 const count = modelOutputToolCount(item)
                 if (count) toolCounts.set(item.group_head, (toolCounts.get(item.group_head) || 0) + count)
@@ -204,6 +232,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
         let lastAssistantLineNum = null
 
         for (const item of items) {
+            if (item.async_message_id) continue
             const output = outputRows.get(item.line_num)
             if (item.kind === 'assistant_message' && item.line_num >= 0 && !output?.commentary && !output?.thinkingOnly
                 && (output || item.display_level !== DISPLAY_LEVEL.COLLAPSIBLE)) {
@@ -232,7 +261,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
         for (const item of items) {
             if (item.kind === 'user_message') {
                 lastUserLineNum = item.line_num
-            } else if (lastUserLineNum !== null) {
+            } else if (lastUserLineNum !== null && (!item.async_message_id || asyncRows.has(item.line_num))) {
                 // Non-user item after a user_message: belongs to this block
                 itemBlockId.set(item.line_num, lastUserLineNum)
                 if (item.display_level == null || item.display_level !== DISPLAY_LEVEL.DEBUG_ONLY) {
@@ -244,21 +273,27 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
         // Phase 3: build result.
         // Track whether we've placed the detail toggle for each block.
         const togglePlaced = new Set()
+        function pushDetailsRow(row, blockId) {
+            if (blockId != null && !togglePlaced.has(blockId) && (blockVisibleCount.get(blockId) || 0) > 1) {
+                row.detailToggleFor = blockId
+                togglePlaced.add(blockId)
+            }
+            result.push(row)
+        }
 
         for (const item of items) {
-            const output = outputRows.get(item.line_num)
             const blockId = itemBlockId.get(item.line_num)
+            if (item.async_message_id) {
+                const row = asyncRows.get(item.line_num)
+                if (row) pushDetailsRow(row, blockId)
+                continue
+            }
+            const output = outputRows.get(item.line_num)
             const isDetailed = blockId != null && detailedBlocks.has(blockId)
             const grouped = groupedVisualItem(item)
 
             if (grouped !== undefined) {
-                if (grouped) {
-                    if (blockId != null && !togglePlaced.has(blockId) && (blockVisibleCount.get(blockId) || 0) > 1) {
-                        grouped.detailToggleFor = blockId
-                        togglePlaced.add(blockId)
-                    }
-                    result.push(grouped)
-                }
+                if (grouped) pushDetailsRow(grouped, blockId)
             } else if (item.kind === 'user_message') {
                 // User messages always pass through
                 result.push(makeVisualItem(item, { groupHead: null, groupTail: null }))
@@ -271,33 +306,24 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
             } else if (isDetailed) {
                 // Block is in detailed mode: show non-user items with normal-mode filtering
                 if (item.display_level == null || item.display_level !== DISPLAY_LEVEL.DEBUG_ONLY) {
-                    const visualItem = makeVisualItem(item)
-                    // First visible non-user item of this block gets the toggle
-                    // (only if the block has 2+ visible items, otherwise toggle is useless)
-                    if (!togglePlaced.has(blockId) && (blockVisibleCount.get(blockId) || 0) > 1) {
-                        visualItem.detailToggleFor = blockId
-                        togglePlaced.add(blockId)
-                    }
-                    result.push(visualItem)
+                    pushDetailsRow(makeVisualItem(item), blockId)
                 }
             } else if (isVisibleInConversation(item, keptAssistantLineNums, output)) {
-                const visualItem = makeVisualItem(item, {
+                pushDetailsRow(makeVisualItem(item, {
                     groupHead: null, groupTail: null,
                     ...(output && !output.final && !keptAssistantLineNums.has(item.line_num) ? { outputOnly: true } : {}),
-                })
-                // First visible non-user item of this block gets the toggle
-                // (only if the block has 2+ visible items, otherwise toggle is useless)
-                if (!togglePlaced.has(blockId) && (blockVisibleCount.get(blockId) || 0) > 1) {
-                    visualItem.detailToggleFor = blockId
-                    togglePlaced.add(blockId)
-                }
-                result.push(visualItem)
+                }), blockId)
             }
         }
         return result
     }
 
     for (const item of items) {
+        if (item.async_message_id) {
+            const row = asyncRows.get(item.line_num)
+            if (row) result.push(row)
+            continue
+        }
         const grouped = groupedVisualItem(item)
         if (grouped !== undefined) {
             if (grouped) result.push(grouped)

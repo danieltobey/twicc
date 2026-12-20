@@ -408,6 +408,11 @@ def _enum_value(value: Any) -> Any:
     return getattr(value, "value", value)
 
 
+def _is_async_delivery(item: Any) -> bool:
+    delivery = getattr(item, "delivery", None)
+    return _enum_value(getattr(delivery, "root", delivery)) == "async"
+
+
 def _is_user_message_item(payload: Any) -> bool:
     """Whether an ``item/*`` notification is about a user message (not model output)."""
     item = getattr(payload, "item", None)
@@ -3938,7 +3943,7 @@ class CodexAgent(BaseAgent):
         elif method in {"item/started", "item/completed"}:
             item = getattr(payload, "item", None)
             inner = getattr(item, "root", item)
-            if inner is not None and _enum_value(getattr(inner, "delivery", None)) != "async":
+            if inner is not None and not _is_async_delivery(inner):
                 identity = getattr(inner, "id", None)
                 turn_id = getattr(payload, "turn_id", None) or getattr(self._current_turn, "id", None)
                 ref = NativeMessageRef("codex_item", identity, turn_id) if identity else None
@@ -4114,7 +4119,7 @@ class CodexAgent(BaseAgent):
             # a live ``stream_block_start`` event today; other kinds flow
             # through the JSONL → watcher path.
             agent_msg = _agent_message_item(payload)
-            if agent_msg is None:
+            if agent_msg is None or _is_async_delivery(agent_msg):
                 return
             is_final = _enum_value(getattr(agent_msg, "phase", None)) == "final_answer"
             await self._broadcast_stream_event({
@@ -4131,6 +4136,8 @@ class CodexAgent(BaseAgent):
             item_id = getattr(payload, "item_id", None)
             delta = getattr(payload, "delta", None)
             if not item_id or delta is None:
+                return
+            if self._items_by_id.get(item_id, {}).get("delivery") == "async":
                 return
             await self._broadcast_stream_event({
                 "type": "stream_block_delta",
@@ -4229,6 +4236,8 @@ class CodexAgent(BaseAgent):
                 return
 
             if item_type == "agentMessage":
+                if _is_async_delivery(inner):
+                    return
                 item_id = inner.id
                 await self._broadcast_stream_event({
                     "type": "stream_block_stop",

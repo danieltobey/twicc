@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSendFailureActions } from './sendFailureActions.js'
+import { asyncMessagePins } from './asyncMessagePins.js'
 
 // A late ack after a mid-turn orphan conversion (spec §A5): only the real line heals it.
 
@@ -57,4 +58,28 @@ test('failInflightSend applies the failure directly, even when the session is no
     assert.equal(store.failInflightSend('missing', 'boom'), false)
     assert.deepEqual(applied, [['r1', 'gone', 'boom'], ['r2', 's', 'boom']])
     assert.deepEqual([...inflight.keys()], ['r3'], 'an accepted send waits for its acknowledgement')
+})
+
+test('only a successful targeted reply clears the selected pin', () => {
+    const sessionId = 'pins-acceptance-test'
+    const first = { id: 'first', text: 'Proceed' }
+    const second = { ...first, id: 'second' }
+    const messages = [first, second]
+    const inflight = new Map([
+        ['failed', { sessionId, asyncMessageReplyId: first.id }],
+        ['reply', { sessionId, asyncMessageReplyId: second.id }],
+        ['unrelated', { sessionId }],
+    ])
+    const store = {
+        localState: {},
+        ...createSendFailureActions(inflight, { deleteInflight: async () => {} }),
+        removeFailedSend() {},
+        _applySendFailure() {},
+    }
+    store.confirmInflightSend('different-chat', 'reply')
+    store.confirmInflightSend(sessionId, 'unrelated')
+    store.failInflightSend('failed', { code: 'send_failed' })
+    assert.deepEqual(asyncMessagePins.visible(sessionId, messages), messages)
+    store.confirmInflightSend(sessionId, 'reply')
+    assert.deepEqual(asyncMessagePins.visible(sessionId, messages), [first])
 })

@@ -123,6 +123,7 @@ export const useDataStore = defineStore('shareData', {
                     line_num: m.line_num, display_level: m.display_level,
                     group_head: m.group_head, group_tail: m.group_tail,
                     kind: m.kind, model_output: m.model_output, timestamp: m.timestamp ?? null, content: null,
+                    ...(m.async_message_id ? { async_message_id: m.async_message_id, async_message_source: m.async_message_source } : {}),
                 }
             }
             if (recompute) this.recomputeVisualItems(sessionId)
@@ -140,6 +141,10 @@ export const useDataStore = defineStore('shareData', {
                 if (it.group_tail != null) arr[i].group_tail = it.group_tail
                 if (it.kind !== undefined) arr[i].kind = it.kind
                 if (it.model_output !== undefined) arr[i].model_output = it.model_output
+                if (it.async_message_id !== undefined) {
+                    arr[i].async_message_id = it.async_message_id
+                    arr[i].async_message_source = it.async_message_source
+                }
                 if (it.timestamp !== undefined) arr[i].timestamp = it.timestamp
             }
             this.recomputeVisualItems(sessionId)
@@ -160,6 +165,10 @@ export const useDataStore = defineStore('shareData', {
                 row.group_tail = update.group_tail
                 row.kind = update.kind
                 if (update.model_output !== undefined) row.model_output = update.model_output
+                if (update.async_message_id !== undefined) {
+                    row.async_message_id = update.async_message_id
+                    row.async_message_source = update.async_message_source
+                }
                 if (update.timestamp !== undefined) row.timestamp = update.timestamp
             }
             for (const it of items) {
