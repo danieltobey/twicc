@@ -1,5 +1,9 @@
+import MarkdownIt from 'markdown-it'
+
 const MAX_UNDO_EDITS = 200
 const TYPING_INTERVAL = 750
+const LIST_PREFIX = /^([ \t]*(?:>[ \t]*)*)([-+*]|(\d{1,9})([.)]))([ \t]+|$)/
+let listParser
 
 // Record changed text only. Both views replay the same source edit and selection.
 export function createComposerHistory() {
@@ -58,6 +62,54 @@ export function composerHistoryKey(event) {
 
 function replace(source, start, end, value, anchor = start + value.length, head = anchor) {
     return { text: source.slice(0, start) + value + source.slice(end), selection: { anchor, head } }
+}
+
+function nextListPrefix(match) {
+    const [, indent, marker, number, delimiter, space] = match
+    const next = number ? String(Number(number) + 1).padStart(number.length, '0') : null
+    return indent + (next ? (next.length > 9 ? '1' : next) + delimiter : marker) + (space || ' ')
+}
+
+export function continueComposerList(source, selection) {
+    const start = Math.min(selection.anchor, selection.head), end = Math.max(selection.anchor, selection.head)
+    const lineStart = start === 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1
+    const newline = source.indexOf('\n', start)
+    const lineEnd = newline === -1 ? source.length : newline
+    const line = source.slice(lineStart, lineEnd)
+    const match = LIST_PREFIX.exec(line)
+    if (!match || start < lineStart + match[0].length || end > lineEnd) return null
+
+    // Only a real Markdown list item continues. The same line prefix can
+    // occur inside a code fence or an indented code block.
+    const throughItem = source.slice(0, lineEnd)
+    const lines = throughItem.split('\n')
+    listParser ??= new MarkdownIt()
+    const parents = []
+    for (const token of listParser.parse(throughItem, {})) {
+        if (token.type === 'list_item_close') parents.pop()
+        if (token.type !== 'list_item_open') continue
+        if (token.map[0] === lines.length - 1) {
+            if (line.slice(match[0].length).trim()) {
+                return replace(source, start, end, '\n' + nextListPrefix(match))
+            }
+            const parent = LIST_PREFIX.exec(lines[parents.at(-1)] ?? '')
+            if (parent) return replace(source, lineStart, lineEnd, nextListPrefix(parent))
+
+            // A blank item becomes a paragraph. Without a separating blank
+            // line, Markdown can read the next typed text as part of the list.
+            const quote = match[1].trimEnd()
+            const paragraph = quote ? quote + ' ' : ''
+            const hasText = value => /[^\s>]/.test(value ?? '')
+            const before = hasText(lines.at(-2)) ? quote + '\n' : ''
+            const nextEnd = newline === -1 ? -1 : source.indexOf('\n', newline + 1)
+            const nextLine = newline === -1 ? '' : source.slice(newline + 1, nextEnd === -1 ? source.length : nextEnd)
+            const after = hasText(nextLine) ? '\n' + quote : ''
+            return replace(source, lineStart, lineEnd, before + paragraph + after,
+                lineStart + before.length + paragraph.length)
+        }
+        parents.push(token.map[0])
+    }
+    return null
 }
 
 function surround(source, start, end, prefix, suffix = prefix) {

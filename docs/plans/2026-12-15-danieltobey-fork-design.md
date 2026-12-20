@@ -853,6 +853,8 @@ Daniel declined estimated per-chat credit and quota usage.
 
 The Raw and Formatted composer modes, toolbar, source preservation and
 verification are specified in [Markdown editing in the chat composer](2026-12-16-composer-markdown-design.md).
+When Enter inserts a newline, both modes continue lists and exit or outdent
+empty items. Existing Send-with-Enter settings take priority.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 

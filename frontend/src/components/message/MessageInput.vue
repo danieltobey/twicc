@@ -1222,6 +1222,25 @@ function onHistoryPickerClose(payload) {
  * Enter" (never during an IME composition or while a picker is open).
  * PageUp on first line opens message history picker.
  */
+let rawEnterKeydown = false
+function onRawKeydown(event) {
+    if (event.key === 'Enter') {
+        rawEnterKeydown = true
+        // Native beforeinput follows the keydown in the same browser task.
+        // A touch keyboard can also emit beforeinput by itself.
+        setTimeout(() => { rawEnterKeydown = false }, 0)
+    }
+    onKeydown(event)
+}
+
+function onRawBeforeInput(event) {
+    if (markdown.onBeforeInput(event) || event.defaultPrevented || rawEnterKeydown || !event.cancelable
+        || (event.inputType !== 'insertLineBreak' && event.inputType !== 'insertParagraph')
+        || isComposingKeyEvent(event) || isAnyPickerOpen()
+        || (settingsStore.isSendWithEnterActive && isShortcutEnabled(SHORTCUT.SEND))) return
+    if (markdown.continueRawList()) event.preventDefault()
+}
+
 function onKeydown(event) {
     if (event.defaultPrevented || isComposingKeyEvent(event)) return
     if (markdown.onHistoryKey(event)) return
@@ -1231,6 +1250,11 @@ function onKeydown(event) {
     })) {
         event.preventDefault()
         handleSend(composerSendKeyMode(event))
+        return
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+        && !isAnyPickerOpen() && markdown.continueRawList()) {
+        event.preventDefault()
         return
     }
 
@@ -1900,8 +1924,8 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             rows="3"
             resize="none"
             @input="onInput"
-            @beforeinput="markdown.onBeforeInput"
-            @keydown="onKeydown"
+            @beforeinput="onRawBeforeInput"
+            @keydown="onRawKeydown"
             @paste="onPaste"
             @focus="adjustTextareaHeight"
             @compositionstart="markdown.compositionStart"

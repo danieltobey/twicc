@@ -1,9 +1,37 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { composerHistoryKey, createComposerHistory, editComposerMarkdown } from './composerMarkdown.js'
+import { composerHistoryKey, continueComposerList, createComposerHistory, editComposerMarkdown } from './composerMarkdown.js'
 import { escapeMultilinePaste, keepsUntouchedMarkdown } from './composerRichEditor.js'
 
 const at = (anchor, head = anchor) => ({ anchor, head })
+
+test('Raw Enter continues the current list marker and keeps the text after the caret', () => {
+    assert.deepEqual(continueComposerList('* first', at(7)), { text: '* first\n* ', selection: at(10) })
+    assert.deepEqual(continueComposerList('7) first second', at(8, 9)),
+        { text: '7) first\n8) second', selection: at(12) })
+    assert.deepEqual(continueComposerList('- outer\n  + nested', at(18)),
+        { text: '- outer\n  + nested\n  + ', selection: at(23) })
+    assert.deepEqual(continueComposerList('> 09. quoted', at(12)),
+        { text: '> 09. quoted\n> 10. ', selection: at(19) })
+})
+
+test('Raw Enter on an empty item exits or outdents without absorbing the new paragraph', () => {
+    assert.deepEqual(continueComposerList('- first\n- ', at(10)), { text: '- first\n\n', selection: at(9) })
+    const nested = '7) outer\n   - existing\n   - '
+    const outdented = '7) outer\n   - existing\n8) '
+    assert.deepEqual(continueComposerList(nested, at(nested.length)),
+        { text: outdented, selection: at(outdented.length) })
+    assert.deepEqual(continueComposerList('> - first\n> - \n> - last', at(14)),
+        { text: '> - first\n>\n> \n>\n> - last', selection: at(14) })
+    assert.deepEqual(continueComposerList('7) ', at(3)), { text: '', selection: at(0) })
+})
+
+test('Raw Enter does not treat Markdown code, setext headings or a multiline selection as list items', () => {
+    for (const source of ['```sh\n- command', '    - code', 'heading\n-', 'sentence\n7) plain']) {
+        assert.equal(continueComposerList(source, at(source.length)), null)
+    }
+    assert.equal(continueComposerList('- a\n- b', at(2, 7)), null)
+})
 
 test('Raw toolbar wraps or removes marks without changing surrounding syntax', () => {
     const source = 'one _two_ and three  \n::: note\nkeep\n:::'

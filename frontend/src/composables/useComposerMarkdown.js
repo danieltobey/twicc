@@ -1,5 +1,5 @@
 import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
-import { composerHistoryKey, createComposerHistory, editComposerMarkdown } from '../utils/composerMarkdown.js'
+import { composerHistoryKey, continueComposerList, createComposerHistory, editComposerMarkdown } from '../utils/composerMarkdown.js'
 import { isComposingKeyEvent } from '../utils/sendWithEnter.js'
 
 export const ComposerFormattedEditor = defineAsyncComponent(() => import('../components/message/ComposerFormattedEditor.vue'))
@@ -58,6 +58,13 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
         event.preventDefault()
         const edit = history.move(messageText.value, reverse)
         if (edit) write(edit.text, edit.selection, { record: false })
+        return true
+    }
+    function continueRawList() {
+        if (ready.value || composition) return false
+        const edit = continueComposerList(messageText.value, selection())
+        if (!edit) return false
+        write(edit.text, edit.selection)
         return true
     }
     function onHistoryKey(event) {
@@ -200,7 +207,7 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
 
     return {
         editor, linkDialog, recovery, wantsFormatted, ready, busy, history, selection, setSelection,
-        focus, hasFocus, field, write, onBeforeInput, onHistoryKey, input, applyExternal,
+        focus, hasFocus, field, write, onBeforeInput, onHistoryKey, continueRawList, input, applyExternal,
         switchMode, editorReady, fail, format, saveLink, closeLink, compositionEnd, isComposing: () => composition,
         captureToolbarFocus: () => { toolbarHadFocus = hasFocus() },
         compositionStart: () => { composition = true },
