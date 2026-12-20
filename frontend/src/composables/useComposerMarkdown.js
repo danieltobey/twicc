@@ -60,8 +60,9 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
         if (edit) write(edit.text, edit.selection, { record: false })
         return true
     }
-    function continueRawList() {
-        if (ready.value || composition) return false
+    function continueList({ handleFormatted = false } = {}) {
+        if (composition) return false
+        if (ready.value) return handleFormatted && !editor.value.isComposing() && editor.value.continueList()
         const edit = continueComposerList(messageText.value, selection())
         if (!edit) return false
         write(edit.text, edit.selection)
@@ -207,7 +208,7 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
 
     return {
         editor, linkDialog, recovery, wantsFormatted, ready, busy, history, selection, setSelection,
-        focus, hasFocus, field, write, onBeforeInput, onHistoryKey, continueRawList, input, applyExternal,
+        focus, hasFocus, field, write, onBeforeInput, onHistoryKey, continueList, input, applyExternal,
         switchMode, editorReady, fail, format, saveLink, closeLink, compositionEnd, isComposing: () => composition,
         captureToolbarFocus: () => { toolbarHadFocus = hasFocus() },
         compositionStart: () => { composition = true },

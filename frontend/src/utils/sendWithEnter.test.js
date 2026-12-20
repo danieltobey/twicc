@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
     composerEnterKeyHint,
+    isComposerListEnter,
     isComposerSendKey,
     isComposingKeyEvent,
 } from './sendWithEnter.js'
@@ -40,4 +41,17 @@ test('Enter does not send while a picker is open or an IME composes', () => {
     assert.equal(isComposerSendKey(key({ isComposing: true }), { sendWithEnter: true }), false)
     assert.equal(isComposerSendKey(key({ keyCode: 229 }), { sendWithEnter: true }), false)
     assert.equal(isComposerSendKey(key({ isComposing: true, ctrlKey: true })), false)
+})
+
+test('list continuation uses the newline key available with the current send setting', () => {
+    for (const sendWithEnter of [false, true]) {
+        const options = { sendWithEnter }
+        assert.equal(isComposerListEnter(key(), options), !sendWithEnter)
+        assert.equal(isComposerListEnter(key({ shiftKey: true }), options), sendWithEnter)
+        for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'isComposing']) {
+            assert.equal(isComposerListEnter(key({ shiftKey: sendWithEnter, [modifier]: true }), options), false)
+        }
+        assert.equal(isComposerListEnter(key({ shiftKey: sendWithEnter, keyCode: 229 }), options), false)
+        assert.equal(isComposerListEnter(key({ shiftKey: sendWithEnter }), { ...options, pickerOpen: true }), false)
+    }
 })

@@ -50,3 +50,8 @@ export function isComposerSendKey(event, { sendWithEnter = false, pickerOpen = f
     if (!sendWithEnter || pickerOpen) return false
     return !event.shiftKey && !event.altKey
 }
+
+export function isComposerListEnter(event, { sendWithEnter = false, pickerOpen = false } = {}) {
+    return event.key === 'Enter' && !isComposingKeyEvent(event) && !pickerOpen
+        && !event.ctrlKey && !event.metaKey && !event.altKey && Boolean(event.shiftKey) === sendWithEnter
+}

@@ -23,10 +23,17 @@ test('the touch detection picks which setting applies', () => {
     assert.match(source, /isSendWithEnterActive: \(state\) => \(state\._isTouchDevice\s+\? state\.sendWithEnterTouch === true\s+: state\.sendWithEnterKeyboard === true\)/)
 })
 
-test('the composer gates Enter with the send shortcut, the pickers and the hint', () => {
-    assert.match(composer, /isShortcutEnabled\(SHORTCUT\.SEND\) && isComposerSendKey\(event, \{/)
-    assert.match(composer, /pickerOpen: isAnyPickerOpen\(\)/)
+test('the composer shares the effective Enter setting and picker state between send and list continuation', () => {
+    const keydown = composer.match(/^function onKeydown\(event\) \{[\s\S]*?^\}/m)?.[0] ?? ''
+    assert.match(keydown, /const sendEnabled = isShortcutEnabled\(SHORTCUT\.SEND\)/)
+    assert.match(keydown, /const options = \{\s+sendWithEnter: sendEnabled && settingsStore\.isSendWithEnterActive,\s+pickerOpen: isAnyPickerOpen\(\),\s+\}/)
+    assert.match(keydown, /if \(sendEnabled && isComposerSendKey\(event, options\)\) \{\s+event\.preventDefault\(\)\s+handleSend\(/)
+    assert.match(keydown, /if \(isComposerListEnter\(event, options\) && markdown\.continueList\(/)
     assert.match(composer, /filePickerRef\.value\?\.isOpen \|\| commandPickerRef\.value\?\.isOpen \|\| historyPickerRef\.value\?\.isOpen/)
+})
+
+test('both composer editors receive the touch Enter key hint', () => {
+    assert.match(composer, /composerEnterKeyHint\(\s+settingsStore\.isTouchDevice && settingsStore\.isSendWithEnterActive,/)
     assert.match(composer, /:enterkeyhint="enterKeyHint"/)
-    assert.match(composer, /sendWithEnter: settingsStore\.isSendWithEnterActive,/)
+    assert.match(composer, /:enter-key-hint="enterKeyHint"/)
 })

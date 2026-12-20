@@ -39,7 +39,8 @@ other users. Our install turns them on.
 Two separate settings, both synced, both default off (upstream behaviour):
 
 - **"Send with Enter (keyboard)"**: for computers / hardware keyboards.
-  - On: Enter sends; Shift+Enter inserts a new line. Enter does not send while an IME
+  - On: Enter sends; Shift+Enter inserts a new line and continues a Markdown list
+    when applicable (F47). Enter does not send while an IME
     composition is active or while the `/`, `!`, `$` or `@` picker is open (Enter
     picks the entry, as today). Ctrl/⌘+Enter still sends.
   - Ours: **on**.
@@ -853,8 +854,8 @@ Daniel declined estimated per-chat credit and quota usage.
 
 The Raw and Formatted composer modes, toolbar, source preservation and
 verification are specified in [Markdown editing in the chat composer](2026-12-16-composer-markdown-design.md).
-When Enter inserts a newline, both modes continue lists and exit or outdent
-empty items. Existing Send-with-Enter settings take priority.
+Both modes continue lists and exit or outdent empty items with Enter when it
+inserts a newline. When Enter sends, Shift+Enter handles list continuation.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 

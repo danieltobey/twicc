@@ -1,7 +1,7 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { getComposerPlaceholder } from '../../i18n/composerPlaceholder.js'
-import { composerEnterKeyHint, isComposerSendKey, isComposingKeyEvent } from '../../utils/sendWithEnter.js'
+import { composerEnterKeyHint, isComposerListEnter, isComposerSendKey, isComposingKeyEvent } from '../../utils/sendWithEnter.js'
 import { ComposerFormattedEditor, useComposerMarkdown } from '../../composables/useComposerMarkdown.js'
 import { effectiveSendMode, interruptAndWait, sendKeyMode } from '../../utils/sendMode.js'
 import { isEndKeyJump } from '../../utils/endKeyJump.js'
@@ -1238,24 +1238,29 @@ function onRawBeforeInput(event) {
         || (event.inputType !== 'insertLineBreak' && event.inputType !== 'insertParagraph')
         || isComposingKeyEvent(event) || isAnyPickerOpen()
         || (settingsStore.isSendWithEnterActive && isShortcutEnabled(SHORTCUT.SEND))) return
-    if (markdown.continueRawList()) event.preventDefault()
+    if (markdown.continueList()) event.preventDefault()
 }
 
 function onKeydown(event) {
     if (event.defaultPrevented || isComposingKeyEvent(event)) return
     if (markdown.onHistoryKey(event)) return
-    if (event.key === 'Enter' && isShortcutEnabled(SHORTCUT.SEND) && isComposerSendKey(event, {
-        sendWithEnter: settingsStore.isSendWithEnterActive,
-        pickerOpen: isAnyPickerOpen(),
-    })) {
-        event.preventDefault()
-        handleSend(composerSendKeyMode(event))
-        return
-    }
-    if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
-        && !isAnyPickerOpen() && markdown.continueRawList()) {
-        event.preventDefault()
-        return
+    if (event.key === 'Enter') {
+        const sendEnabled = isShortcutEnabled(SHORTCUT.SEND)
+        const options = {
+            sendWithEnter: sendEnabled && settingsStore.isSendWithEnterActive,
+            pickerOpen: isAnyPickerOpen(),
+        }
+        if (sendEnabled && isComposerSendKey(event, options)) {
+            event.preventDefault()
+            handleSend(composerSendKeyMode(event))
+            return
+        }
+        // Milkdown already handles bare Enter. Invoke its list command
+        // explicitly when Shift+Enter is the available newline combination.
+        if (isComposerListEnter(event, options) && markdown.continueList({ handleFormatted: event.shiftKey })) {
+            event.preventDefault()
+            return
+        }
     }
 
     // End in an empty box or at the very end of the text → jump to the agent's latest message.

@@ -6,11 +6,12 @@ import {
 } from '@milkdown/kit/core'
 import {
     commonmark, remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin, findLink, setLinkCommand, toggleBlockquoteCommand, toggleBulletListCommand,
-    toggleEmphasisCommand, toggleInlineCodeCommand, toggleOrderedListCommand, toggleStrongCommand,
+    toggleEmphasisCommand, toggleInlineCodeCommand, toggleOrderedListCommand, toggleStrongCommand, splitListItemCommand,
     wrapInHeadingCommand,
 } from '@milkdown/kit/preset/commonmark'
 import { gfm } from '@milkdown/kit/preset/gfm'
 import { setBlockType } from '@milkdown/kit/prose/commands'
+import { liftListItem } from '@milkdown/kit/prose/schema-list'
 import { Selection, TextSelection } from '@milkdown/kit/prose/state'
 import { $node, $remark, callCommand, setMarkdown } from '@milkdown/kit/utils'
 import { installColonBlocks } from './markdownColonBlocks.js'
@@ -418,6 +419,17 @@ export async function mountComposerRichEditor(root, initialSource, handlers) {
             },
             setSelection,
             apply: applyMarkdown,
+            continueList() {
+                const { state } = view
+                const { $from, $to } = state.selection
+                const itemType = state.schema.nodes.list_item
+                const item = $from.node(-1)
+                if (!$from.sameParent($to) || item?.type !== itemType) return false
+                if (!$from.parent.content.size && item.childCount === 1) {
+                    return liftListItem(itemType)(state, view.dispatch)
+                }
+                return editor.action(callCommand(splitListItemCommand.key))
+            },
             format(action, value) {
                 if (action === 'codeBlock') {
                     const { schema, selection } = view.state
