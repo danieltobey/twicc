@@ -403,8 +403,19 @@ end of the chat is visible in the chat window."
   follow. Use the actual end of the messages, including when a send added
   temporary space below them. Scrolling up stops the follow
   immediately. Returning to the end allows the next update to follow again (Q7).
-- Applies to the main chat, on a send and on new items arriving. Not to explicit navigation (End key
-  F22, scroll buttons, opening a chat, etc.).
+- Keep a separate follow flag for each main chat while switching chats.
+  Scrolling up to read clears it. Reaching the actual message end sets it.
+  Switching chats, temporarily hiding the transcript and changes in row
+  heights must not change that choice. On return, a following chat goes
+  straight to the latest content, even if only the last row grew. Otherwise
+  restore the reading position. Explicit navigation takes precedence, and
+  the normal first-open behavior is unchanged. The flag lasts while the
+  chat is retained in the tab cache. A fresh mount uses first-open behavior.
+- Verify repeated switches between a following chat and one scrolled up.
+  Include incoming rows and streaming growth while away, a delayed resize,
+  a new arrival after return, manual re-arming, and explicit jump targets.
+  Verified with both providers in isolated Chromium on 2026-12-20, including
+  the hidden-tab case and viewport clamping while reading older messages.
 - A setting "Only scroll on new messages when the end of the chat is visible", per device, **on by
   default in the `daniel` branch** (off = a send always scrolls). The setting uses `scrollOnlyAtEnd`
   and replaces the earlier "Scroll the chat when I send" setting.
@@ -630,7 +641,7 @@ near the column edge, where the width adjuster can intercept the pointer.
   message, preserving their states and tooltips. Keep the time and cost values.
 - Add a copy icon to the message hover controls, using the existing Markdown copy action.
 - Display reports carrying TwiCC's “your spawned session” sender header with
-  assistant alignment, typography and background. Preserve attribution, Markdown
+  assistant alignment, typography and background when shown inside F40. Preserve attribution, Markdown
   and attachments. Apply to existing and incoming reports for both providers.
   Keep their original provider role and conversation boundaries. Ordinary user
   messages and quoted sender headers keep their usual presentation.
@@ -670,7 +681,7 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Verify that switching the setting hides and restores the complete panel, including
   at narrow widths, and that the choice persists after reloading.
 
-### F40. Group commentary with tools *(fork)* — revised by Daniel 2026-12-16
+### F40. Group commentary and subagent exchanges with tools *(fork)* — revised 2026-12-20
 
 - Place Claude and Codex commentary inside the existing tools delimiter, in
   transcript order. Count commentary entries separately from tool calls. Show
@@ -678,6 +689,20 @@ near the column edge, where the width adjuster can intercept the pointer.
   “4 commentary” for commentary alone. Count each entry once across updates.
   Final replies keep their regular chat bubbles outside the group. F48 requires
   the same visibility for asynchronous messages addressed to the user.
+- Collapse subagent reports and replies to subagents in the same tools and
+  commentary group, in order. Preserve sender, recipient and message body on
+  expansion when provided by the source. Count standalone entries as agent
+  messages and a send already represented by a tool only once. Keep
+  genuine user messages, quoted examples and F48 messages outside the group.
+  Verify incoming and outgoing exchanges live and after reload, including a
+  group consisting only of agent messages. Where provider records lack
+  sender metadata, the exact TwiCC parent or child header at the start of
+  the message identifies an exchange. A literal copy of that entire header
+  at the beginning of a human message may therefore be grouped too.
+  Quoted, fenced and embedded examples stay outside the group.
+  Verified with simulated Claude and Codex events in Chromium on 2026-12-20,
+  including mixed and agent-only counts, copy, attachments, expansion,
+  reload, outgoing tools and visible F48 pins.
 - Start commentary collapsed. Simplified and Conversation group commentary
   with tools. Expanding a group reveals individually expandable commentary
   and tool rows. Conversation keeps its usual Show Details behavior for

@@ -24,6 +24,7 @@ import BackgroundWorkStatus from './items/BackgroundWorkStatus.vue'
 import MessageTimestamp from './items/MessageTimestamp.vue'
 import AppTooltip from '../../ui/AppTooltip.vue'
 import BlockDetailsToggle from './BlockDetailsToggle.vue'
+import CommentaryContent from './items/CommentaryContent.vue'
 
 const dataStore = useDataStore()
 const settingsStore = useSettingsStore()
@@ -31,6 +32,7 @@ const settingsStore = useSettingsStore()
 const props = defineProps({
     publicationIdentity: { type: Object, default: null },
     commentary: Boolean,
+    agentMessage: Boolean,
     outputOnly: Boolean,
     thinkingOnly: Boolean,
     content: {
@@ -132,6 +134,12 @@ const emit = defineEmits(['toggle-suffix', 'toggle-clamp'])
 // Keep the input role and render path for the provider payload. Only the
 // styling hook changes, so attachments and conversation boundaries survive.
 const spawnedSessionReport = computed(() => props.kind === 'user_message' && isSpawnedSessionReport(props.content))
+const assistantPresentation = computed(() => props.agentMessage || spawnedSessionReport.value)
+const coordinatorMessage = computed(() => props.content?.origin?.kind === 'coordinator')
+const agentMessageSender = computed(() => {
+    const origin = props.content?.origin
+    return origin?.kind === 'peer' && typeof origin.from === 'string' ? origin.from : null
+})
 
 // User-message clamp: "Show more" shows only when the clamp actually cuts
 // the message. The wrapper keeps its max height when its content grows, so
@@ -145,7 +153,7 @@ const isOverflowing = ref(false)
 // Bottom of the first line of text, from the wrapper's top (null: no text).
 const textFloorPx = ref(null)
 const lastVisibleLine = ref(null)
-const clampEnabled = computed(() => !spawnedSessionReport.value && props.clampMaxHeight !== null)
+const clampEnabled = computed(() => !assistantPresentation.value && props.clampMaxHeight !== null)
 const clampActive = computed(() => clampEnabled.value && !props.clampExpanded)
 const showClampToggle = computed(() => clampEnabled.value && isOverflowing.value)
 const clampStyle = computed(() => ({
@@ -284,7 +292,7 @@ provide('markdownToolbarEnabled', computed(() => !isEffectiveDebug.value))
 provide('transcriptMessageControls', {
     enabled: computed(() => props.overlayMessageControls),
     timestamp: computed(() => props.content?.timestamp ?? null),
-    assistantPresentation: spawnedSessionReport,
+    assistantPresentation,
 })
 
 
@@ -328,7 +336,7 @@ function toggleJsonView() {
 
 <template>
     <div ref="rootEl" class="session-item" :class="{ 'effective-debug': isEffectiveDebug }"
-        :data-kind="spawnedSessionReport ? 'assistant_message' : kind"
+        :data-kind="assistantPresentation ? 'assistant_message' : kind"
         :data-synthetic-kind="syntheticKind" :data-line-num="lineNum">
         <div><!-- all non-content stuff must be in this div for complex css rules of content stuff assuming they always start at 2nd place-->
             <BlockDetailsToggle
@@ -383,7 +391,21 @@ function toggleJsonView() {
         <template v-else>
             <MessageSummaryView v-if="summary.isHost && summary.hasSummary" :summary="summary" />
             <BackgroundWorkStatus v-if="isBackgroundWorkStatus" :lines="content?.lines || []" />
+            <CommentaryContent v-else-if="agentMessage && !externallyGrouped"
+                :session-id="sessionId" :detail-key="`agent-message:${lineNum}`"
+                :label-key="coordinatorMessage ? 'session.tools.coordinatorMessage' : 'session.tools.agentMessage'"
+                :sender="agentMessageSender">
+                <ClaudeCodeMessage v-if="sessionProvider === PROVIDER.CLAUDE_CODE"
+                    :data="content" role="user" :project-id="projectId" :session-id="sessionId"
+                    :parent-session-id="parentSessionId" :line-num="lineNum" />
+                <CodexMessage v-else-if="sessionProvider === PROVIDER.CODEX"
+                    :data="content" kind="user_message" :session-id="sessionId" :line-num="lineNum" />
+            </CommentaryContent>
             <template v-else-if="sessionProvider === PROVIDER.CLAUDE_CODE">
+                <div v-if="agentMessage && (coordinatorMessage || agentMessageSender)" class="items-details-summary">
+                    <strong class="items-details-summary-name">{{ $t(coordinatorMessage ? 'session.tools.coordinatorMessage' : 'session.tools.agentMessage') }}</strong>
+                    <code v-if="agentMessageSender">{{ agentMessageSender }}</code>
+                </div>
                 <!-- Keep the renderer mounted when the clamp is removed. Rebuilding its
                      Markdown briefly shrinks the row and can clamp the scroll position. -->
                 <div v-if="kind === 'user_message'" ref="clampEl" class="user-message-body"

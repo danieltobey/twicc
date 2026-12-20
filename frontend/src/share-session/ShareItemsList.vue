@@ -281,13 +281,13 @@ const navigation = useChatNavigation({
                     <GroupToggle
                         :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded && !item.outputOnly && !item.thinkingOnly }"
                         :expanded="item.isExpanded" :item-count="item.groupSize" :comments-count="0"
-                        :commentary-count="item.commentaryCount"
+                        :commentary-count="item.commentaryCount" :agent-message-count="item.agentMessageCount"
                         @toggle="toggleGroup(item.lineNum)" />
                     <SessionItem v-if="hasContent(item) && (item.isExpanded || item.outputOnly || item.thinkingOnly)" :class="{ 'is-block-end': item.isBlockEnd }"
                         :content="getParsedContent(item)" :kind="item.kind" :synthetic-kind="null"
                         :project-id="projectId" :session-id="sessionId" :parent-session-id="parentSessionId"
                         :line-num="item.lineNum" :externally-grouped="item.externallyGrouped || false"
-                        :commentary="item.commentary || false" :output-only="item.outputOnly || false"
+                        :commentary="item.commentary || false" :agent-message="item.agentMessage || false" :output-only="item.outputOnly || false"
                         :thinking-only="item.thinkingOnly || false"
                         :is-block-end="item.isBlockEnd || false"
                         :is-live-timestamp-anchor="item.isLiveTimestampAnchor || false" />
@@ -301,7 +301,7 @@ const navigation = useChatNavigation({
                     :content-line-num="item.contentLineNum"
                     :project-id="projectId" :session-id="sessionId" :parent-session-id="parentSessionId"
                     :line-num="item.lineNum" :externally-grouped="item.externallyGrouped || false"
-                    :commentary="item.commentary || false" :output-only="item.outputOnly || false"
+                    :commentary="item.commentary || false" :agent-message="item.agentMessage || false" :output-only="item.outputOnly || false"
                     :thinking-only="item.thinkingOnly || false"
                     :group-head="item.groupHead" :group-tail="item.groupTail"
                     :prefix-expanded="item.prefixExpanded || false" :suffix-expanded="item.suffixExpanded || false"

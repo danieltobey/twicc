@@ -18,6 +18,7 @@ import { markMessageBlocks, sameTextBlockRole, visualTurnIndex } from '../utils/
 import { getParsedContent, setParsedContent, hasContent } from '../utils/parsedContent.js'
 import { buildBackgroundWorkStatusLines } from '../utils/backgroundWork.js'
 import { isBufferActive } from '../utils/streamingBuffer.js'
+import { isUserMessageBoundary } from '../utils/modelOutput.js'
 
 const source = readFileSync(new URL('./data.js', import.meta.url), 'utf8')
 function section(startText, endText) {
@@ -55,7 +56,7 @@ function makeStore(body, { items, events = [], mode = DISPLAY_MODE.NORMAL, proce
     const deps = { placeSessionEvents, projectEventSegments, mergeSessionEventRows, insertEventDaySeparators, jsonValuesEqual,
         useSettingsStore: () => settings, DISPLAY_LEVEL, DISPLAY_MODE, PROCESS_STATE, SYNTHETIC_ITEM, computeVisualItems, visualItemEqual,
         insertDaySeparators, makeBackgroundWorkStatusItem, markLiveTimestampAnchor, markMessageBlocks, sameTextBlockRole, visualTurnIndex, orderCompactItems, getParsedContent, setParsedContent,
-        hasContent, buildBackgroundWorkStatusLines, isBufferActive, toRaw, normalizeChatTimestamp,
+        hasContent, buildBackgroundWorkStatusLines, isBufferActive, isUserMessageBoundary, toRaw, normalizeChatTimestamp,
         visualItemsViews: createVisualItemsViews({ document: null }),
         getProviderHelpers: () => ({ matchesStreamingBlock: () => false }) }
     const actions = new Function(...Object.keys(deps),

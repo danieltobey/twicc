@@ -7,17 +7,31 @@ import { contentEndVisible } from '../utils/endVisibility.js'
  * Keep ownership across that gap until a scroll or navigation takes over.
  */
 export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, canPlace, canCaptureScroll, onFollow }) {
+    // A cached chat keeps the reader's choice when its scroller detaches.
+    // The owner and its queued write belong to one visible scrollport.
+    let stickToEnd = null
     let owner = null
+    let lastScroll = null
+    let inputScroll = null
+    let resumePending = false
     let paused = false
     let pausedTop = null
     let resumeFrame = null
 
-    function stop() {
+    function release() {
         owner = null
+        lastScroll = null
+        inputScroll = null
+        resumePending = false
         paused = false
         pausedTop = null
         if (resumeFrame !== null) cancelAnimationFrame(resumeFrame)
         resumeFrame = null
+    }
+
+    function stop() {
+        stickToEnd = false
+        release()
     }
 
     function pause(top = null) {
@@ -55,18 +69,47 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
             && !contentEndVisible(state, scroller.getTailHeight())
     }
 
-    function capture(scroller = scrollerRef.value, state) {
+    function recordScroll(scroller, state) {
+        const sample = { state, revision: scroller.getScrollRevision(), correction: scroller.anchorCorrectionSeq }
+        lastScroll = sample
+        return sample
+    }
+
+    function takeOwnership(scroller, state) {
+        stickToEnd = true
+        inputScroll = null
+        owner = { ...recordScroll(scroller, state), scroller, sessionId: sessionId.value }
+        onFollow()
+    }
+
+    function reachedEndByScrolling(scroller, state) {
+        const revision = scroller.getScrollRevision()
+        // A wheel or key can reach the end in the same frame as new row
+        // measurements. Its movement still counts while the layout is changing.
+        if (inputScroll && revision === inputScroll.revision && state.scrollTop > inputScroll.top
+            && performance.now() - inputScroll.at <= 500) return true
+        // Native scrollbar drags may have no input event on the scrollport.
+        return lastScroll && state.scrollTop > lastScroll.state.scrollTop
+            && state.scrollHeight === lastScroll.state.scrollHeight
+            && state.clientHeight === lastScroll.state.clientHeight
+            && revision === lastScroll.revision
+            && scroller.anchorCorrectionSeq === lastScroll.correction
+    }
+
+    function capture(scroller = scrollerRef.value, state, explicit = false) {
         if (paused || !ready(scroller)) return false
         state ??= scroller.getScrollState()
         if (isFollowing(scroller)) {
             if (!movedAway(scroller, state)) return true
             stop()
+            recordScroll(scroller, state)
             return false
         }
         if (!state.clientHeight || !contentEndVisible(state, scroller.getTailHeight())) return false
-        owner = { scroller, state, sessionId: sessionId.value,
-            revision: scroller.getScrollRevision(), correction: scroller.anchorCorrectionSeq }
-        onFollow()
+        // A remembered reader can re-arm by scrolling down, or with Go Bottom.
+        // A restored or clamped position at the end is just layout.
+        if (stickToEnd === false && !explicit && !reachedEndByScrolling(scroller, state)) return false
+        takeOwnership(scroller, state)
         return true
     }
 
@@ -74,28 +117,54 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
         const scroller = scrollerRef.value
         if (!ready(scroller)) return
         const state = scroller.getScrollState()
-        if (pausedTop !== null && Math.abs(state.scrollTop - pausedTop) > 1) stop()
+        if (pausedTop !== null && Math.abs(state.scrollTop - pausedTop) > 1) {
+            paused = false
+            pausedTop = null
+        }
         if (isFollowing(scroller)) {
-            if (movedAway(scroller, state)) stop()
+            if (movedAway(scroller, state)) {
+                stop()
+                recordScroll(scroller, state)
+            }
             return
         }
         if (canCaptureScroll()) capture(scroller, state)
+        recordScroll(scroller, state)
     }
 
     function onInput(event) {
         if (!active.value) return
         const scroller = scrollerRef.value
-        if (event.type === 'touchstart'
-            || (event.type === 'pointerdown' && event.target !== scroller?.$el)
-            || (event.type === 'wheel' && (event.deltaY >= 0 || scroller?.getScrollState().scrollTop <= 0))) {
+        const state = scroller?.getScrollState()
+        if (!state) return
+        const revision = scroller.getScrollRevision()
+        // Compositor scrolling can already have moved the DOM by the time the
+        // wheel or touch notification arrives on the main thread.
+        const previousTop = lastScroll?.revision === revision - 1
+            ? Math.min(lastScroll.state.scrollTop, state.scrollTop)
+            : state.scrollTop
+        const downwardKey = event.type === 'keydown'
+            && (['ArrowDown', 'PageDown', 'End'].includes(event.key) || (event.key === ' ' && !event.shiftKey))
+        const downwardWheel = event.type === 'wheel' && event.deltaY > 0
+        if (event.type === 'touchstart' || event.type === 'pointerdown' || downwardKey
+            || downwardWheel || (event.type === 'wheel' && state.scrollTop <= 0)) {
             // The virtualizer counts clicks and touch starts before it knows
             // whether they pan. Keep following through a click or a tap.
-            if (owner && owner.scroller === scroller && owner.revision === scroller.getScrollRevision() - 1) {
-                owner.revision++
+            if (owner && owner.scroller === scroller && owner.revision === revision - 1) {
+                owner.revision = revision
             }
+            if (downwardWheel || downwardKey || (event.type === 'pointerdown' && event.target === scroller.$el)) {
+                inputScroll = { top: previousTop, revision, at: performance.now() }
+                if (!owner && canCaptureScroll() && state.scrollTop > previousTop) capture(scroller, state)
+            }
+            recordScroll(scroller, state)
             return
         }
-        pause(scroller?.getScrollState().scrollTop)
+        pause(previousTop)
+        if (event.type === 'touchmove') {
+            inputScroll = { top: previousTop, revision, at: performance.now() }
+        }
+        recordScroll(scroller, state)
     }
 
     let queuedOwner = null
@@ -127,15 +196,42 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
         return true
     }
 
-    watch([active, sessionId, scrollerRef], ([visible]) => {
-        stop()
-        if (visible && canCaptureScroll()) capture()
+    function resume(scroller = scrollerRef.value) {
+        resumePending = false
+        if (paused || !canCaptureScroll()) return false
+        if (!ready(scroller)) return stickToEnd === true
+        if (!isFollowing(scroller)) {
+            const state = scroller.getScrollState()
+            if (!state.clientHeight) {
+                resumePending = stickToEnd === true
+                return resumePending
+            }
+            if (stickToEnd === true) takeOwnership(scroller, state)
+            else if (stickToEnd === null) capture(scroller, state)
+            recordScroll(scroller, state)
+        }
+        if (!isFollowing(scroller)) return false
+        layout()
+        return true
+    }
+
+    watch([active, sessionId, scrollerRef, () => unref(scrollerRef.value?.suspended)],
+        ([visible, id, , suspended], [, previousId]) => {
+        if (id !== previousId) stickToEnd = null
+        release()
+        if (visible && !suspended) resume()
     }, { flush: 'post' })
 
     watch(() => active.value
         ? [scrollerRef.value?.totalHeight, scrollerRef.value?.observedClientHeight, tailHeight.value]
-        : null, layout, { flush: 'post' })
+        : null, () => {
+        if (resumePending) resume()
+        else layout()
+    }, { flush: 'post' })
 
-    onScopeDispose(stop)
-    return { capture, followArrival, isFollowing, layout, onInput, onScroll, pause, stop }
+    onScopeDispose(release)
+    return {
+        capture, followArrival, isFollowing, layout, onInput, onScroll, pause, release, resume,
+        reachedEnd: scroller => capture(scroller, undefined, true),
+    }
 }

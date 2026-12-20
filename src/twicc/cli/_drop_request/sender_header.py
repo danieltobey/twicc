@@ -49,6 +49,12 @@ _WHITESPACE_RUN_RE = re.compile(r"\s+")
 # the characters that could break out of it are escaped — emphasis, code, and
 # link markers — so the raw line an agent reads stays close to the real title.
 _MD_SPECIAL_RE = re.compile(r"([\\`*_\[\]])")
+_SUBAGENT_HEADER_RE = re.compile(r'^:: message from your (?:spawned|parent) session `[^`\r\n]+`(?: \("\*\*[^\r\n]*\*\*"\))?(?:\r?\n|$)')
+
+
+def has_subagent_sender_header(text: str | None) -> bool:
+    """Recognize the first-line parent/child attribution used by TwiCC sends."""
+    return bool(text and _SUBAGENT_HEADER_RE.match(text))
 
 
 def inline_md(value: str | None, *, max_chars: int = TITLE_MAX_CHARS) -> str:

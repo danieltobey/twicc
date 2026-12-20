@@ -23,14 +23,19 @@ function fixture(t, { scrollTop = 400, tail = 0, sendOwnsScroll = false } = {}) 
     })
     const scope = effectScope()
     t.after(() => scope.stop())
+    const sessionId = ref('s')
     const follow = scope.run(() => useChatEndFollow({
-        scrollerRef: shallowRef(scroller), active, sessionId: ref('s'), tailHeight,
+        scrollerRef: shallowRef(scroller), active, sessionId, tailHeight,
         canPlace: () => true,
         canCaptureScroll: () => !sendOwnsScroll,
         onFollow: () => { sendOwnsScroll = false },
     }))
     active.value = true
-    return { state, scroller, writes, follow, navigate: () => revision++ }
+    return {
+        state, scroller, writes, follow, active, sessionId,
+        navigate: () => revision++,
+        acquireSend: () => { sendOwnsScroll = true },
+    }
 }
 
 async function settle() {
@@ -98,10 +103,98 @@ test('a temporarily collapsed viewport keeps its end follow on resume', async t 
 
     state.clientHeight = 370
     scroller.suspended = false
-    assert.equal(follow.isFollowing(), true)
-    follow.layout()
     await settle()
+    assert.equal(follow.isFollowing(), true)
     assert.deepEqual(writes, [430])
+})
+
+test('cached chats remember their own follow choices through hidden growth and a clamp', async t => {
+    const pinned = fixture(t)
+    const reading = fixture(t)
+    await settle()
+    reading.state.scrollTop = 240
+    reading.follow.onScroll()
+    pinned.active.value = false
+    reading.active.value = false
+    await settle()
+
+    pinned.state.scrollHeight += 300
+    pinned.scroller.totalHeight += 300
+    pinned.scroller.suspended = true
+    pinned.active.value = true
+    await settle()
+    assert.deepEqual(pinned.writes, [], 'waits for a visible scroller')
+    pinned.scroller.suspended = false
+    await settle()
+    assert.deepEqual(pinned.writes, [700])
+
+    reading.state.clientHeight = 560 // browser clamp makes the old position the end
+    reading.active.value = true
+    await settle()
+    reading.follow.onScroll()
+    assert.equal(reading.follow.followArrival(reading.scroller), false)
+    assert.deepEqual(reading.writes, [])
+
+    reading.state.scrollHeight += 80
+    // The browser reports a compositor scroll to JS after the DOM has moved.
+    reading.state.scrollTop = 320
+    reading.navigate()
+    reading.follow.onInput({ type: 'wheel', deltaY: 200 })
+    assert.equal(reading.follow.isFollowing(), true)
+
+    reading.state.scrollTop = 240
+    reading.follow.onScroll()
+    reading.navigate()
+    reading.follow.onInput({ type: 'wheel', deltaY: 200 })
+    // Row measurements can land during the wheel.
+    reading.state.scrollHeight += 20
+    reading.state.scrollTop = 340
+    reading.follow.onScroll()
+    assert.equal(reading.follow.isFollowing(), true)
+})
+
+test('a new session identity does not reuse the previous visible owner', async t => {
+    const { state, writes, follow, active, sessionId } = fixture(t)
+    await settle()
+    active.value = false
+    await settle()
+    sessionId.value = 'new'
+    state.scrollHeight += 100
+    active.value = true
+    await settle()
+    assert.deepEqual(writes, [])
+    assert.equal(follow.isFollowing(), false)
+})
+
+test('visible chat waits for the scrollport to become measurable again', async t => {
+    const { state, scroller, writes, follow, active } = fixture(t)
+    await settle()
+    active.value = false
+    await settle()
+    state.scrollHeight += 100
+    state.clientHeight = 0
+    active.value = true
+    await settle()
+    assert.deepEqual(writes, [])
+
+    state.clientHeight = 380
+    scroller.observedClientHeight = 380
+    await settle()
+    assert.equal(follow.isFollowing(), true)
+    assert.deepEqual(writes, [520])
+})
+
+test('a pending send takes precedence over restoring the remembered end', async t => {
+    const { state, writes, follow, active, acquireSend } = fixture(t)
+    await settle()
+    active.value = false
+    await settle()
+    acquireSend()
+    state.scrollHeight += 100
+    active.value = true
+    await settle()
+    assert.deepEqual(writes, [])
+    assert.equal(follow.isFollowing(), false)
 })
 
 test('a send stays placed until an arrival and the follow stops at the end of content above its tail', async t => {

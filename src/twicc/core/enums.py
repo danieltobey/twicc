@@ -63,6 +63,8 @@ class ModelOutput(IntFlag):
     INTERMEDIATE = 8
     FINAL = 16
     COUNTS_KNOWN = 32
+    # Above both packed 23-bit counters, still within a JavaScript safe integer.
+    AGENT_MESSAGE = 1 << 52
 
     def with_counts(self, text_count: int, tool_count: int) -> int:
         # Presence stays in the flag bits. Store extra blocks above those

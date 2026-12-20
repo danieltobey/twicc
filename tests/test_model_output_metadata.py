@@ -43,6 +43,14 @@ def codex_message(phase):
     }
 
 
+def agent_exchange(provider, index, text):
+    if provider == Provider.CLAUDE_CODE:
+        return {"timestamp": TIMESTAMP, "type": "user", "uuid": f"user-{index}",
+                "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
+    return {"timestamp": TIMESTAMP, "type": "event_msg", "payload": {"type": "item_completed",
+            "item": {"type": "UserMessage", "id": f"user-{index}", "content": [{"type": "text", "text": text}]}}}
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize("provider", [Provider.CLAUDE_CODE, Provider.CODEX])
 def test_model_output_flags_survive_live_and_background_compute(provider, tmp_path):
@@ -69,6 +77,16 @@ def test_model_output_flags_survive_live_and_background_compute(provider, tmp_pa
         compute = CodexSessionCompute()
         records = [codex_message("commentary"), codex_message("final_answer")]
         expected = [ModelOutput.TEXT | ModelOutput.INTERMEDIATE, ModelOutput.TEXT | ModelOutput.FINAL]
+
+    header = ':: message from your spawned session `worker` ("**Research**")'
+    records.extend(agent_exchange(provider, index, text) for index, text in enumerate([
+        header + '\n\nReport.',
+        ':: message from your parent session `parent`\n\nPlease verify.',
+        '> ' + header + '\n\nThis is a quotation.',
+        '```text\n' + header + '\n```',
+        'Ordinary human prompt.',
+    ]))
+    expected.extend([ModelOutput.AGENT_MESSAGE, ModelOutput.AGENT_MESSAGE, 0, 0, 0])
 
     project = Project.objects.create(id="test-model-output")
     session = Session.objects.create(id="model-output", provider=provider, project=project)
@@ -107,15 +125,24 @@ def test_widening_model_output_keeps_the_existing_sqlite_table_and_rows():
             cursor.execute("SELECT rootpage, sql FROM sqlite_schema WHERE name = 'core_sessionitem'")
             return cursor.fetchone()
 
-    before = stored_table()
+    latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
     try:
-        MigrationExecutor(connection).migrate([previous])
-    finally:
         MigrationExecutor(connection).migrate([current])
-    assert stored_table() == before
+        before = stored_table()
+        MigrationExecutor(connection).migrate([previous])
+        MigrationExecutor(connection).migrate([current])
+        assert stored_table() == before
+    finally:
+        MigrationExecutor(connection).migrate(latest)
     item.refresh_from_db()
     assert item.model_output == ModelOutput.TOOL
     packed = (ModelOutput.TOOL | ModelOutput.INTERMEDIATE).with_counts(0, 40)
     SessionItem.objects.filter(pk=item.pk).update(model_output=packed)
     item.refresh_from_db()
     assert item.model_output == packed
+    packed_and_agent = (ModelOutput.AGENT_MESSAGE | ModelOutput.TEXT | ModelOutput.THINKING | ModelOutput.TOOL
+                        | ModelOutput.INTERMEDIATE | ModelOutput.FINAL).with_counts(2**23, 2**23)
+    assert packed_and_agent == 2**53 - 1
+    SessionItem.objects.filter(pk=item.pk).update(model_output=packed_and_agent)
+    [metadata] = serialize_session_items_metadata(SessionItem.objects.filter(pk=item.pk))
+    assert orjson.loads(orjson.dumps(metadata))["model_output"] == packed_and_agent

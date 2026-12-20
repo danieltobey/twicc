@@ -7,6 +7,8 @@ import { useStreamingPublication } from '../../../../composables/useStreamingPub
 const props = defineProps({
     sessionId: { type: String, required: true },
     detailKey: { type: String, required: true },
+    labelKey: { type: String, default: 'session.tools.commentary' },
+    sender: { type: String, default: null },
 })
 
 const store = useDataStore()
@@ -28,7 +30,8 @@ function setOpen(open) {
         @wa-hide.self="setOpen(false)"
     >
         <span slot="summary" class="items-details-summary">
-            <strong class="items-details-summary-name">{{ $t('session.tools.commentary') }}</strong>
+            <strong class="items-details-summary-name">{{ $t(labelKey) }}</strong>
+            <code v-if="sender">{{ sender }}</code>
         </span>
         <slot v-if="isOpen" />
     </wa-details>

@@ -85,7 +85,7 @@ export function textBlockTargets(items) {
         const item = items[index]
         if (!item || item.isSessionEvent || item.isDaySeparator) continue
         let nextSide = null
-        if (item.kind === 'user_message') nextSide = 'user'
+        if (item.kind === 'user_message' && !item.agentMessage) nextSide = 'user'
         else if (isAssistantTextRow(item)) nextSide = 'assistant'
 
         if (side === 'assistant' && item.hasToolPrefix) side = null
@@ -126,7 +126,7 @@ export function markMessageBlocks(items) {
             continue
         }
         const kind = row.kind
-        const isUser = kind === 'user_message'
+        const isUser = kind === 'user_message' && !row.agentMessage
         row.isBlockEnd = !next || nextIsUser !== isUser
         if (next) next.isBlockStart = row.isBlockEnd
         next = row
@@ -162,7 +162,7 @@ export function lastAssistantTextBlock(items, turn) {
             const row = items[i]
             boundary = i
             if (row.isSessionEvent || row.isDaySeparator) continue
-            if (row.kind === 'user_message' || endsAssistantTextBlock(row)) break
+            if ((row.kind === 'user_message' && !row.agentMessage) || endsAssistantTextBlock(row)) break
             // The previous endpoint still joins this text. Its start is already known.
             if (i === known?.last) {
                 first = known.first

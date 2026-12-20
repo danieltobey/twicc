@@ -118,7 +118,7 @@ import { applySessionMuteOnUserTurn } from '../utils/sessionMute'
 import { isWorkspaceProjectId, extractWorkspaceId } from '../utils/workspaceIds'
 import { syncBaseline } from '../utils/syncBaseline'
 import { getParsedContent, setParsedContent, clearParsedContent, hasContent } from '../utils/parsedContent'
-import { STREAM_FINAL_OUTPUT } from '../utils/modelOutput.js'
+import { isUserMessageBoundary, STREAM_FINAL_OUTPUT } from '../utils/modelOutput.js'
 import { createStreamPublicationIdentity } from '../utils/streamPublicationRegistry'
 import { initBuffer, feedDelta, flushBuffer, destroySessionBuffers, destroyAllBuffers, isBufferActive } from '../utils/streamingBuffer'
 import { visualItemsViews } from '../utils/visualItemsViews.js'
@@ -4365,7 +4365,7 @@ export const useDataStore = defineStore('data', {
             let isCurrentBlockDetailed = false
             if (mode === DISPLAY_MODE.CONVERSATION && detailedBlocks.size > 0) {
                 for (let i = items.length - 1; i >= 0; i--) {
-                    if (items[i].kind === 'user_message') {
+                    if (isUserMessageBoundary(items[i])) {
                         isCurrentBlockDetailed = detailedBlocks.has(items[i].line_num)
                         break
                     }

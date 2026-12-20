@@ -11,7 +11,16 @@ const COUNTS_KNOWN = 32
 const TEXT_UNIT = 2 ** 6
 const BLOCK_COUNT_BASE = 2 ** 23
 const TOOL_UNIT = TEXT_UNIT * BLOCK_COUNT_BASE
+export const AGENT_MESSAGE_OUTPUT = 2 ** 52
 export const STREAM_FINAL_OUTPUT = FINAL
+
+export function isAgentMessageRow(item) {
+    return (item.model_output ?? 0) >= AGENT_MESSAGE_OUTPUT
+}
+
+export function isUserMessageBoundary(item) {
+    return item.kind === 'user_message' && !isAgentMessageRow(item)
+}
 
 // Claude can put the tool call and its stop reason on a separate line. Legacy
 // Codex records can also lack phase. Walk backward to recognise text before
@@ -30,13 +39,17 @@ export function modelOutputRows(items, isAssistantTurn) {
             pair[item.async_message_source] = item
             continue
         }
-        if (item.kind === 'user_message') {
+        if (isUserMessageBoundary(item)) {
             toolFollows = false
             inActiveTurn = false
             continue
         }
         if (item.display_level === DISPLAY_LEVEL.DEBUG_ONLY) continue
         const flags = item.model_output ?? 0
+        if (isAgentMessageRow(item)) {
+            rows.set(item.line_num, { agentMessage: true })
+            continue
+        }
         if (item.syntheticKind === SYNTHETIC_ITEM.STREAMING_BLOCK.kind) {
             const thinking = getParsedContent(item)?.message?.content?.[0]?.type === 'thinking'
             const final = (flags & FINAL) !== 0
@@ -61,7 +74,7 @@ export function modelOutputToolCount(item) {
     if (item.kind === 'tool_use') return 1
     const flags = item.model_output ?? 0
     if (!(flags & TOOL)) return 0
-    if (flags & COUNTS_KNOWN) return 1 + Math.floor(flags / TOOL_UNIT)
+    if (flags & COUNTS_KNOWN) return 1 + Math.floor(flags / TOOL_UNIT) % BLOCK_COUNT_BASE
     return countLegacyBlocks(item, block => block?.type === 'tool_use')
 }
 

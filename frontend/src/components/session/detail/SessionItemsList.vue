@@ -14,6 +14,7 @@ import { EDGE_TOLERANCE } from '../../../utils/scrollEdges.js'
 import { useDataStore } from '../../../stores/data'
 import { DISPLAY_MODE, PROCESS_STATE, SYNTHETIC_ITEM } from '../../../constants'
 import { DOCKED_LIVE_KINDS } from '../../../utils/chatBlocks.js'
+import { isUserMessageBoundary } from '../../../utils/modelOutput.js'
 import { latestReplyStartLineNum } from '../../../utils/endKeyJump.js'
 import { createProjectDirectoryStatus, PROJECT_DIRECTORY_STATUS } from '../../../utils/projectDirectoryStatus.js'
 import { useSettingsStore } from '../../../stores/settings'
@@ -109,7 +110,7 @@ const emit = defineEmits(['needs-title'])
 // KeepAlive active state (provided by SessionView)
 const sessionActive = inject('sessionActive', ref(true))
 
-// Only subagents follow new rows on resume. Manual navigation cancels that follow.
+// Subagents use an item-count check on resume. Main chats remember follow intent separately.
 let scrollIntent = 0
 let scrollIntentAtDeactivation = null
 function noteScrollIntent() {
@@ -258,7 +259,10 @@ const keyboardScroll = useChatKeyboardScroll({
     scrollerRef, sendAnchor, followsBottom, sessionId: toRef(props, 'sessionId'),
     active: computed(() => props.viewActive && sessionActive.value),
     followContentEnd: () => mainChatEndFollow.isFollowing(),
-    onSettled: () => assistantTextFollow.onViewportRestored(),
+    onSettled: () => {
+        if (followMainChat.value) mainChatEndFollow.resume()
+        assistantTextFollow.onViewportRestored()
+    },
 })
 const userMessageClamp = useUserMessageClamp({
     scrollerRef, sendAnchor, onItemResized,
@@ -663,7 +667,7 @@ const mainChatEndFollow = useChatEndFollow({
     sessionId: toRef(props, 'sessionId'),
     tailHeight: keyboardScroll.tailHeight,
     canPlace: () => !sendAnchor.isApplying() && !keyboardScroll.isRestoring(),
-    canCaptureScroll: () => !sendAnchor.isApplied() || sendAnchor.scrolledSinceApply(),
+    canCaptureScroll: () => !sendAnchor.anchor.value || (sendAnchor.isApplied() && sendAnchor.scrolledSinceApply()),
     onFollow() {
         sendAnchor.releasePlacement()
         sendAnchor.releaseRestingPosition()
@@ -769,7 +773,7 @@ watch([displayItems, latestStream, () => sendAnchor.anchor.value?.seq, () => pro
 // Anchor even after a manual scroll. Placement handles hidden panels and missing rows.
 watch(() => sendAnchor.anchor.value?.seq, async (seq, previousSeq) => {
     if (seq === undefined || seq === previousSeq) return
-    mainChatEndFollow.stop()
+    mainChatEndFollow.release()
     stopBottomFollowOperations()
     await placeAtBottomOrAnchor()
 })
@@ -927,7 +931,7 @@ onDeactivated(() => {
     // pending: the scroll then ends, and with it any reveal flow awaiting it.
     // scrollToEdgeUntilStable skips its final jump while inactive.
     resolveStability()
-    mainChatEndFollow.stop()
+    mainChatEndFollow.release()
 
     // Entrances in flight end here; while inactive, arriving rows only update the baseline.
     entrance.clear()
@@ -988,17 +992,16 @@ watch(
 )
 
 /**
- * Resume a main chat send or follow new subagent rows. Only acts if the scroller is not suspended
- * (i.e., the composable has completed its resume and the container is visible).
+ * Resume main-chat follow or send placement, or follow new subagent rows.
+ * Wait until the scroller has completed its resume.
  */
 function handlePostResume() {
     const scroller = scrollerRef.value
     if (!scroller || unref(scroller.suspended)) return
 
-    // A narrow approval can momentarily collapse the scrollport to its
-    // padding on touch screens. Its resume still belongs to the end follow.
-    if (mainChatEndFollow.isFollowing(scroller)) mainChatEndFollow.layout()
-    else sendAnchor.onResume()
+    // A pinned chat can resume after new rows were published while it was
+    // hidden. Keep the send anchor from saving the old reading position.
+    if (!followMainChat.value || !mainChatEndFollow.resume(scroller)) sendAnchor.onResume()
 
     if (
         followsBottom()
@@ -1039,6 +1042,8 @@ function onScrollerBecameVisible() {
         // `options.isInitial`: a later watcher run can overwrite it while still hidden.)
         if (isInitialScrolling.value) reveal.restartClock()
         placeAtBottomOrAnchor(options)
+    } else if (followMainChat.value) {
+        mainChatEndFollow.resume()
     }
 }
 
@@ -1729,7 +1734,7 @@ async function scrollToEdgeUntilStable(edge, options = {}) {
         if (sessionActive.value && !operation.cancelled && scrollerRef.value === scroller
             && scroller.getScrollRevision() === jumpRevision) {
             jump({ behavior: 'auto' })
-            if (edge === 'bottom') mainChatEndFollow.capture(scroller)
+            if (edge === 'bottom') mainChatEndFollow.reachedEnd(scroller)
         }
 
         isAutoScrollingToBottom.value = false
@@ -1981,7 +1986,7 @@ const blocksWithComments = computed(() => {
         // is the largest blockId that is less than ln
         let bestBlockId = null
         for (const item of items) {
-            if (item.kind === 'user_message' && item.lineNum < ln) {
+            if (item.kind === 'user_message' && !item.agentMessage && item.lineNum < ln) {
                 bestBlockId = item.lineNum
             }
         }
@@ -2291,7 +2296,7 @@ async function scrollToLineNum(lineNum, options = {}) {
     // Step 1: Check if the item is already in the visual items list
     let found = visItems.some(vi => vi.lineNum === lineNum)
     if (revealTarget && typeof lineNum === 'number') {
-        const commentaryGroup = visItems.find(item => item.commentaryCount && !item.isExpanded
+        const commentaryGroup = visItems.find(item => (item.commentaryCount || item.agentMessageCount) && !item.isExpanded
             && item.lineNum <= lineNum && lineNum <= item.groupTail)
         if (commentaryGroup) {
             store.expandGroup(props.sessionId, commentaryGroup.lineNum)
@@ -2311,7 +2316,7 @@ async function scrollToLineNum(lineNum, options = {}) {
             // Find the blockId: walk backwards from this item to find the last user_message
             let blockId = null
             for (let i = rawItems.indexOf(rawItem) - 1; i >= 0; i--) {
-                if (rawItems[i].kind === 'user_message') {
+                if (isUserMessageBoundary(rawItems[i])) {
                     blockId = rawItems[i].line_num
                     break
                 }
@@ -2369,6 +2374,9 @@ async function scrollToLineNum(lineNum, options = {}) {
 
     if (highlight) {
         const target = visualItems.value.find(item => item.lineNum === lineNum)
+        if (target?.agentMessage && !target.externallyGrouped) {
+            store.setDetailOpen(props.sessionId, `agent-message:${lineNum}`, true)
+        }
         if (target?.commentary) {
             const blocks = getParsedContent(target)?.message?.content
             if (Array.isArray(blocks)) {
@@ -2839,7 +2847,7 @@ defineExpose({
                             :author-run="eventRunEdges.get(item.lineNum)?.authorRun ?? null"
                         />
 
-                        <!-- Show grouped commentary counts from metadata while the body loads. -->
+                        <!-- Show group counts from metadata while the body loads. -->
                         <div
                             v-else-if="!hasContent(item) && item.commentaryCount == null"
                             :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd }"
@@ -2853,6 +2861,7 @@ defineExpose({
                                 :expanded="item.isExpanded"
                                 :item-count="item.groupSize"
                                 :commentary-count="item.commentaryCount"
+                                :agent-message-count="item.agentMessageCount"
                                 :comments-count="groupCommentsCount(item.segmentRange?.head ?? item.lineNum, item.segmentRange?.tail ?? item.groupTail)"
                                 @toggle="toggleGroup(item.lineNum)"
                             />
@@ -2870,6 +2879,7 @@ defineExpose({
                                 :line-num="item.lineNum"
                                 :externally-grouped="item.externallyGrouped || false"
                                 :commentary="item.commentary || false"
+                                :agent-message="item.agentMessage || false"
                                 :output-only="item.outputOnly || false"
                                 :thinking-only="item.thinkingOnly || false"
                                 :is-block-end="item.isBlockEnd || false"
@@ -2899,6 +2909,7 @@ defineExpose({
                             :line-num="item.lineNum"
                             :externally-grouped="item.externallyGrouped || false"
                             :commentary="item.commentary || false"
+                            :agent-message="item.agentMessage || false"
                             :output-only="item.outputOnly || false"
                             :thinking-only="item.thinkingOnly || false"
                             :group-head="item.groupHead"

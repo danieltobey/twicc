@@ -58,7 +58,7 @@ export function chatRowShape(item, options) {
         shape.toggleLast = !shown
         shape.user = shown && item.kind === 'user_message'
     } else shape.user = item.kind === 'user_message'
-    if (shape.user && isSpawnedSessionReport(getParsedContent(item))) shape.user = false
+    if (shape.user && (item.agentMessage || isSpawnedSessionReport(getParsedContent(item)))) shape.user = false
     return shape
 }
 

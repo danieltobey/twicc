@@ -21,6 +21,7 @@ from typing import ClassVar, NamedTuple
 from django.db.models import Max, Min, Q
 
 from twicc.core.content_storage.readers import load_current, effective_current, iter_matching_items, iter_current_items
+from twicc.cli._drop_request.sender_header import has_subagent_sender_header
 from twicc.context_injection import ATTACHMENTS_KEY, GOAL_CLEAR_ARGS, INSTRUCTION_BLOCK_MARKER, strip_context_blocks
 from twicc.core.services.attachments.types import UserTextSlot
 from twicc.core.enums import ItemKind, ModelOutput, Provider
@@ -2546,6 +2547,16 @@ class ClaudeCodeSessionCompute(BaseSessionCompute):
         return None
 
     def model_output_flags(self, parsed_json: dict, kind: ItemKind | None) -> int:
+        if kind == ItemKind.USER_MESSAGE:
+            origin = parsed_json.get('origin')
+            if isinstance(origin, dict) and origin.get('kind') in ('coordinator', 'peer'):
+                return ModelOutput.AGENT_MESSAGE
+            content = get_message_content(parsed_json)
+            if isinstance(content, list):
+                content = next((block['text'] for block in content if isinstance(block, dict)
+                                and block.get('type') == 'text' and isinstance(block.get('text'), str)
+                                and block['text'].strip()), None)
+            return ModelOutput.AGENT_MESSAGE if isinstance(content, str) and has_subagent_sender_header(content) else 0
         if kind not in (ItemKind.ASSISTANT_MESSAGE, ItemKind.CONTENT_ITEMS) or parsed_json.get("type") != "assistant":
             return 0
         content = get_message_content(parsed_json)

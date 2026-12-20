@@ -200,6 +200,7 @@ import orjson
 from django.db.models import Q
 
 from twicc.core.content_storage.readers import effective_current, load_current, iter_matching_items
+from twicc.cli._drop_request.sender_header import has_subagent_sender_header
 from twicc.core.prepared_queries import PreparedValues
 from twicc.core.enums import ItemKind, ModelOutput, Provider
 from twicc.core.ui_messages import ui_message_text
@@ -4555,6 +4556,8 @@ class CodexSessionCompute(BaseSessionCompute):
         ]
 
     def model_output_flags(self, parsed_json: dict, kind: ItemKind | None) -> int:
+        if kind == ItemKind.USER_MESSAGE:
+            return ModelOutput.AGENT_MESSAGE if has_subagent_sender_header(user_message_text(parsed_json)) else 0
         if kind != ItemKind.ASSISTANT_MESSAGE:
             return 0
         from .async_messages import async_message

@@ -26,6 +26,7 @@ import { markMessageBlocks, sameTextBlockRole, visualTurnIndex } from '../../../
 import { getParsedContent, setParsedContent } from '../../../../utils/parsedContent.js'
 import { buildBackgroundWorkStatusLines } from '../../../../utils/backgroundWork.js'
 import { isBufferActive } from '../../../../utils/streamingBuffer.js'
+import { AGENT_MESSAGE_OUTPUT, isUserMessageBoundary } from '../../../../utils/modelOutput.js'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const dataSource = read('../../../../stores/data.js')
@@ -79,7 +80,7 @@ function setup(t, { mode = DISPLAY_MODE.NORMAL, items = [user(1), text(2)], sess
     const deps = { placeSessionEvents, projectEventSegments, mergeSessionEventRows, insertEventDaySeparators, jsonValuesEqual,
         useSettingsStore: () => settings, DISPLAY_LEVEL, DISPLAY_MODE, PROCESS_STATE, SYNTHETIC_ITEM, computeVisualItems, visualItemEqual,
         insertDaySeparators, makeBackgroundWorkStatusItem, markLiveTimestampAnchor, markMessageBlocks, sameTextBlockRole, visualTurnIndex, orderCompactItems, getParsedContent, setParsedContent,
-        buildBackgroundWorkStatusLines, isBufferActive, toRaw: Vue.toRaw,
+        buildBackgroundWorkStatusLines, isBufferActive, isUserMessageBoundary, toRaw: Vue.toRaw,
         normalizeChatTimestamp, debugAppendSafeSessions: new Set(), visualItemsViews: views }
     const built = new Function(...Object.keys(deps), `${helperSource}\nreturn { actions: { ${recomputeSource}\n${viewActionsSource} }, getters: { ${gettersSource} } }`)(...Object.values(deps))
     let recomputes = 0
@@ -233,7 +234,8 @@ test('simplified mode: a collapsed group keeps the target, expanding it drops it
 })
 
 test('display mode changes and the conversation detail toggle follow the rebuilds', async t => {
-    const v = setup(t, { mode: DISPLAY_MODE.CONVERSATION, items: [user(1), text(2), toolUse(3, 't1')] })
+    const report = { ...user(3), model_output: AGENT_MESSAGE_OUTPUT }
+    const v = setup(t, { mode: DISPLAY_MODE.CONVERSATION, items: [user(1), text(2), report, toolUse(4, 't1')] })
     v.sendTools([read1()], 't1')
     await v.elapse(500)
     assert.equal(v.line(), 'Claude is reading (/w/a.txt)', 'conversation: the block is hidden')

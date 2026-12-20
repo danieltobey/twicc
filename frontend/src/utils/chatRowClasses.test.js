@@ -42,11 +42,11 @@ const stubs = {
         template: '<div class="session-event-notice" :class="{ \'session-event-notice--first\': first, \'session-event-notice--last\': last }"><div class="session-event-band"></div></div>' },
     BlockDetailsToggle: { template: '<span class="detail-toggle"></span>' },
     GroupToggle: { props: ['expanded', 'itemCount', 'commentsCount'], template: '<button type="button" class="group-toggle" :aria-expanded="expanded"><span class="group-toggle-line"></span></button>' },
-    SessionItem: { props: ['kind', 'content', 'syntheticKind', 'publicationIdentity', 'projectId', 'sessionId', 'parentSessionId', 'lineNum',
+    SessionItem: { props: ['kind', 'content', 'syntheticKind', 'publicationIdentity', 'projectId', 'sessionId', 'parentSessionId', 'lineNum', 'agentMessage',
         'externallyGrouped', 'groupHead', 'groupTail', 'prefixSegmentRange', 'suffixSegmentRange', 'eventInternalControls', 'prefixExpanded',
         'suffixExpanded', 'detailToggleFor', 'blockCommentsCount', 'isBlockStart', 'isBlockEnd', 'isLiveTimestampAnchor'],
     setup: props => () => Vue.h('div', { class: 'session-item',
-        'data-kind': props.kind === 'user_message' && isSpawnedSessionReport(props.content) ? 'assistant_message' : props.kind,
+        'data-kind': props.agentMessage || (props.kind === 'user_message' && isSpawnedSessionReport(props.content)) ? 'assistant_message' : props.kind,
     }, [Vue.h('div')]) },
 }
 
@@ -55,7 +55,7 @@ test('the stubs render the root element of the real row components', () => {
     assert.match(root('../components/session/detail/items/DaySeparator.vue'), /^<div class="day-separator"/)
     assert.match(root('../components/session/detail/SessionEventNotice.vue'), /^<div class="session-event-notice" :class="\{ 'session-event-notice--first': first, 'session-event-notice--last': last \}"/)
     assert.match(root('../components/session/detail/GroupToggle.vue'), /^<button type="button" class="group-toggle" :aria-expanded="expanded"/)
-    assert.match(root('../components/session/detail/SessionItem.vue'), /^<div\b[^>]*\bclass="session-item" [^>]*:data-kind="spawnedSessionReport \? 'assistant_message' : kind"/)
+    assert.match(root('../components/session/detail/SessionItem.vue'), /^<div\b[^>]*\bclass="session-item" [^>]*:data-kind="assistantPresentation \? 'assistant_message' : kind"/)
     for (const path of ['../components/session/detail/items/DaySeparator.vue', '../components/session/detail/SessionEventNotice.vue',
         '../components/session/detail/GroupToggle.vue', '../components/session/detail/SessionItem.vue']) {
         assert.doesNotMatch(root(path), /\bv-(if|else|show|for)\b/, `${path}: single unconditional root`)

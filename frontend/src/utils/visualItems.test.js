@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 
 import { DISPLAY_LEVEL, DISPLAY_MODE, SYNTHETIC_ITEM } from '../constants.js'
 import { agentMessageText } from '../providers/codex/canonical.js'
+import { AGENT_MESSAGE_OUTPUT, isAgentMessageRow, modelOutputCommentaryCount, modelOutputToolCount } from './modelOutput.js'
 import { getParsedContent } from './parsedContent.js'
 import { computeVisualItems, makeBackgroundWorkStatusItem, markLiveTimestampAnchor, visualItemEqual } from './visualItems.js'
 
@@ -346,4 +347,44 @@ test('a lone call renders immediately and indexed canonical text replaces it at 
     assert.equal(agentMessageText(getParsedContent(rows[0])), 'hydrated delivery')
     const [bodyless] = projected([asyncSource(20, 'call_lone', 'call', null), delivery], records)
     assert.equal(agentMessageText(getParsedContent(bodyless)), 'hydrated delivery')
+})
+
+test('agent exchanges group with tools and commentary without creating a user boundary', () => {
+    const user = outputRow(1, 'user_message', 0)
+    const send = outputRow(2, 'tool_use', 0, DISPLAY_LEVEL.COLLAPSIBLE, 2)
+    const report = outputRow(3, 'user_message', AGENT_MESSAGE_OUTPUT)
+    const progress = outputRow(4, 'assistant_message', 9)
+    const otherTool = outputRow(5, 'tool_use', 0, DISPLAY_LEVEL.COLLAPSIBLE, 5)
+    const question = asyncSource(6, 'call_human', 'delivery', 'Would you like this?')
+    const reply = outputRow(7, 'user_message', AGENT_MESSAGE_OUTPUT)
+    const genuine = outputRow(8, 'user_message', 0)
+    const final = outputRow(9, 'assistant_message', 17)
+    const source = [user, send, report, progress, otherTool, question, reply, genuine, final]
+    for (const mode of compactModes) {
+        const rows = computeVisualItems(source, mode)
+        assert.deepEqual(rows.map(row => row.lineNum), [1, 2, 6, 7, 8, 9])
+        assert.deepEqual(rows.filter(row => row.isGroupHead).map(row =>
+            [row.lineNum, row.groupSize, row.commentaryCount, row.agentMessageCount, row.isExpanded]),
+        [[2, 2, 1, 1, false], [7, 0, 0, 1, false]])
+        const expanded = computeVisualItems(source, mode, [2, 7])
+        assert.deepEqual(expanded.map(row => row.lineNum), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+        assert.deepEqual(expanded.filter(row => row.agentMessage).map(row => [row.lineNum, row.kind, row.externallyGrouped]),
+            [[3, 'user_message', true], [7, 'user_message', true]])
+    }
+    for (const [mode, details] of [[DISPLAY_MODE.NORMAL], [DISPLAY_MODE.DEBUG], [DISPLAY_MODE.CONVERSATION, new Set([1])]]) {
+        const rows = computeVisualItems(source, mode, [], false, details)
+        assert.deepEqual(rows.filter(row => row.agentMessage).map(row => [row.lineNum, row.externallyGrouped]), [[3, false], [7, false]])
+    }
+})
+
+test('agent flag leaves both packed counts and legacy tool counts intact', () => {
+    const fullCounts = outputRow(1, 'content_items', Number.MAX_SAFE_INTEGER)
+    assert.ok(isAgentMessageRow(fullCounts))
+    assert.equal(modelOutputToolCount(fullCounts), 2 ** 23)
+    assert.equal(modelOutputCommentaryCount(fullCounts), 2 ** 23)
+    const legacy = { ...outputRow(2, 'content_items', AGENT_MESSAGE_OUTPUT + 4), content: JSON.stringify({
+        message: { content: [{ type: 'tool_use' }, { type: 'tool_use' }] },
+    }) }
+    assert.equal(modelOutputToolCount(legacy), 2)
+    assert.equal(modelOutputToolCount(outputRow(3, 'content_items', 4)), 1)
 })

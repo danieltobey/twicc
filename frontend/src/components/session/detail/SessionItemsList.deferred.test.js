@@ -40,7 +40,8 @@ const listSetup = new Function('computed', 'watch', 'nextTick', 'unref', 'ref', 
     'isAutoScrollingToBottom', 'isSessionEvent', 'resolveStability', 'isInitialScrolling', `
     ${slice(listSource, 'const isMainChat =', 'const sendAnchor =')}
     const sendAnchor = { anchor: { value: null }, onResume() {}, isApplied: () => false, isApplying: () => false }
-    const mainChatEndFollow = { stop() {}, isFollowing: () => false }
+    const followMainChat = ref(false)
+    const mainChatEndFollow = { release() {}, resume: () => false }
     const placeAtBottomOrAnchor = scrollToBottomUntilStable
     let itemCountAtDeactivation = null
     let wasNearBottomAtDeactivation = false

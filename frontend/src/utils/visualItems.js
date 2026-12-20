@@ -4,7 +4,7 @@ import { DISPLAY_LEVEL, DISPLAY_MODE, SYNTHETIC_ITEM } from '../constants.js'
 import { getParsedContent, setParsedContent } from './parsedContent.js'
 import { dayKeyOfTimestamp, formatDayKey, formatDaySeparatorLabel, refreshDayKeysTimeZone } from './date.js'
 import { isTextNavigationToolRow } from './chatBlocks.js'
-import { modelOutputRows, modelOutputToolCount, modelOutputCommentaryCount } from './modelOutput.js'
+import { isUserMessageBoundary, modelOutputRows, modelOutputToolCount, modelOutputCommentaryCount } from './modelOutput.js'
 import { asyncMessagePayload, readCodexAsyncMessage } from '../providers/codex/asyncMessages.js'
 
 // Conversation mode retains model output and hides tool rows until details open.
@@ -17,30 +17,31 @@ function isVisibleInConversation(item, keptAssistantLineNums, output) {
 // Provider groups stop at assistant text. In the compact views, commentary
 // joins the adjacent tool groups while final text and timeline events still
 // separate them. Thinking keeps its own disclosure in transcript order.
-function groupCommentary(items, outputRows, asyncRows, expanded, detailedBlocks, eventBoundaries, includeOtherDetails) {
+function groupModelDetails(items, outputRows, asyncRows, expanded, detailedBlocks, eventBoundaries, includeOtherDetails) {
     const byLine = new Map()
     const cuts = new Set(eventBoundaries.map(boundary => boundary.beforeLine))
     let start = 0
     let head = null
     let tail = null
     let commentaryCount = 0
+    let agentMessageCount = 0
     let toolCount = 0
     let detailed = false
 
     function endRun(end) {
-        if (commentaryCount) {
-            const group = { head, tail, commentaryCount, toolCount, expanded: expanded.has(head) }
+        if (commentaryCount || agentMessageCount) {
+            const group = { head, tail, commentaryCount, agentMessageCount, toolCount, expanded: expanded.has(head) }
             for (let i = start; i < end; i++) {
                 const item = items[i]
                 const output = outputRows.get(item.line_num)
                 if (!item.async_message_id && item.display_level !== DISPLAY_LEVEL.DEBUG_ONLY && (includeOtherDetails
-                    || output?.commentary || output?.thinkingOnly || modelOutputToolCount(item))) {
+                    || output?.agentMessage || output?.commentary || output?.thinkingOnly || modelOutputToolCount(item))) {
                     byLine.set(item.line_num, group)
                 }
             }
         }
         head = tail = null
-        commentaryCount = toolCount = 0
+        commentaryCount = agentMessageCount = toolCount = 0
         start = end + 1
     }
 
@@ -56,19 +57,20 @@ function groupCommentary(items, outputRows, asyncRows, expanded, detailedBlocks,
             continue
         }
         if (item.display_level === DISPLAY_LEVEL.DEBUG_ONLY) continue
-        if (item.kind === 'user_message') detailed = detailedBlocks.has(line)
+        if (isUserMessageBoundary(item)) detailed = detailedBlocks.has(line)
         const output = outputRows.get(line)
         const tools = modelOutputToolCount(item)
-        if (detailed || output?.final || (!output?.commentary && !output?.thinkingOnly && !tools
+        if (detailed || output?.final || (!output?.agentMessage && !output?.commentary && !output?.thinkingOnly && !tools
             && item.display_level !== DISPLAY_LEVEL.COLLAPSIBLE)) {
             endRun(i)
             continue
         }
         if (output?.thinkingOnly) continue
-        if (!includeOtherDetails && !tools && !output?.commentary) continue
+        if (!includeOtherDetails && !tools && !output?.commentary && !output?.agentMessage) continue
         head ??= line
         if (line >= 0) tail = line
         if (output?.commentary) commentaryCount += modelOutputCommentaryCount(item)
+        if (output?.agentMessage && !tools) agentMessageCount++
         toolCount += tools
     }
     endRun(items.length)
@@ -152,6 +154,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
         const output = outputRows.get(item.line_num)
         const vi = {
             ...(output?.commentary ? { commentary: true } : {}),
+            ...(output?.agentMessage ? { agentMessage: true } : {}),
             lineNum: item.line_num,
             content: item.content,
             kind: item.kind,
@@ -172,7 +175,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
 
     const expandedSet = new Set(expandedGroups) // Convert to Set for O(1) lookup
     const commentaryGroups = mode === DISPLAY_MODE.SIMPLIFIED || mode === DISPLAY_MODE.CONVERSATION
-        ? groupCommentary(items, outputRows, asyncRows, expandedSet, mode === DISPLAY_MODE.CONVERSATION ? detailedBlocks : new Set(),
+        ? groupModelDetails(items, outputRows, asyncRows, expandedSet, mode === DISPLAY_MODE.CONVERSATION ? detailedBlocks : new Set(),
             eventBoundaries, mode === DISPLAY_MODE.SIMPLIFIED)
         : null
 
@@ -192,6 +195,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
             ...(isHead ? {
                 isGroupHead: true, isExpanded: group.expanded, hasToolGroup: group.toolCount > 0,
                 groupSize: group.toolCount, commentaryCount: group.commentaryCount,
+                ...(group.agentMessageCount ? { agentMessageCount: group.agentMessageCount } : {}),
             } : {}),
         })
         return null
@@ -237,7 +241,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
             if (item.kind === 'assistant_message' && item.line_num >= 0 && !output?.commentary && !output?.thinkingOnly
                 && (output || item.display_level !== DISPLAY_LEVEL.COLLAPSIBLE)) {
                 lastAssistantLineNum = item.line_num
-            } else if (item.kind === 'user_message') {
+            } else if (isUserMessageBoundary(item)) {
                 if (lastAssistantLineNum !== null) {
                     keptAssistantLineNums.add(lastAssistantLineNum)
                     lastAssistantLineNum = null
@@ -259,7 +263,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
         let lastUserLineNum = null
 
         for (const item of items) {
-            if (item.kind === 'user_message') {
+            if (isUserMessageBoundary(item)) {
                 lastUserLineNum = item.line_num
             } else if (lastUserLineNum !== null && (!item.async_message_id || asyncRows.has(item.line_num))) {
                 // Non-user item after a user_message: belongs to this block
@@ -294,7 +298,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
 
             if (grouped !== undefined) {
                 if (grouped) pushDetailsRow(grouped, blockId)
-            } else if (item.kind === 'user_message') {
+            } else if (isUserMessageBoundary(item)) {
                 // User messages always pass through
                 result.push(makeVisualItem(item, { groupHead: null, groupTail: null }))
             } else if (blockId == null) {
@@ -552,7 +556,7 @@ export function markLiveTimestampAnchor(visualItems) {
 
     for (let i = start; i >= 0; i--) {
         const vi = visualItems[i]
-        if (vi.kind === 'user_message') return
+        if (vi.kind === 'user_message' && !vi.agentMessage) return
         const isMessage = vi.lineNum >= 0 || vi.syntheticKind === SYNTHETIC_ITEM.STREAMING_BLOCK.kind
         if (isMessage && !(vi.isGroupHead && !vi.isExpanded && !vi.outputOnly)) {
             vi.isLiveTimestampAnchor = true
@@ -593,7 +597,7 @@ export function makeBackgroundWorkStatusItem(lines, previousItem) {
         groupTail: null,
         externallyGrouped: false,
         timestamp: null,
-        isBlockStart: !previousItem || previousItem.kind === 'user_message' || !!previousItem.isDaySeparator,
+        isBlockStart: !previousItem || (previousItem.kind === 'user_message' && !previousItem.agentMessage) || !!previousItem.isDaySeparator,
         isBlockEnd: true,
         backgroundStatusKey: JSON.stringify(lines),
     }
