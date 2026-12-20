@@ -2490,7 +2490,6 @@
     "session.notifications.extraUsageSentence": "{provider} utilise actuellement vos crédits d'utilisation supplémentaire, facturés en plus de votre forfait.",
     "session.notifications.extraUsageTitle": "{provider} — Utilisation supplémentaire démarrée",
     "session.notifications.finished": "{provider} a terminé son travail",
-    "session.notifications.fromSession": "Nouvelle notification de {session}",
     "session.notifications.instance": "une instance",
     "session.notifications.invalidTitle": "Titre invalide",
     "session.notifications.invalidTitleDetail": "Titre de session invalide : {error}",

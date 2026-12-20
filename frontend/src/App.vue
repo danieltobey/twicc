@@ -871,8 +871,7 @@ function notificationTitle(item) {
     const sessionId = item.props?.contentProps?.sessionId
     if (sessionId) {
         const session = dataStore.getSession(sessionId)
-        const title = session?.title || dataStore.processStates[sessionId]?.session_title || t('session.toast.unknownTitle')
-        return t('session.notifications.fromSession', { session: title })
+        return session?.title || dataStore.processStates[sessionId]?.session_title || t('session.toast.unknownTitle')
     }
     if (item.props?.titleMessage) return resolveUiMessage(item.props.titleMessage)
     if (item.props?.titleKey) return t(item.props.titleKey, item.props.titleParams || {})

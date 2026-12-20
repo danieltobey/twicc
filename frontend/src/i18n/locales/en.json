@@ -2490,7 +2490,6 @@
     "session.notifications.extraUsageSentence": "{provider} is currently drawing from your extra usage credit, billed on top of your plan.",
     "session.notifications.extraUsageTitle": "{provider} — Extra usage started",
     "session.notifications.finished": "{provider} finished working",
-    "session.notifications.fromSession": "New notification from {session}",
     "session.notifications.instance": "an instance",
     "session.notifications.invalidTitle": "Invalid title",
     "session.notifications.invalidTitleDetail": "Invalid session title: {error}",

@@ -11,15 +11,15 @@ await loadLocaleMessages('pt-BR')
 
 const toastSource = readFileSync(new URL('./useToast.js', import.meta.url), 'utf8')
 const appSource = readFileSync(new URL('../App.vue', import.meta.url), 'utf8')
-function harness() {
+function harness(dataStore = { getSession: () => null, processStates: {} }) {
     let payload
     const push = Object.fromEntries(['info', 'error', 'success', 'warning'].map(type => [type, options => { payload = options }]))
     const toast = new Function('push', 'markRaw', 'defineAsyncComponent', 'resolveUiMessage',
         toastSource.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '; return toast')(
         push, value => value, () => ({ setup() {} }), resolveUiMessage)
     const source = appSource.slice(appSource.indexOf('function notificationTitle('), appSource.indexOf('// Notivue theme:'))
-    const display = new Function('resolveUiMessage', 't', 'ProviderAuthToastContent', source + '; return {notificationTitle,notificationItem}')(
-        resolveUiMessage, i18n.global.t, {})
+    const display = new Function('resolveUiMessage', 't', 'ProviderAuthToastContent', 'dataStore', source + '; return {notificationTitle,notificationItem}')(
+        resolveUiMessage, i18n.global.t, {}, dataStore)
     return { toast, display, get payload() { return payload } }
 }
 
@@ -50,6 +50,20 @@ test('session notification forwards local detail and error descriptors unchanged
     assert.equal(fixture.payload.props.titleMessage.key, 'session.notifications.invalidTitle')
     assert.deepEqual(fixture.payload.props.contentProps.detailMessage, detail)
     assert.deepEqual(fixture.payload.props.contentProps.errorMessageDescriptor, error)
+})
+
+test('session notification titles use the chat name with the existing fallback in each locale', context => {
+    context.after(() => { i18n.global.locale.value = 'en' })
+    const processStates = { running: { session_title: 'Process name' } }
+    const fixture = harness({ getSession: id => id === 'named' ? { title: 'Chat name' } : null, processStates })
+    for (const locale of ['en', 'pt-BR']) {
+        i18n.global.locale.value = locale
+        for (const [id, expected] of [['named', 'Chat name'], ['running', 'Process name'],
+            ['unnamed', i18n.global.t('session.toast.unknownTitle')]]) {
+            fixture.toast.session(id)
+            assert.equal(fixture.display.notificationTitle(fixture.payload), expected)
+        }
+    }
 })
 
 test('extra usage content renders locale-aware numbers and text without interpreting HTML', async context => {

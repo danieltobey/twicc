@@ -660,8 +660,9 @@ near the column edge, where the width adjuster can intercept the pointer.
 
 - In the in-app notification for an agent finishing its turn, show the latest
   assistant message preview from the session. Update it when session data arrives.
-- Title session notifications "New notification from <session name>". Omit the
-  separate project and session lines in the body.
+- Use only the chat name as the session notification title in every language.
+  Keep the existing unnamed-chat fallback and omit separate project and
+  session lines in the body. Verify the preview and actions remain unchanged.
 
 ### F38. Sidebar order by latest message — requested 2026-12-16
 

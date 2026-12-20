@@ -2490,7 +2490,6 @@
     "session.notifications.extraUsageSentence": "{provider} greift derzeit auf dein Zusatznutzungs-Guthaben zurück, das zusätzlich zu deinem Tarif abgerechnet wird.",
     "session.notifications.extraUsageTitle": "{provider} – Zusatznutzung gestartet",
     "session.notifications.finished": "{provider} hat die Arbeit beendet",
-    "session.notifications.fromSession": "Neue Benachrichtigung von {session}",
     "session.notifications.instance": "eine Instanz",
     "session.notifications.invalidTitle": "Ungültiger Titel",
     "session.notifications.invalidTitleDetail": "Ungültiger Sitzungstitel: {error}",

@@ -11928,7 +11928,6 @@ var Dh, Oh, kh, Ah, jh, Mh, Nh = o((() => {
 		"session.notifications.extraUsageSentence": "{provider}이(가) 현재 요금제와 별도로 청구되는 추가 사용량 크레딧을 사용하고 있습니다.",
 		"session.notifications.extraUsageTitle": "{provider} — 추가 사용량 시작됨",
 		"session.notifications.finished": "{provider}이(가) 작업을 마쳤습니다",
-		"session.notifications.fromSession": "{session}의 새 알림",
 		"session.notifications.instance": "인스턴스",
 		"session.notifications.invalidTitle": "잘못된 제목",
 		"session.notifications.invalidTitleDetail": "잘못된 세션 제목: {error}",

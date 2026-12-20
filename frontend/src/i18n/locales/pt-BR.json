@@ -2490,7 +2490,6 @@
     "session.notifications.extraUsageSentence": "{provider} está consumindo seus créditos de uso extra, cobrados além do seu plano.",
     "session.notifications.extraUsageTitle": "{provider} — Uso extra iniciado",
     "session.notifications.finished": "{provider} concluiu o trabalho",
-    "session.notifications.fromSession": "Nova notificação de {session}",
     "session.notifications.instance": "uma instância",
     "session.notifications.invalidTitle": "Título inválido",
     "session.notifications.invalidTitleDetail": "Título de sessão inválido: {error}",
