@@ -916,6 +916,7 @@ Daniel declined estimated per-chat credit and quota usage.
 
 The Raw and Formatted composer modes, toolbar, source preservation and
 verification are specified in [Markdown editing in the chat composer](2026-12-16-composer-markdown-design.md).
+Raw uses the app's monospace code font. Formatted retains its styled typography.
 Both modes continue lists and exit or outdent empty items with Enter when it
 inserts a newline. When Enter sends, Shift+Enter handles list continuation.
 

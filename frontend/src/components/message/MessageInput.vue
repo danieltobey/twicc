@@ -1952,6 +1952,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
         <wa-textarea
             v-show="!formattedReady"
             ref="textareaRef"
+            class="composer-raw-editor"
             :id="formattedReady ? undefined : textareaAnchorId"
             :data-composer-focus="!formattedReady ? '' : null"
             :value.prop="messageText"
@@ -2299,6 +2300,10 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
 
 .message-input--has-questions > wa-textarea::part(textarea) {
     max-height: 20dvh;
+}
+
+wa-textarea.composer-raw-editor::part(textarea) {
+    font-family: var(--wa-font-family-code);
 }
 
 .composer-formatted-editor {

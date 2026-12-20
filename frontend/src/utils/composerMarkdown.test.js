@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { compileStyle, parse } from '@vue/compiler-sfc'
 import { composerHistoryKey, continueComposerList, createComposerHistory, editComposerMarkdown } from './composerMarkdown.js'
 import { escapeMultilinePaste, keepsUntouchedMarkdown } from './composerRichEditor.js'
 
 const at = (anchor, head = anchor) => ({ anchor, head })
+
+test('Raw Markdown uses the code font on the textarea shadow part only', () => {
+    const filename = 'MessageInput.vue'
+    const { descriptor } = parse(readFileSync(new URL('../components/message/MessageInput.vue', import.meta.url), 'utf8'), { filename })
+    assert.match(descriptor.template.content, /<wa-textarea\s+v-show="!formattedReady"[^>]*class="composer-raw-editor"/)
+    assert.doesNotMatch(descriptor.template.content, /<ComposerFormattedEditor\b[^>]*composer-raw-editor/)
+    const style = descriptor.styles.find(block => block.scoped)
+    const { code, errors } = compileStyle({ filename, source: style.content, id: 'composer-test', scoped: true })
+    assert.deepEqual(errors, [])
+    assert.match(code, /wa-textarea\.composer-raw-editor\[data-v-composer-test\]::part\(textarea\)\s*\{\s*font-family: var\(--wa-font-family-code\);\s*\}/)
+})
 
 test('Raw Enter continues the current list marker and keeps the text after the caret', () => {
     assert.deepEqual(continueComposerList('* first', at(7)), { text: '* first\n* ', selection: at(10) })
