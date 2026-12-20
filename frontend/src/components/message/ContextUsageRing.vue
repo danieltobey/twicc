@@ -181,8 +181,13 @@ function handleEscape(event) {
     gap: var(--wa-space-s);
 }
 .context-window-panel h3 {
+    justify-self: start;
     margin: 0;
     font-size: var(--wa-font-size-m);
+}
+.context-window-panel h3:focus-visible {
+    outline: var(--wa-focus-ring);
+    outline-offset: var(--wa-focus-ring-offset);
 }
 .context-window-status,
 .context-window-pending {
