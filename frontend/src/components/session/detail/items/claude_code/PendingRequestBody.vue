@@ -1,6 +1,6 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 // PendingRequestBody.vue (claude_code) — body sub-component for pending requests.
 //
 // Handles two request types:
@@ -416,7 +416,7 @@ const suppliedExplanation = computed(() => {
     const description = toolInput.value.description
     return !isEditing.value && typeof description === 'string' ? description.trim() : ''
 })
-const explanation = computed(() => suppliedExplanation.value || permissionSummaryText(t, { provider: 'claude', tool: toolName.value, input: toolInput.value }))
+const explanation = computed(() => suppliedExplanation.value || permissionSummaryText(t, { provider: 'claude', tool: toolName.value, input: toolInput.value }, locale.value))
 
 // Overrides for JsonHumanView based on tool name, enriched with language from file path.
 // For tools like Write/Edit/NotebookEdit, detects the language from the file_path/notebook_path

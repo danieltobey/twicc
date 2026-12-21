@@ -790,8 +790,15 @@ The fallback applies to items 2 and 4 above.
    deletion target and explain recursive deletion and suppressed prompts
    when requested. Keep the exact path visible. Never execute or expand
    command text to infer its meaning. For opaque commands or
-   unknown tools, identify the executable or tool and state when its effects
-   are unknown. Never infer safety or invent a purpose.
+   unknown tools, identify the inner action or tool and state what cannot be
+   determined. Never infer safety or invent a purpose.
+   For shell approvals without a supplied reason, look through common shell
+   wrappers. Describe recognizable commands in plain language with relevant
+   targets. Cover multi-step commands, pipelines and output redirection.
+   For partial understanding, identify the visible operations and explicitly
+   flag unclassified steps. Avoid presenting a shell name alone when the
+   command body is available. Keep arbitrary scripts and dynamic expressions
+   inert. Do not copy credentials or opaque argument blobs into summaries.
 3. Preserve the exact request details, editing and approval controls. Keep
    the existing two-sentence limit, no new setting and no additional model
    calls. Show the request immediately.
@@ -801,10 +808,13 @@ descriptions, file changes, compound shell commands and unknown tools.
 Check that editing a command cannot leave a stale explanation visible.
 Verify wrapped `rm -rf --`, quoted paths with spaces, and a plain file
 removal. Compound commands, substitutions, globs and unsupported flags
-must not get a misleading single-target summary.
+must not get a misleading single-target summary. Verify wrapped directory
+listings and file searches, pipes, redirects, mixed and opaque commands, and
+supplied reasons in both providers on desktop and mobile.
 
 Verified 2026-12-20 with simulated Claude and Codex prompts in Chromium.
-All 25 removal checks and 16 prior approval cases passed. Generated
+The 58 desktop and mobile command cases, 25 removal checks and 16 prior
+approval cases passed. Mobile captures used the maximized form. Generated
 summaries preserve complete paths even with periods and repeated spaces.
 
 Verified 2026-12-20 in 16 desktop Chromium cases using simulated provider

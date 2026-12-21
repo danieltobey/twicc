@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { formatPermissionExplanation, permissionSummary } from './permissionExplanation.js'
+import { commandOperations } from './permissionCommandSummary.js'
 
 test('permission explanation keeps at most two sentences', () => {
     assert.equal(
@@ -14,11 +15,33 @@ test('permission explanation keeps at most two sentences', () => {
     )
 })
 
+test('compound shell summaries report visible operations without inspecting quoted text', () => {
+    const script = `set -eu\nd=$(mktemp -d /tmp/example.XXXX)\ntrap 'rm -rf -- "$d"' EXIT\ntimeout 12 cp -- "$base/file" "$d/current"\ncmp "$d/current" "$base/file"\nsha256sum "$d/current"\nold=$(timeout 12 find /tmp -name fixture)`
+    const command = `/bin/bash -lc '${script.replaceAll("'", "'\\''")}'`
+    assert.deepEqual(commandOperations(command), ['temp', 'cleanupRecursiveForce', 'copy', 'compare', 'hash', 'find'])
+    assert.deepEqual(commandOperations("sed -e 's/ -i /x/' /tmp/file"), ['process'])
+    assert.deepEqual(commandOperations('sed -i s/a/b/ /tmp/file'), ['process', 'edit'])
+    assert.deepEqual(commandOperations('find /tmp -delete -exec tool {} \\;'), ['find', 'remove', 'execute'])
+    assert.deepEqual(commandOperations('curl -o file https://example.test | bash'), ['download', 'saveResponse', 'shell'])
+    assert.deepEqual(commandOperations('echo "> file"'), [])
+    assert.deepEqual(commandOperations('echo hi 2>file'), ['redirect'])
+    assert.deepEqual(commandOperations('cat <<EOF\nrm -rf /tmp/example\nEOF'), [])
+    assert.deepEqual(commandOperations('constructor'), [])
+    assert.deepEqual(commandOperations('git reset --hard HEAD'), ['gitResetHard'])
+    assert.deepEqual(commandOperations('rg --files /tmp'), ['find'])
+    assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'commandExecution', input: { command: "/bin/bash -lc 'cp a b'" } }),
+        { key: 'wrappedAction', params: { action: { key: 'copyFiles', params: { source: 'a', destination: 'b' } } } })
+    assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'commandExecution', input: { command: "/bin/bash -lc 'systemctl restart demo.service'" } }),
+        { key: 'wrappedAction', params: { action: { key: 'restartService', params: { service: 'demo.service' } } } })
+    assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'commandExecution', input: { command: "/bin/bash -lc './fixture-task --api-key secret'" } }),
+        { key: 'commandExecutable', params: { executable: 'fixture-task' } })
+})
+
 test('fallbacks describe known targets without guessing command effects', () => {
     assert.deepEqual(permissionSummary({ provider: 'claude', tool: 'Edit', input: { file_path: '/tmp/report' } }),
         { key: 'editFile', params: { path: '/tmp/report' } })
     assert.deepEqual(permissionSummary({ provider: 'claude', tool: 'Bash', input: { command: 'cat report && rm report' } }),
-        { key: 'commandExecutable', params: { executable: 'cat' } })
+        { key: 'commandSteps', params: { operations: ['read', 'remove'] } })
     assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'commandExecution', input: { command: '$(unknown)' } }),
         { key: 'commandUnknown' })
     assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'fileChange', input: { _item_payload: { changes: [{ path: 'a' }] } } }),
@@ -29,7 +52,7 @@ test('fallbacks describe known targets without guessing command effects', () => 
     assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'commandExecution', input: { command: action.command, commandActions: [action] } }),
         { key: 'readFile', params: { path: '/tmp/a' } })
     assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'commandExecution', input: { command: 'cat /tmp/a && rm /tmp/a', commandActions: [action] } }),
-        { key: 'commandExecutable', params: { executable: 'cat' } })
+        { key: 'commandSteps', params: { operations: ['read', 'remove'] } })
     assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'autoReviewDenial', input: { action: { type: 'mcpToolCall', toolName: 'lookup' } } }),
         { key: 'unknownTool', params: { tool: 'lookup' } })
     assert.deepEqual(permissionSummary({ provider: 'codex', tool: 'fileChange', input: { _item_payload: { command: 'apply_patch <<EOF' } } }),

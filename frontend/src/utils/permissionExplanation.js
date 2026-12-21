@@ -1,3 +1,5 @@
+import { commandOperations, innerExecutable, unwrapCommand } from './permissionCommandSummary.js'
+
 const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' })
 
 // Accept only a deliberately small shell subset. Never expand or execute it.
@@ -53,6 +55,28 @@ function literalRemoval(command) {
     return { key: `remove${recursive ? 'Recursive' : ''}${force ? 'Force' : ''}`, params: { path: paths[0] } }
 }
 
+function literalAction(command) {
+    const words = literalWords(command)
+    if (!words?.length) return null
+    const name = words[0].replace(/^\/(?:usr\/)?bin\//, '')
+    const args = words.slice(1).filter((word, index) => !(index === 0 && word === '--'))
+    // A small literal path subset, with no option, expansion or credential-like
+    // component. Everything else stays in the explicitly partial summary.
+    const safePath = (path) => typeof path === 'string' && /^[\w./ -]{1,160}$/.test(path)
+        && !path.startsWith('-') && !/(?:secret|token|password|credential|api.?key)/i.test(path)
+    if (name === 'cat' && args.length === 1 && safePath(args[0])) return { key: 'readFile', params: { path: args[0] } }
+    if (name === 'cp' && args.length === 2 && args.every(safePath)) return { key: 'copyFiles', params: { source: args[0], destination: args[1] } }
+    if (name === 'mkdir' && args.length === 1 && safePath(args[0])) return { key: 'makeDirectory', params: { path: args[0] } }
+    if (name === 'systemctl') {
+        if (args[0] === '--user') args.shift()
+        if (args.length === 2 && ['status', 'restart'].includes(args[0]) && /^[\w.-]{1,80}\.service$/.test(args[1])
+            && !/(?:secret|token|password|credential|api.?key)/i.test(args[1])) {
+            return { key: args[0] === 'restart' ? 'restartService' : 'statusService', params: { service: args[1] } }
+        }
+    }
+    return null
+}
+
 export function formatPermissionExplanation(text) {
     if (typeof text !== 'string') return ''
 
@@ -70,6 +94,17 @@ export function permissionSummary({ provider, tool, input = {} }) {
     const commandSummary = (command) => {
         const removal = literalRemoval(command)
         if (removal) return removal
+        const action = literalAction(command)
+        if (action) return action
+        const unwrapped = unwrapCommand(command)
+        if (unwrapped !== null && unwrapped !== command) {
+            const wrappedAction = literalAction(unwrapped)
+            if (wrappedAction) return { key: 'wrappedAction', params: { action: wrappedAction } }
+        }
+        const operations = commandOperations(command)
+        if (operations.length) return { key: 'commandSteps', params: { operations } }
+        const inner = innerExecutable(command)
+        if (inner) return { key: 'commandExecutable', params: { executable: inner } }
         const executable = value(command).match(/^[ \t]*([\w./+-]+)(?=[ \t]|$)/)?.[1]
         return executable
             ? { key: 'commandExecutable', params: { executable } }
@@ -132,7 +167,17 @@ export function permissionSummary({ provider, tool, input = {} }) {
     return value(tool) ? { key: 'unknownTool', params: { tool: value(tool) } } : { key: 'unknownAction' }
 }
 
-export function permissionSummaryText(t, options) {
+export function permissionSummaryText(t, options, locale) {
     const { key, params = {} } = permissionSummary(options)
+    if (key === 'commandSteps') {
+        const actions = new Intl.ListFormat(locale || undefined, { style: 'long', type: 'conjunction' })
+            .format(params.operations.map((operation) => t(`session.permissionOperation.${operation}`)))
+        return t('session.permissionSummary.commandSteps', { actions })
+    }
+    if (key === 'wrappedAction') {
+        return t('session.permissionSummary.wrappedAction', {
+            action: t(`session.permissionSummary.${params.action.key}`, params.action.params),
+        })
+    }
     return t(`session.permissionSummary.${key}`, params)
 }

@@ -1,6 +1,6 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import AppTooltip from '../../../../ui/AppTooltip.vue'
 import AutoReviewDenialBody from './AutoReviewDenialBody.vue'
@@ -130,7 +130,7 @@ const cwd = computed(() => commandSource.value.cwd)
 const reason = computed(() => typeof toolInput.value.reason === 'string' ? toolInput.value.reason : '')
 const explanation = computed(() => reason.value.trim() || permissionSummaryText(t, {
     provider: 'codex', tool: toolName.value, input: toolInput.value,
-}))
+}, locale.value))
 const commandActions = computed(() => commandSource.value.commandActions || [])
 const networkApprovalContext = computed(() => toolInput.value.networkApprovalContext)
 const proposedExecpolicyAmendment = computed(() => toolInput.value.proposedExecpolicyAmendment)

@@ -1,6 +1,6 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import AppTooltip from '../../../../ui/AppTooltip.vue'
 import { usePendingRequestSubmitShortcut } from '../../../../../composables/usePendingRequestSubmitShortcut'
@@ -23,7 +23,7 @@ const action = computed(() => input.value.action || {})
 const actionType = computed(() => action.value.type || 'unknown')
 const explanation = computed(() => permissionSummaryText(t, {
     provider: 'codex', tool: 'autoReviewDenial', input: input.value,
-}))
+}, locale.value))
 
 const actionLabel = computed(() => ({
     command: t('session.autoReview.actions.command'),
