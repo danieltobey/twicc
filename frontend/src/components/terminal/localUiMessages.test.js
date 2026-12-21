@@ -17,9 +17,11 @@ import { readDirectoryListing } from '../../utils/directoryListing.js'
 await loadLocaleMessages('pt-BR')
 
 const sourceOf = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+const { computed, nextTick, onBeforeUnmount, ref, useId, watch } = Vue
 async function fixture(file, options = {}) {
     const compiled = compileScript(parse(sourceOf(file)).descriptor, { id: 'locale-review-test' }).content
-    const dependencies = { ...Vue, useI18n, localUiMessage, resolveUiMessage, remoteUiMessage, isSnippetGroup, getGroupItems, flattenGroupedEntries, extractPlaceholders, readDirectoryListing,
+    const dependencies = { computed, nextTick, onBeforeUnmount, ref, useId, watch,
+        useI18n, localUiMessage, resolveUiMessage, remoteUiMessage, isSnippetGroup, getGroupItems, flattenGroupedEntries, extractPlaceholders, readDirectoryListing,
         apiFetch: options.fetch ?? (async () => { throw Error('Unexpected request') }),
         useTerminalConfigStore: () => options.store ?? { combos: [], snippets: {} },
         useRoute: () => ({ query: {} }), useDataStore: () => ({}), useWorkspacesStore: () => ({}),

@@ -21,7 +21,9 @@ function mount(t, { height = 140 } = {}) {
     // clock: `debounce(v)` elapses it instead of sleeping (see tests/helpers/virtualClock.js).
     const clock = createVirtualClock({ flush })
     t.after(() => clock.dispose())
-    const deps = { ...Vue, ...helpers, hasContent, props, visualItems, initialLoading, preparationPending, scrollerRef, store, BUFFER: 40,
+    const { computed, onBeforeUnmount, onMounted, ref, unref, watch } = Vue
+    const deps = { computed, onBeforeUnmount, onMounted, ref, unref, watch,
+        ...helpers, hasContent, props, visualItems, initialLoading, preparationPending, scrollerRef, store, BUFFER: 40,
         setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout }
     let api
     const app = renderer.createApp({ setup() {

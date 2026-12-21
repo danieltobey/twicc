@@ -27,7 +27,7 @@ function component(file, bindings = {}) {
         },
     })
     assert.deepEqual(template.errors, [], file)
-    const imports = { ...Vue, ...bindings }
+    const imports = { computed: Vue.computed, toRef: Vue.toRef, ...bindings }
     const source = script.content.replace(/^import .*$/gm, '').replace('export default', 'return')
     return {
         ...new Function(...Object.keys(imports), source)(...Object.values(imports)),

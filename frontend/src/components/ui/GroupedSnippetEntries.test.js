@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { reactive, ref, watch, nextTick } from 'vue'
@@ -118,7 +119,7 @@ test('group keys include scope and group ID, and removed popovers leave no activ
 
 test('group display and consumer SFCs compile their slot and template bindings', () => {
     for (const name of ['./GroupedSnippetEntries.vue', '../message/MessageSnippetsBar.vue', '../terminal/TerminalExtraKeysBar.vue']) {
-        const filename = new URL(name, import.meta.url).pathname
+        const filename = fileURLToPath(new URL(name, import.meta.url))
         const { descriptor, errors } = parse(readFileSync(filename, 'utf8'), { filename })
         assert.deepEqual(errors, [])
         const script = compileScript(descriptor, { id: name })

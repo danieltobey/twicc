@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import * as Vue from 'vue'
-import { buildSessionTree, treeParentId } from '../../../utils/sessionTree.js'
+import { buildSessionTree, flattenTree, treeParentId } from '../../../utils/sessionTree.js'
+import { retainSessionArray } from '../../../utils/sessionLists.js'
+import { compareSessionsByMessage, sessionMessageTime } from '../../../utils/sessionSort.js'
+import { dateBucketSeparator } from '../../../utils/datePresets.js'
 import * as placementUtils from '../../../utils/sidebarPlacement.js'
 import { localUiError, localUiMessage } from '../../../i18n/uiMessages.js'
 import { remoteUiError } from '../../../i18n/remoteMessages.js'
@@ -113,19 +116,24 @@ function sidebarFixture(natural = []) {
     }`)((url, options) => new Promise(resolve => requests.push({ url, options, resolve })), localUiError, remoteUiError)
     const notifications = []
     const props = Vue.reactive({ projectId: 'filtered-project', showAsTree: true, searchQuery: '' })
+    const { ref, shallowRef, computed, nextTick, unref, reactive, normalizeClass } = Vue
     const context = {
-        ...Vue,
+        ref, shallowRef, computed, nextTick, unref, reactive, normalizeClass,
         watch() {}, provide() {}, onMounted() {}, onActivated() {}, onDeactivated() {}, onBeforeUnmount() {},
         useRoute: () => ({ query: {} }),
         useDataStore: () => ({ sessions, $onAction() {}, updateSessionFromServer: updates, ...actions }),
-        useI18n: () => ({}),
+        useI18n: () => ({ t: key => key }),
+        useSessionTreeExpansionStore: () => ({ isExpanded: () => true }),
         useSidebarSessionBlocks: () => ({
-            blocks: Vue.computed(() => ({ natural: natural.map(id => sessions[id]) })),
+            blocks: Vue.computed(() => ({
+                natural: natural.map(id => sessions[id]), crossFilterPinned: [], crossFilterActive: [],
+            })),
         }),
         getTreeRootWindows: () => ({}),
         getUnreadMemos: () => ({ unread: () => false }),
         useListExit: () => ({}),
-        buildSessionTree, treeParentId,
+        buildSessionTree, flattenTree, treeParentId, retainSessionArray,
+        compareSessionsByMessage, sessionMessageTime, dateBucketSeparator,
         sidebarDropEligibility: placementUtils.sidebarDropEligibility,
         localUiMessage,
         toast: {

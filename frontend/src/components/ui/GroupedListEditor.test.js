@@ -2,10 +2,11 @@ import test from 'node:test'
 import { createAppI18n } from '../../i18n/index.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { parse, compileScript, compileTemplate, compileStyle } from '@vue/compiler-sfc'
 
-const filename = new URL('./GroupedListEditor.vue', import.meta.url).pathname
+const filename = fileURLToPath(new URL('./GroupedListEditor.vue', import.meta.url))
 const source = readFileSync(filename, 'utf8')
 
 function fixture() {
