@@ -56,6 +56,7 @@ from twicc.providers.state import (
     ProviderDisabledError,
     ensure_provider_running,
 )
+from twicc.worktree_admission import PathAdmissionBlocked, REMOVAL_IN_PROGRESS_KEY
 
 
 class SessionCreationError(NamedTuple):
@@ -146,6 +147,11 @@ async def _admit_and_create(
         return await _create_session_from_payload(
             payload, admission=admission, attachment_refs=validated_attachment_refs,
         )
+    except PathAdmissionBlocked as exc:
+        return SessionCreationResult(False, None, None, None, [
+            SessionCreationError("project_id", "worktree_removal_in_progress",
+                                 ui_message_text(str(exc), REMOVAL_IN_PROGRESS_KEY)),
+        ])
     finally:
         if admission is not None:
             creation_claims.settle(admission)
@@ -257,7 +263,7 @@ async def _create_session_from_payload(
     # UI flow (no ``directory`` in payload): the Project is expected to
     # exist in DB already (created via ``POST /api/projects/`` or detected
     # by the sessions watcher).
-    from twicc.core.models import Project
+    from twicc.core.models import Project, Session
 
     # Worktree flow (CLI ``create-session``): land the session in a worktree of
     # the source project — either a NEW one (``--worktree-branch``, created
@@ -304,12 +310,16 @@ async def _create_session_from_payload(
             create_worktree_from_source,
         )
         if worktree_branch:
+            creator_id = (spawned_by_session_id if isinstance(spawned_by_session_id, str)
+                          and await Session.objects.filter(pk=spawned_by_session_id).aexists() else None)
             wt_result = await create_worktree_from_source(
                 source_project_id=project_id,
                 source_directory=directory_hint,
                 path=worktree_path,
                 branch=worktree_branch,
                 start_from=payload.get("worktree_start_from"),
+                created_by="agent" if creator_id else None,
+                creator_session_id=creator_id,
             )
         else:
             wt_result = await adopt_existing_worktree(

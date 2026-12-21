@@ -122,6 +122,7 @@ export const SETTINGS_SCHEMA = {
     titleGenerationEnabled: null,
     titleAutoApply: null,
     titleAutoUpdate: null,
+    titleFitToList: null,
     titleAskAfterFirstMessage: null,
     titleSuggestionModel: null,
     summaryModel: null,
@@ -198,6 +199,7 @@ const SETTINGS_VALIDATORS = {
     titleGenerationEnabled: (v) => typeof v === 'boolean',
     titleAutoApply: (v) => typeof v === 'boolean',
     titleAutoUpdate: (v) => typeof v === 'boolean',
+    titleFitToList: (v) => typeof v === 'boolean',
     titleAskAfterFirstMessage: (v) => typeof v === 'boolean',
     titleSuggestionModel: (v) => resolveTitleSuggestionModel(v) === v,
     summaryModel: (v) => ['auto', 'haiku', 'luna', 'openrouter'].includes(v),
@@ -422,6 +424,8 @@ export const useSettingsStore = defineStore('settings', {
         isTitleGenerationEnabled: (state) => state.titleGenerationEnabled,
         isTitleAutoApply: (state) => state.titleAutoApply,
         isTitleAutoUpdate: (state) => state.titleAutoUpdate,
+        isTitleFitToList: (state) => state.titleFitToList === true,
+        isTitleFitToListActive: (state) => state.titleGenerationEnabled && state.titleAutoApply && state.titleFitToList === true,
         isTitleAskAfterFirstMessage: (state) => state.titleAskAfterFirstMessage,
         getTitleSuggestionModel: (state) => resolveTitleSuggestionModel(state.titleSuggestionModel),
         /**
@@ -658,6 +662,10 @@ export const useSettingsStore = defineStore('settings', {
             if (SETTINGS_VALIDATORS.titleAutoUpdate(enabled)) {
                 this.titleAutoUpdate = enabled
             }
+        },
+
+        setTitleFitToList(enabled) {
+            if (SETTINGS_VALIDATORS.titleFitToList(enabled)) this.titleFitToList = enabled
         },
 
         /**
@@ -1562,6 +1570,7 @@ export function initSettings() {
             titleGenerationEnabled: store.titleGenerationEnabled,
             titleAutoApply: store.titleAutoApply,
             titleAutoUpdate: store.titleAutoUpdate,
+            titleFitToList: store.titleFitToList,
             titleAskAfterFirstMessage: store.titleAskAfterFirstMessage,
             titleSuggestionModel: store.getTitleSuggestionModel,
             summaryModel: store.summaryModel,

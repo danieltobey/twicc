@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isSpawnedSessionReport } from './spawnedSessionReport.js'
+import { getRoutedSessionSender, isSpawnedSessionReport } from './spawnedSessionReport.js'
 
 const header = ':: message from your spawned session `child-id`'
 const image = { type: 'image' }
@@ -20,4 +20,12 @@ test('ordinary, quoted and other inter-session messages keep user presentation',
         assert.equal(isSpawnedSessionReport(claude(text)), false, text)
         assert.equal(isSpawnedSessionReport(codex([textBlock(text)])), false, text)
     }
+})
+
+test('subagent summaries can show the sender title or ID for both TwiCC directions', () => {
+    assert.equal(getRoutedSessionSender(claude([image, textBlock(`${header} ("**First\\_Worker**")\n\nDone`)])), 'First_Worker')
+    assert.equal(getRoutedSessionSender(codex([textBlock(header + '\n\nDone')])), 'child-id')
+    assert.equal(getRoutedSessionSender(codex([textBlock(':: message from your parent session `parent-id` ("**Lead**")')])), 'Lead')
+    assert.equal(getRoutedSessionSender(claude(`> ${header}`)), null)
+    assert.equal(getRoutedSessionSender(claude(`    ${header}`)), null)
 })

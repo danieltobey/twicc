@@ -178,7 +178,7 @@ export const PROVIDER = {
  */
 export const SYNCED_SETTINGS_KEYS = new Set([
     'defaultProvider', 'defaultLayoutId', 'disabledProviders', 'orchestrationDisabledProviders',
-    'titleGenerationEnabled', 'titleAutoApply', 'titleAutoUpdate', 'titleAskAfterFirstMessage',
+    'titleGenerationEnabled', 'titleAutoApply', 'titleAutoUpdate', 'titleFitToList', 'titleAskAfterFirstMessage',
     'summaryModel', 'timelineSummaryEnabled', 'timelineSpeechFinalOnly',
     'titleSuggestionModel', 'titleSystemPrompt', 'autoUnpinOnArchive',
     'approvalTimeoutAction', 'approvalTimeoutSeconds',

@@ -630,7 +630,23 @@ class BaseAgentManager:
                     cwd = directory or ""
         if not resume and admission is None:
             admission = creation_claims.reserve(session_id, self.provider.value, project_id)
+        worktree_lease = None
         try:
+            from twicc.core.services.worktree_history import assert_checkout_available
+            from twicc.worktree_admission import try_admit_paths
+
+            if cwd:
+                canonical_cwd = await asyncio.to_thread(os.path.realpath, cwd)
+                worktree_lease = try_admit_paths(os.path.abspath(cwd), canonical_cwd, canonical=True)
+                if worktree_lease is None:
+                    from twicc.agent.exceptions import SendDeliveryError
+                    from twicc.core.ui_messages import ui_message_text
+
+                    raise SendDeliveryError(ui_message_text(
+                        "This worktree is being removed. Try again shortly.",
+                        'backend.worktrees.removal_in_progress',
+                    ), code='worktree_removal_in_progress')
+            await assert_checkout_available(project_id, cwd)
             if is_projectless(project_id) and (folder := session_folder_of(cwd)) is not None:
                 await self._prepare_session_folder(folder)
             await self._check_launch_directory(session_id, cwd)
@@ -640,6 +656,8 @@ class BaseAgentManager:
                 report_start_failure=report_start_failure, **start_kwargs,
             )
         finally:
+            if worktree_lease is not None:
+                worktree_lease.release()
             if admission is not None:
                 creation_claims.settle(admission)
 
@@ -775,6 +793,13 @@ class BaseAgentManager:
             # ``interrupt_or_kill`` (which is required to be safe on a not-yet-
             # started agent — see the docstring of ``_create_agent``).
             try:
+                # Look up the incoming draft id before the provider's canonical
+                # id takes over. A title check can run as soon as input lands.
+                from .session_move_gate import current_ticket
+
+                ticket = current_ticket(session_id)
+                if ticket is not None and ticket.origin == "browser":
+                    agent.title_max_chars = ticket.title_max_chars
                 agent.report_start_failure = report_start_failure
                 if admission is not None:
                     creation_claims.bind(admission, agent.session_id)

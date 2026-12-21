@@ -36,9 +36,15 @@ Em ambos os casos, você pode iniciar imediatamente um rascunho de sessão no no
 
 ### Limpar
 
-Um worktree continua no seletor de projetos e nos menus Nova sessão até
-você **arquivá-lo**, no diálogo de edição ou no menu **⋮** do seletor de projetos
-no topo da barra lateral. Arquivar oculta o worktree sem excluir
-nada. Isso apenas o oculta no TwiCC. Encerrar o worktree de fato,
-com o merge do branch e a remoção no disco, é uma tarefa sua ou do seu agente.
-O TwiCC não faz isso.
+**Arquivar** oculta um worktree no seletor de projetos e nos menus Nova sessão.
+Os arquivos permanecem no disco.
+
+Abra **Worktrees** logo abaixo de **Artefatos** na barra lateral esquerda.
+Escolha um repositório e selecione **Atualizar** para ver a lista atual.
+Ela inclui as cópias de trabalho registradas fora do TwiCC e os projetos
+arquivados. As cópias bloqueadas exibem os motivos pelos quais exigem revisão.
+
+Quando a cópia puder ser removida, **Remover worktree** exibe seu caminho e
+branch antes da confirmação. Feche primeiro os editores e as ferramentas
+externas que usam a pasta. O TwiCC verifica novamente a cópia e remove a pasta.
+O branch, os commits e o histórico das conversas permanecem disponíveis.

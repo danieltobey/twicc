@@ -16,6 +16,7 @@ async function fixture(android, permission, status = 'ready', soundLibrary = 're
     const script = compileScript(descriptor, { id: 'notifications' }).content
         .replace(/^import .*$/gm, '').replace('export default', 'const component =')
     const component = runInNewContext(`${script}; component`, { ...Vue,
+        useDesktopActivitySetting: () => Vue.ref(false),
         useI18n: () => createAppI18n().global, useSettingsStore:() => store, generateUUID:() => 'id', getAvailableSoundOptions:() => [], NOTIFICATION_SOUNDS:{},
         playNotificationSound() {}, isAndroidApp:Vue.ref(android), androidPushState:Vue.ref({ permission, status, soundLibrary }),
         requestAndroidPushPermission() {}, retryAndroidPush() {}, openAndroidNotificationSoundSettings() {}, prepareAndroidNotificationSounds() {},
@@ -49,6 +50,7 @@ test('Android shows four independent switches even when system permission is den
     const html = await render(true, 'denied')
     assert.equal((html.match(/Android notification<\/wa-switch>/g) || []).length, 4)
     assert.match(html, /Open Android settings/)
+    assert.doesNotMatch(html, /agent-desktop-activity/)
     assert.doesNotMatch(html, /Enable browser notifications|Browser notifications not supported/)
 })
 test('ordinary browsers retain browser permission gating and never offer Android settings', async () => {
@@ -121,6 +123,10 @@ test('ordinary browser notification controls keep permission gating', async () =
     for (const permission of ['default', 'denied', 'granted']) {
         const f = await fixture(false, undefined, 'ready', 'ready', { window: { Notification: { permission } } })
         const html = await f.render()
+        const activity = html.match(/<wa-switch[^>]*id="agent-desktop-activity"[^>]*>/)?.[0]
+        assert.ok(activity)
+        assert.equal(activity.includes('disabled'), permission !== 'granted')
+        assert.ok(!activity.includes('checked'))
         assert.equal((html.match(/Browser notification<\/wa-switch>/g) || []).length, permission === 'granted' ? 4 : 0)
         if (permission === 'default') assert.match(html, /Enable browser notifications/)
         if (permission === 'denied') assert.match(html, /Browser notifications blocked/)

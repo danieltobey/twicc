@@ -11,6 +11,7 @@ from django.db.models import Q
 from twicc.core.enums import Provider
 from twicc.core.models import Project, Session, SessionType
 from twicc.core.session_availability import SESSION_UNAVAILABLE, asession_unavailable_reason
+from twicc.core.services.worktree_history import is_removed_checkout
 from twicc.git import resolve_git_from_path
 from twicc.paths import claude_transcript_folder, path_to_project_id, project_id_for_move
 from twicc.projectless import PROJECTLESS_PROJECT_ID, is_at_or_inside_root, is_projectless, projectless_root
@@ -134,7 +135,7 @@ def _picker_projects():
     # destinations. A project inside the root, or at an alias of it, is caught
     # by ``_selectable_projects`` and ``_destination_directory`` (SQLite LIKE
     # ignores case, so no prefix filter here).
-    return Project.objects.filter(archived=False, stale=False).filter(
+    return Project.objects.filter(archived=False, stale=False, worktree_removed_at__isnull=True).filter(
         Q(worktree_of__isnull=True)
         | Q(worktree_of__worktree_of__isnull=True, worktree_of__archived=False)
     ).exclude(Q(pk=PROJECTLESS_PROJECT_ID) | Q(directory=projectless_root()))
@@ -156,6 +157,19 @@ def _destination_directory(provider: Provider, project_id: str, directory: str |
     except (OSError, ValueError):
         pass
     return None
+
+
+def _available_destination(provider: Provider, project_id: str, directory: str | None) -> str | None:
+    resolved = _destination_directory(provider, project_id, directory)
+    if resolved and not _removed_destination(project_id, directory, resolved):
+        return resolved
+    return None
+
+
+def _removed_destination(project_id: str, directory: str, resolved: str) -> bool:
+    return is_removed_checkout(project_id, directory) or (
+        directory != resolved and is_removed_checkout(None, resolved)
+    )
 
 
 def _can_host_worktrees(directory: str | None, git_root: str | None) -> bool:
@@ -206,7 +220,7 @@ async def require_move_target(session_id: str, expected_source: str, target_id: 
     destination = await _candidate_projects(session.project_id).filter(pk=target_id).values_list("directory").afirst()
     if destination is None:
         raise MoveTargetError("invalid_target")
-    destination_directory = await asyncio.to_thread(_destination_directory, provider, target_id, destination[0])
+    destination_directory = await asyncio.to_thread(_available_destination, provider, target_id, destination[0])
     if destination_directory is None:
         raise MoveTargetError("invalid_target")
 
@@ -262,6 +276,11 @@ async def require_recovery_target(target: MoveTarget) -> None:
     # Archiving after a completed native move changes picker membership.
     # Recovery still needs to recognize the recorded directory.
     destination = await Project.objects.filter(pk=target.destination_id).values_list("directory", flat=True).afirst()
-    canonical = await asyncio.to_thread(os.path.realpath, destination) if destination else None
-    if canonical != target.destination_directory:
+    if not destination or not await asyncio.to_thread(_matches_recovery_destination, target, destination):
         raise MoveTargetError("invalid_target")
+
+
+def _matches_recovery_destination(target: MoveTarget, directory: str) -> bool:
+    return os.path.realpath(directory) == target.destination_directory and not _removed_destination(
+        target.destination_id, directory, target.destination_directory,
+    )

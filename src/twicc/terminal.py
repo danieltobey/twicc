@@ -52,11 +52,14 @@ from twicc.projectless import is_projectless
 from twicc.provider_homes import provider_env_overlay
 from twicc.providers.helpers import get_provider_helpers_registry
 from twicc.server_env import DJANGO_SETTINGS_ENV
+from twicc.worktree_admission import PathLease, try_admit_paths
 
 logger = logging.getLogger(__name__)
 
 # WebSocket close code for authentication failure (same as UpdatesConsumer).
 WS_CLOSE_AUTH_FAILURE = 4001
+WS_CLOSE_WORKTREE_REMOVAL = 4009
+WS_CLOSE_WORKTREE_REMOVED = 4010
 
 # Default terminal dimensions
 DEFAULT_COLS = 80
@@ -98,11 +101,16 @@ class TerminalInfo(NamedTuple):
     auto_attach: bool = False  # mirrors the @twicc_autoattach user option
 
 
-@sync_to_async
-def get_terminal_cwd(session_id: str | None = None, project_id: str | None = None) -> tuple[str, bool]:
-    """Resolve the working directory and archived status for a terminal.
+class TerminalLocation(NamedTuple):
+    cwd: str
+    archived: bool = False
+    project_id: str | None = None
+    configured_paths: tuple[str, ...] = ()
 
-    Returns (cwd, archived).
+
+@sync_to_async
+def get_terminal_cwd(session_id: str | None = None, project_id: str | None = None) -> TerminalLocation:
+    """Resolve the working directory and keep the configured path for safety checks.
 
     When session_id is provided, the priority order is:
     - Session.git_directory → Project.directory → Project.git_root → ~
@@ -115,52 +123,34 @@ def get_terminal_cwd(session_id: str | None = None, project_id: str | None = Non
     from twicc.core.models import Project, Session
 
     home = os.path.expanduser("~")
-
-    # No session — resolve from project only
-    if not session_id:
-        if project_id:
-            try:
-                project = Project.objects.get(id=project_id)
-                for candidate in (project.directory, project.git_root):
-                    if candidate and os.path.isdir(candidate):
-                        return candidate, False
-            except Project.DoesNotExist:
-                pass
-        return home, False
-
-    # Session provided — existing logic
-    try:
-        session = Session.objects.select_related("project").get(id=session_id)
-    except Session.DoesNotExist:
-        if project_id:
-            try:
-                project = Project.objects.get(id=project_id)
-                for candidate in (project.directory, project.git_root):
-                    if candidate and os.path.isdir(candidate):
-                        return candidate, False
-            except Project.DoesNotExist:
-                pass
-        return home, False
-
-    if is_projectless(session.project_id):
-        # The projectless project has no directory: the session runs in its folder.
-        candidates = [session.git_directory, session.projectless_folder]
-    elif session.git_directory:
-        candidates = [
-            session.git_directory,
-            session.project.directory if session.project else None,
-        ]
+    session = Session.objects.select_related("project").filter(pk=session_id).first() if session_id else None
+    if session:
+        project = session.project
+        project_id = session.project_id
     else:
-        candidates = [
-            session.project.directory if session.project else None,
-            session.project.git_root if session.project else None,
-        ]
+        project = Project.objects.filter(pk=project_id).first() if project_id else None
+    directory = project.directory if project else None
+    git_root = project.git_root if project else None
+    git_directory = session.git_directory if session else None
+    archived = session.archived if session else False
 
-    for candidate in candidates:
-        if candidate and os.path.isdir(candidate):
-            return candidate, session.archived
+    if session and is_projectless(project_id):
+        # The projectless project has no directory: the session runs in its folder.
+        candidates = (git_directory, session.projectless_folder)
+        configured = candidates
+    else:
+        candidates = (git_directory, directory) if git_directory else (directory, git_root)
+        configured = (git_directory, directory or git_root)
+    cwd = next((path for path in candidates if path and os.path.isdir(path)), home)
+    return TerminalLocation(cwd, archived, project_id, tuple(path for path in configured if path))
 
-    return home, session.archived
+
+def _terminal_checkout_removed(project_id: str | None, paths: tuple[str, ...]) -> bool:
+    from twicc.core.services.worktree_history import is_removed_checkout
+
+    return is_removed_checkout(project_id, paths[0]) or any(
+        is_removed_checkout(None, path) for path in paths[1:]
+    )
 
 
 # ── tmux helpers ──────────────────────────────────────────────────────────
@@ -384,7 +374,7 @@ def parse_initial_size(qs: dict[str, list[str]]) -> tuple[int, int]:
     return cols, rows
 
 
-def spawn_pty(cwd: str, cols: int = DEFAULT_COLS, rows: int = DEFAULT_ROWS) -> tuple[int, int]:
+def spawn_pty(cwd: str) -> tuple[int, int]:
     """Fork a PTY with a shell process in the given directory.
 
     Uses pty.fork() which handles setsid, slave PTY setup, and
@@ -396,41 +386,35 @@ def spawn_pty(cwd: str, cols: int = DEFAULT_COLS, rows: int = DEFAULT_ROWS) -> t
 
     if child_pid == 0:
         # ── Child process ──
-        os.chdir(cwd)
+        try:
+            os.chdir(cwd)
 
-        # Determine the user's shell
-        shell = os.environ.get("SHELL", "/bin/bash")
+            # Determine the user's shell
+            shell = os.environ.get("SHELL", "/bin/bash")
 
-        # Set TERM for proper terminal emulation
-        os.environ["TERM"] = "xterm-256color"
+            # Set TERM for proper terminal emulation
+            os.environ["TERM"] = "xterm-256color"
 
-        # Strip provider-specific env vars that may have been set by an
-        # SDK in the backend process — without this, the same provider
-        # CLI launched from this terminal would think it's already
-        # inside an SDK session.
-        get_provider_helpers_registry().purge_env_vars(os.environ)
+            # Strip provider-specific env vars that may have been set by an
+            # SDK in the backend process — without this, the same provider
+            # CLI launched from this terminal would think it's already
+            # inside an SDK session.
+            get_provider_helpers_registry().purge_env_vars(os.environ)
 
-        # Also strip agent/CI vars that force non-interactive behaviour
-        # (GIT_EDITOR=true, dead pagers, credential-prompt kill switches, …)
-        # so the terminal behaves like a normal human login shell.
-        sanitize_terminal_env(os.environ)
+            # Also strip agent/CI vars that force non-interactive behaviour
+            # (GIT_EDITOR=true, dead pagers, credential-prompt kill switches, …)
+            # so the terminal behaves like a normal human login shell.
+            sanitize_terminal_env(os.environ)
 
-        # Configured provider homes, explicit after the purges: a ``twicc codex
-        # login`` typed in this terminal must land in THIS instance's home.
-        os.environ.update(provider_env_overlay())
+            # Configured provider homes, explicit after the purges: a ``twicc codex
+            # login`` typed in this terminal must land in THIS instance's home.
+            os.environ.update(provider_env_overlay())
 
-        # Exec the shell as a login shell (prefix argv[0] with -)
-        os.execvp(shell, [f"-{os.path.basename(shell)}"])
-        # execvp does not return; if it fails, child exits
-        os._exit(1)
-
-    # ── Parent process ──
-    # Set initial window size
-    set_winsize(master_fd, cols, rows)
-
-    # Make the fd non-blocking for event-driven reading
-    flags = fcntl.fcntl(master_fd, fcntl.F_GETFL)
-    fcntl.fcntl(master_fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+            # Exec the shell as a login shell (prefix argv[0] with -)
+            os.execvp(shell, [f"-{os.path.basename(shell)}"])
+        finally:
+            # Never return to the ASGI handler from the forked child.
+            os._exit(1)
 
     return child_pid, master_fd
 
@@ -461,8 +445,6 @@ def spawn_tmux_pty(
     terminal_context: str,
     terminal_index: int = 0,
     config_path: str | None = None,
-    cols: int = DEFAULT_COLS,
-    rows: int = DEFAULT_ROWS,
 ) -> tuple[int, int]:
     """Fork a PTY running tmux, attaching to or creating a named terminal.
 
@@ -498,41 +480,38 @@ def spawn_tmux_pty(
 
     if child_pid == 0:
         # ── Child process ──
-        os.chdir(cwd)
-        os.environ["TERM"] = "xterm-256color"
-        # Unset TMUX to avoid nesting issues if the server itself runs in tmux
-        os.environ.pop("TMUX", None)
-        # Strip provider-specific env vars (same reason as in spawn_pty), then
-        # the agent/CI non-interactive vars. For a freshly created server this
-        # sanitized env becomes the server's global environment (clean panes);
-        # for an existing server the pane inherits the server's frozen global
-        # env instead — handled by purge_tmux_global_env before the spawn.
-        get_provider_helpers_registry().purge_env_vars(os.environ)
-        sanitize_terminal_env(os.environ)
-        # Configured provider homes, explicit after the purges (same reason as
-        # in spawn_pty); also passed as ``-e`` below for the new-session case.
-        overlay = provider_env_overlay()
-        os.environ.update(overlay)
+        try:
+            os.chdir(cwd)
+            os.environ["TERM"] = "xterm-256color"
+            # Unset TMUX to avoid nesting issues if the server itself runs in tmux
+            os.environ.pop("TMUX", None)
+            # Strip provider-specific env vars (same reason as in spawn_pty), then
+            # the agent/CI non-interactive vars. For a freshly created server this
+            # sanitized env becomes the server's global environment (clean panes);
+            # for an existing server the pane inherits the server's frozen global
+            # env instead — handled by purge_tmux_global_env before the spawn.
+            get_provider_helpers_registry().purge_env_vars(os.environ)
+            sanitize_terminal_env(os.environ)
+            # Configured provider homes, explicit after the purges (same reason as
+            # in spawn_pty); also passed as ``-e`` below for the new-session case.
+            overlay = provider_env_overlay()
+            os.environ.update(overlay)
 
-        os.execvp(tmux_path, _tmux_client_argv(
-            socket=TMUX_SOCKET_NAME,
-            config_arg=config_arg,
-            name=name,
-            env_overlay=overlay,
-        ))
-        os._exit(1)
-
-    # ── Parent process ──
-    set_winsize(master_fd, cols, rows)
-
-    flags = fcntl.fcntl(master_fd, fcntl.F_GETFL)
-    fcntl.fcntl(master_fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+            os.execvp(tmux_path, _tmux_client_argv(
+                socket=TMUX_SOCKET_NAME,
+                config_arg=config_arg,
+                name=name,
+                env_overlay=overlay,
+            ))
+        finally:
+            # Never return to the ASGI handler from the forked child.
+            os._exit(1)
 
     return child_pid, master_fd
 
 
 def cleanup_pty(master_fd: int | None, child_pid: int | None) -> None:
-    """Release PTY resources: remove reader, close fd, kill child."""
+    """Close the PTY and signal the child. Reaping is handled separately."""
     loop = asyncio.get_event_loop()
 
     if master_fd is not None:
@@ -550,11 +529,65 @@ def cleanup_pty(master_fd: int | None, child_pid: int | None) -> None:
             os.kill(child_pid, signal.SIGTERM)
         except OSError:
             pass
-        # Non-blocking waitpid to reap zombie without blocking the event loop
+
+
+_raw_children: frozenset[int] = frozenset()
+_terminal_reapers: set[asyncio.Task] = set()
+
+
+def raw_terminal_pids() -> frozenset[int]:
+    """Snapshot raw shell roots so removal can inspect current directories."""
+    return _raw_children
+
+
+def _track_raw_child(pid: int) -> None:
+    global _raw_children
+    _raw_children = _raw_children | {pid}
+
+
+def _release_terminal(pid: int, lease: PathLease) -> None:
+    global _raw_children
+    if pid in _raw_children:
+        _raw_children = _raw_children - {pid}
+    lease.release()
+
+
+def _child_reaped(pid: int) -> bool:
+    try:
+        return os.waitpid(pid, os.WNOHANG)[0] == pid
+    except ChildProcessError:
+        return True
+
+
+async def _reap_terminal(pid: int, lease: PathLease) -> None:
+    """Hand off the path only once the client or shell has finished exiting."""
+    try:
+        fd = os.pidfd_open(pid)
+    except (AttributeError, OSError):
+        # On POSIX hosts without pidfds, probe only a child we're closing.
+        while not _child_reaped(pid):
+            await asyncio.sleep(0.25)
+    else:
+        loop = asyncio.get_running_loop()
+        ready = asyncio.Event()
         try:
-            os.waitpid(child_pid, os.WNOHANG)
-        except ChildProcessError:
-            pass
+            loop.add_reader(fd, ready.set)
+            await ready.wait()
+        finally:
+            loop.remove_reader(fd)
+            os.close(fd)
+        while not _child_reaped(pid):
+            await asyncio.sleep(0.25)
+    _release_terminal(pid, lease)
+
+
+def _finish_terminal(pid: int, lease: PathLease) -> None:
+    if _child_reaped(pid):
+        _release_terminal(pid, lease)
+        return
+    reaper = asyncio.create_task(_reap_terminal(pid, lease))
+    _terminal_reapers.add(reaper)
+    reaper.add_done_callback(_terminal_reapers.discard)
 
 
 def tmux_session_exists(terminal_context: str, terminal_index: int = 0) -> bool:
@@ -930,23 +963,22 @@ async def terminal_application(scope, receive, send):
     # Build terminal context key and resolve cwd
     if session_id:
         terminal_context = f"s:{session_id}"
-        cwd, archived = await get_terminal_cwd(session_id, project_id)
+        location = await get_terminal_cwd(session_id, project_id)
     elif project_id:
         terminal_context = f"p:{project_id}"
-        cwd, archived = await get_terminal_cwd(None, project_id)
+        location = await get_terminal_cwd(None, project_id)
     else:
         # Global or workspace: check query string for name and cwd
         terminal_context = qs.get("name", ["global"])[0]
 
         # Only accept cwd from query string for workspace terminals (name present)
         home = os.path.expanduser("~")
-        if terminal_context != "global":
-            # Workspace: use frontend-provided cwd, validate it exists
-            requested_cwd = qs.get("cwd", [None])[0]
-            cwd = requested_cwd if requested_cwd and os.path.isdir(requested_cwd) else home
+        requested_cwd = qs.get("cwd", [None])[0] if terminal_context != "global" else None
+        if requested_cwd:
+            cwd = requested_cwd if await asyncio.to_thread(os.path.isdir, requested_cwd) else home
+            location = TerminalLocation(cwd, configured_paths=(requested_cwd,))
         else:
-            cwd = home
-        archived = False
+            location = TerminalLocation(home)
 
     # ── Spawn PTY (tmux or raw shell) ────────────────────────────────
     use_tmux = wants_tmux(scope)
@@ -959,7 +991,7 @@ async def terminal_application(scope, receive, send):
 
     # For archived sessions, only use tmux if a session already exists
     # (don't create new tmux sessions for archived conversations).
-    if use_tmux and archived and not tmux_session_exists(terminal_context, terminal_index):
+    if use_tmux and location.archived and not await asyncio.to_thread(tmux_session_exists, terminal_context, terminal_index):
         use_tmux = False
 
     tmux_config_path: str | None = None
@@ -977,30 +1009,53 @@ async def terminal_application(scope, receive, send):
                 configured_path,
             )
 
-    # A tmux server freezes the env of whatever first started it and hands it
-    # to every new pane; if a stale server carries agent/CI noise (e.g. a
-    # GIT_EDITOR=true from a backend once launched under an agent), purge its
-    # global env BEFORE we create the session, so the new pane's shell starts
-    # clean. No-op when no server exists yet — the sanitized child env then
-    # seeds a clean server.
-    if use_tmux:
-        await asyncio.to_thread(purge_tmux_global_env, TMUX_SOCKET_NAME)
-
-    try:
-        if use_tmux:
-            child_pid, master_fd = spawn_tmux_pty(
-                cwd, terminal_context, terminal_index, config_path=tmux_config_path,
-                cols=cols, rows=rows,
-            )
-        else:
-            child_pid, master_fd = spawn_pty(cwd, cols=cols, rows=rows)
-    except OSError:
-        logger.exception("Failed to spawn PTY for terminal %s", terminal_context)
+    paths = tuple(dict.fromkeys((location.cwd, *location.configured_paths)))
+    resolved_paths = await asyncio.to_thread(lambda: tuple(os.path.realpath(path) for path in paths))
+    launch_cwd = resolved_paths[0]
+    checked_paths = tuple(dict.fromkeys((*map(os.path.abspath, paths), *resolved_paths)))
+    lease = try_admit_paths(*checked_paths, canonical=True, subtree=False)
+    if lease is None:
         await send({"type": "websocket.accept"})
-        await send({"type": "websocket.send", "text": "\r\nError: failed to start shell.\r\n"})
-        await send({"type": "websocket.close", "code": 1011})
+        await send({"type": "websocket.close", "code": WS_CLOSE_WORKTREE_REMOVAL})
         return
 
+    child_pid = master_fd = None
+    try:
+        if await asyncio.to_thread(_terminal_checkout_removed, location.project_id, checked_paths):
+            await send({"type": "websocket.accept"})
+            await send({"type": "websocket.close", "code": WS_CLOSE_WORKTREE_REMOVED})
+            return
+        try:
+            if use_tmux:
+                # An existing tmux server passes its frozen startup environment
+                # to new panes, so purge stale agent and CI values before fork.
+                await asyncio.to_thread(purge_tmux_global_env, TMUX_SOCKET_NAME)
+                child_pid, master_fd = spawn_tmux_pty(
+                    launch_cwd, terminal_context, terminal_index, config_path=tmux_config_path,
+                )
+            else:
+                child_pid, master_fd = spawn_pty(launch_cwd)
+                _track_raw_child(child_pid)
+            set_winsize(master_fd, cols, rows)
+            os.set_blocking(master_fd, False)
+        except OSError:
+            logger.exception("Failed to spawn PTY for terminal %s", terminal_context)
+            await send({"type": "websocket.accept"})
+            await send({"type": "websocket.send", "text": "\r\nError: failed to start shell.\r\n"})
+            await send({"type": "websocket.close", "code": 1011})
+            return
+        await _serve_terminal(receive, send, master_fd, use_tmux, terminal_context, terminal_index)
+    finally:
+        if child_pid is None:
+            lease.release()
+        else:
+            # Covers the interval before a forked tmux client becomes visible
+            # to the removal probe, including a disconnect during startup.
+            cleanup_pty(master_fd, child_pid)
+            _finish_terminal(child_pid, lease)
+
+
+async def _serve_terminal(receive, send, master_fd, use_tmux, terminal_context, terminal_index):
     # ── Accept connection ─────────────────────────────────────────────
     await send({"type": "websocket.accept"})
 
@@ -1161,44 +1216,35 @@ async def terminal_application(scope, receive, send):
     if use_tmux:
         monitor_task = asyncio.create_task(_tmux_pane_monitor(terminal_context, send, terminal_index=terminal_index))
 
-    # ── Broadcast terminal_created to all clients ─────────────────────
+    tasks = [sender_task, recv_task]
+    if monitor_task:
+        tasks.append(monitor_task)
     try:
-        from channels.layers import get_channel_layer
+        # ── Broadcast terminal_created to all clients ─────────────────
+        try:
+            from channels.layers import get_channel_layer
 
-        channel_layer = get_channel_layer()
-        if channel_layer:
-            await channel_layer.group_send(
-                "updates",
-                {
-                    "type": "broadcast",
-                    "data": {
-                        "type": "terminal_created",
-                        "terminal_context": terminal_context,
-                        "terminal_index": terminal_index,
+            channel_layer = get_channel_layer()
+            if channel_layer:
+                await channel_layer.group_send(
+                    "updates",
+                    {
+                        "type": "broadcast",
+                        "data": {
+                            "type": "terminal_created",
+                            "terminal_context": terminal_context,
+                            "terminal_index": terminal_index,
+                        },
                     },
-                },
-            )
-    except Exception:
-        logger.debug("Failed to broadcast terminal_created", exc_info=True)
+                )
+        except Exception:
+            logger.debug("Failed to broadcast terminal_created", exc_info=True)
 
-    try:
         # Wait for either the PTY to die or the client to disconnect
-        tasks = [sender_task, recv_task]
-        if monitor_task:
-            tasks.append(monitor_task)
-
-        done, pending = await asyncio.wait(
+        done, _ = await asyncio.wait(
             tasks,
             return_when=asyncio.FIRST_COMPLETED,
         )
-
-        # Cancel whichever is still running
-        for task in pending:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
 
         # If the PTY died (sender finished first), notify the client then close
         if sender_task in done:
@@ -1215,11 +1261,6 @@ async def terminal_application(scope, receive, send):
     except Exception:
         logger.exception("Error in terminal WebSocket for terminal %s", terminal_context)
     finally:
-        # ── Cleanup ───────────────────────────────────────────────────
-        if monitor_task and not monitor_task.done():
-            monitor_task.cancel()
-            try:
-                await monitor_task
-            except asyncio.CancelledError:
-                pass
-        cleanup_pty(master_fd, child_pid)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

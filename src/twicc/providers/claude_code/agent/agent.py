@@ -39,6 +39,7 @@ import orjson
 from twicc import backend_stop
 from twicc.agent import AgentInfo, AgentState, BaseAgent, PendingRequest, StateChangeCallback
 from twicc.agent.completion_types import NativeMessageRef
+from twicc.agent.desktop_activity import claude_action
 from twicc.agent.live_activity import AgentActivity, ToolActivity, preview, text_parts
 from twicc.agent.auto_deny import AUTO_DENY_MESSAGE, AUTO_DENY_TOOLS, ArmableValues
 from twicc.agent.plugin import get_plugin_dir
@@ -747,6 +748,18 @@ class ClaudeCodeAgent(BaseAgent):
         if self._live_activity.tool(owner, tool_id, name, filter_tool_input(name, data)):
             self._schedule_activity_refresh()
 
+    async def _post_tool_use(self, input_data: dict, tool_use_id: str | None, context: Any) -> dict:
+        if tool_use_id and (action := claude_action(input_data)):
+            self._desktop_activity(input_data.get("agent_id") or self.session_id, tool_use_id, action)
+        if tool_use_id:
+            self._complete_activity_tool(
+                tool_use_id, input_data.get("tool_response") or input_data.get("error"), owner=input_data.get("agent_id"),
+            )
+        if tool_use_id and tool_use_id in self._active_tools:
+            self._active_tools.pop(tool_use_id, None)
+            await self._broadcast_process_tools()
+        return {"continue_": True}
+
     def _complete_activity_tool(self, tool_id: str, response: object, *, owner: str | None = None) -> None:
         if self._activity_foreground_agents.pop(tool_id, None) is not None:
             self._live_activity.clear_agent(tool_id)
@@ -1427,24 +1440,6 @@ class ClaudeCodeAgent(BaseAgent):
                         await self._broadcast_process_tools()
                 return {"continue_": True}
 
-            async def _post_tool_use(input_data: dict, tool_use_id: str | None, context: Any) -> dict:
-                if tool_use_id:
-                    self._complete_activity_tool(
-                        tool_use_id, input_data.get("tool_response") or input_data.get("error"), owner=input_data.get("agent_id"),
-                    )
-                if tool_use_id and tool_use_id in self._active_tools:
-                    self._active_tools.pop(tool_use_id, None)
-                    # event = input_data.get("hook_event_name", "PostToolUse")
-                    # logger.debug(
-                    #     "%s session=%s tool=%s active_tools=%d",
-                    #     event,
-                    #     self.session_id,
-                    #     entry["name"] if entry else "?",
-                    #     len(self._active_tools),
-                    # )
-                    await self._broadcast_process_tools()
-                return {"continue_": True}
-
             extra_args: dict[str, str | None] = {
                 ("chrome" if self.agent_settings.claude_in_chrome else "no-chrome"): None
             }
@@ -1573,14 +1568,14 @@ class ClaudeCodeAgent(BaseAgent):
                 hooks={
                     "PreToolUse": [HookMatcher(matcher=None, hooks=[_pre_tool_use])],
                     "PostToolUse": [
-                        HookMatcher(matcher=None, hooks=[_post_tool_use]),
+                        HookMatcher(matcher=None, hooks=[self._post_tool_use]),
                         HookMatcher(matcher="CronCreate|CronDelete", hooks=[_on_cron_tool]),
                     ],
                     # PostToolUseFailure fires instead of PostToolUse when a tool
                     # errors out (or is interrupted) — without it, the entry would
                     # stay in _active_tools and the working-status line would keep
                     # showing the dead tool indefinitely.
-                    "PostToolUseFailure": [HookMatcher(matcher=None, hooks=[_post_tool_use])],
+                    "PostToolUseFailure": [HookMatcher(matcher=None, hooks=[self._post_tool_use])],
                 },
                 stderr=self._log_stderr,
                 max_buffer_size=10 * 1024 * 1024,  # 10 MB — prevent crashes on large tool outputs

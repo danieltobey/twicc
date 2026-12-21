@@ -30,6 +30,7 @@ MERGE_RULES = {
     "search_messages": lambda left, right: left + right,
     "message_records": lambda left, right: left + right,
     "shell_records": lambda left, right: left + right,
+    "activity_records": lambda left, right: left + right,
     "new_contents": lambda left, right: left + right,
     "folded_ancestor_id": lambda left, right: right or left,
 }

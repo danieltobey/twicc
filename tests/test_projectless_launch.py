@@ -34,7 +34,7 @@ from twicc.providers import db_writer
 from twicc.providers.claude_code.agent.manager import ClaudeCodeAgentManager
 from twicc.providers.helpers import AgentSettings
 from twicc.roots import allowed_base_dirs
-from twicc.terminal import get_terminal_cwd
+from twicc.terminal import TerminalLocation, get_terminal_cwd
 
 # The sessions are dated 2026-12-05: freeze the clock one day later so the content storage sees hot sessions.
 pytestmark = [
@@ -402,7 +402,9 @@ def test_projection_waits_outside_the_db_write_lock(monkeypatch, session, folder
 
 
 def test_terminal_cwd_is_folder(session, folder):
-    assert asyncio.run(get_terminal_cwd(session_id=SESSION_ID)) == (folder, False)
+    assert asyncio.run(get_terminal_cwd(session_id=SESSION_ID)) == TerminalLocation(
+        folder, project_id=PROJECTLESS_PROJECT_ID, configured_paths=(folder,),
+    )
 
 
 def test_terminal_cwd_prefers_git_directory(session, folder):
@@ -410,7 +412,9 @@ def test_terminal_cwd_prefers_git_directory(session, folder):
     os.makedirs(git_directory)
     Session.objects.filter(pk=SESSION_ID).update(git_directory=git_directory)
 
-    assert asyncio.run(get_terminal_cwd(session_id=SESSION_ID)) == (git_directory, False)
+    assert asyncio.run(get_terminal_cwd(session_id=SESSION_ID)) == TerminalLocation(
+        git_directory, project_id=PROJECTLESS_PROJECT_ID, configured_paths=(git_directory, folder),
+    )
 
 
 def test_file_tree_allows_folder(session, folder, tmp_path):

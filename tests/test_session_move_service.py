@@ -26,6 +26,7 @@ from twicc.request_origin import (
     origin_to_payload, rpc_origin,
 )
 from twicc.trust import ProjectTrustRow, TrustResolution
+from twicc.worktree_admission import try_reserve_removal
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.asyncio]
 
@@ -392,8 +393,15 @@ async def test_cancelled_wait_releases_send_and_discards_edit(setup):
     s.live[0] = agent
     snapshots = []
     preview = await moves.preview_move(s.sid, s.dst.pk)
+    for directory in (s.src.directory, s.dst.directory):
+        removal = try_reserve_removal(directory)
+        assert removal is not None
+        with removal, pytest.raises(moves.MoveError, match="move_busy"):
+            moves.start_move("owner", "blocked", preview, None, after_turn=True)
     op = moves.start_move("owner", "id", preview, moves.TrustEdit(True, False), after_turn=True,
                           on_change=lambda op: snapshots.append((op.phase, op.queued_count, op.requires_response)))
+    assert try_reserve_removal(s.src.directory) is None
+    assert try_reserve_removal(s.dst.directory) is None
     sent = []
 
     async def send():
@@ -407,6 +415,10 @@ async def test_cancelled_wait_releases_send_and_discards_edit(setup):
     assert ("waiting", 1, True) in snapshots
     assert moves.cancel_move("owner", "id")
     await asyncio.gather(op.task, dispatch)
+    for directory in (s.src.directory, s.dst.directory):
+        removal = try_reserve_removal(directory)
+        assert removal is not None
+        removal.release()
     assert sent == [s.src.pk]
     assert (op.phase, op.edit_saved) == ("cancelled", False)
     await s.dst.arefresh_from_db()

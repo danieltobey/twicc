@@ -2233,6 +2233,13 @@ function onChangelogClose() {
                                 {{ $t('settings.titles.automaticUpdatesHint') }}
                             </span>
                             <wa-switch
+                                v-if="titleGenerationEnabled && titleAutoApply"
+                                id="title-fit-to-list"
+                                :checked="store.isTitleFitToList"
+                                size="small"
+                                @change="store.setTitleFitToList($event.target.checked)"
+                            >{{ $t('settings.titles.fitToList') }}</wa-switch>
+                            <wa-switch
                                 :checked="titleAskAfterFirstMessage"
                                 @change="onTitleAskAfterFirstMessageChange"
                                 aria-describedby="title-ask-after-first-message-hint"

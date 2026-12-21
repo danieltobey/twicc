@@ -1,0 +1,379 @@
+"""On-demand worktree inventory and guarded, confirmed removal."""
+
+import asyncio
+import os
+import subprocess
+
+import orjson
+import psutil
+from asgiref.sync import sync_to_async
+from django.db.models import Q
+from django.http import HttpResponseNotAllowed, JsonResponse
+from django.utils import timezone
+
+from twicc.agent.registry import get_agent_manager_registry
+from twicc.agent.states import AgentState
+from twicc.core.models import Project, RemovedWorktreeRoot, Session, SessionCron, SessionType
+from twicc.core.services.worktree_git import WorktreeGitError, list_git_worktrees, remove_git_worktree
+from twicc.core.services.worktree_history import (
+    clear_worktree_removed, is_removed_checkout, mark_worktree_removed, worktree_project_ids,
+)
+from twicc.core.ui_messages import ui_error
+from twicc.paths import get_data_dir
+from twicc.projects import _broadcast_project_updated
+from twicc.provider_homes import claude_config_dir, claude_secure_storage_dir, codex_home
+from twicc.providers.db_writer import run_under_db_write_lock
+from twicc.terminal import TMUX_SOCKET_NAME, get_tmux_path
+
+_REMOVALS = set()
+
+
+def _inside(path, root):
+    try:
+        return os.path.commonpath((path, root)) == root
+    except (ValueError, OSError):
+        return False
+
+
+def _tmux_pids():
+    """Return (pane PIDs, unknown). An absent socket differs from query failure."""
+    tmux = get_tmux_path()
+    socket_dir = os.environ.get('TMUX_TMPDIR') or '/tmp'
+    socket = os.path.join(socket_dir, f'tmux-{os.getuid()}', TMUX_SOCKET_NAME)
+    try:
+        os.stat(socket)
+    except FileNotFoundError:
+        return (), False
+    except OSError:
+        return (), True
+    if not tmux:
+        return (), True
+    try:
+        result = subprocess.run([tmux, '-L', TMUX_SOCKET_NAME, 'list-panes', '-a', '-F', '#{pane_pid}'],
+                                capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return (), True
+    if result.returncode:
+        # A server can exit between stat and query. Other errors are unknown.
+        try:
+            os.stat(socket)
+        except FileNotFoundError:
+            return (), False
+        except OSError:
+            pass
+        return (), True
+    try:
+        pids = tuple(int(line) for line in result.stdout.splitlines())
+        if any(pid <= 0 for pid in pids):
+            raise ValueError
+    except ValueError:
+        return (), True
+    return pids, False
+
+
+def _process_paths(pids):
+    """Inspect process trees; inaccessible locations fail closed."""
+    unknown = False
+    paths = []
+    for pid in pids:
+        try:
+            process = psutil.Process(pid)
+            processes = [process, *process.children(recursive=True)]
+            for child in processes:
+                try:
+                    paths.append(child.cwd())
+                except (psutil.NoSuchProcess, psutil.ZombieProcess):
+                    continue
+                except (psutil.AccessDenied, OSError):
+                    unknown = True
+        except (psutil.NoSuchProcess, psutil.ZombieProcess):
+            continue
+        except (psutil.AccessDenied, OSError):
+            unknown = True
+    return paths, unknown
+
+
+def _terminal_paths(raw_pids):
+    pids, unknown = _tmux_pids()
+    paths, process_unknown = _process_paths((*pids, *raw_pids))
+    return paths, unknown or process_unknown
+
+
+def _service_data_roots():
+    return tuple(os.path.realpath(root) for root in (
+        get_data_dir(), claude_config_dir().path, claude_secure_storage_dir().path, codex_home().path,
+    ))
+
+
+def _database_snapshot(inventory):
+    projects = list(Project.objects.exclude(directory__isnull=True).only(
+        'id', 'directory', 'name', 'worktree_created_at', 'worktree_created_by', 'worktree_removed_at'))
+    resolved = [(p, os.path.realpath(p.directory)) for p in projects if p.directory]
+    roots = {wt.canonical_path: i for i, wt in enumerate(inventory.worktrees) if not wt.main}
+    project_rows = [None] * len(inventory.worktrees)
+    project_scopes = {}
+    marked = set()
+    for project, path in resolved:
+        matches = {index for root, index in roots.items() if _inside(path, root)}
+        if matches:
+            project_scopes[project.id] = matches
+            if project.worktree_removed_at:
+                marked.update(matches)
+        if path in roots:
+            project_rows[roots[path]] = project
+
+    sessions_by_root = [[] for _ in inventory.worktrees]
+    scopes_by_session = {}
+    query = Q(project_id__in=project_scopes)
+    if len(roots) > 200:
+        # Keep SQLite's expression depth bounded for unusually large repos.
+        query = Q()
+    else:
+        for root in roots:
+            query |= (Q(git_directory=root) | Q(git_directory__startswith=root + os.sep)
+                      | Q(cwd=root) | Q(cwd__startswith=root + os.sep))
+    if roots:
+        for sid, project_id, directory, cwd, hidden, kind, auto_resume in (
+            Session.objects.filter(query).order_by().values_list(
+                'id', 'project_id', 'git_directory', 'cwd', 'hidden', 'type', 'auto_resume'
+            ).iterator(chunk_size=2000)
+        ):
+            scopes = set(project_scopes.get(project_id, ()))
+            for directory_path in (directory, cwd):
+                if not directory_path:
+                    continue
+                path = os.path.normpath(directory_path)
+                while path:
+                    if path in roots:
+                        scopes.add(roots[path])
+                    parent = os.path.dirname(path)
+                    if parent == path:
+                        break
+                    path = parent
+            if not scopes:
+                continue
+            scopes_by_session[sid] = scopes
+            for index in scopes:
+                sessions_by_root[index].append((sid, hidden, kind, auto_resume))
+
+    scheduled = {index for index, sessions in enumerate(sessions_by_root)
+                 if any(row[3] is not None for row in sessions)}
+    if scopes_by_session:
+        crons = SessionCron.objects.filter(
+            Q(recurring=True) | Q(recurring=False, next_fire__gt=timezone.now()),
+            session_id__in=scopes_by_session,
+        ).order_by().values_list('session_id', flat=True)
+        for sid in crons.iterator(chunk_size=2000):
+            scheduled.update(scopes_by_session[sid])
+    ancestors = {}
+    for root, index in roots.items():
+        path = root
+        while True:
+            ancestors.setdefault(path, set()).add(index)
+            parent = os.path.dirname(path)
+            if parent == path:
+                break
+            path = parent
+    if ancestors:
+        for path in RemovedWorktreeRoot.objects.filter(pk__in=ancestors).values_list('pk', flat=True):
+            marked.update(ancestors[path])
+    return [(project_rows[i], sessions, i in scheduled, i in marked)
+            for i, sessions in enumerate(sessions_by_root)]
+
+
+def _agents_snapshot(registry):
+    agents = []
+    for _, manager in registry.items():
+        for agent in tuple(manager._agents.values()):
+            if agent.state != AgentState.DEAD:
+                pid_getter = getattr(agent, 'get_pid', None)
+                try:
+                    pid = pid_getter() if pid_getter is not None else None
+                except Exception:
+                    pid = -1  # Unknown runtime state must block removal.
+                agents.append((agent.session_id, (agent.cwd, *agent._work_dirs), pid))
+    return agents
+
+
+def _build_rows(inventory, db_rows, agents, terminal_status):
+    result = []
+    agent_unknown = False
+    resolved_agents = []
+    for sid, paths, pid in agents:
+        if pid is None:
+            child_paths, unknown = (), False
+        elif not isinstance(pid, int) or pid <= 0:
+            child_paths, unknown = (), True
+        else:
+            child_paths, unknown = _process_paths((pid,))
+        agent_unknown |= unknown
+        resolved_agents.append((sid, tuple(os.path.realpath(p) for p in (*paths, *child_paths) if p)))
+    terminal_paths = tuple(os.path.realpath(path) for path in terminal_status[0])
+    service_roots = _service_data_roots()
+    for wt, (project, sessions, scheduled, marked) in zip(inventory.worktrees, db_rows, strict=True):
+        if wt.main:
+            continue
+        blockers = list(wt.blockers)
+        active = [sid for sid, paths in resolved_agents if any(p and _inside(p, wt.canonical_path) for p in paths)]
+        if active:
+            blockers.append('active_agents')
+        if any(_inside(path, wt.canonical_path) for path in terminal_paths):
+            blockers.append('active_terminals')
+        if terminal_status[1] or agent_unknown:
+            blockers.append('unknown_safety')
+        if marked:
+            blockers.append('unknown_safety')
+        if scheduled:
+            blockers.append('scheduled_work')
+        if any(_inside(path, wt.canonical_path) for path in service_roots):
+            blockers.append('service_data')
+        visible = {sid for sid, hidden, kind, _ in sessions if not hidden and kind == SessionType.SESSION}
+        result.append({
+            'path': wt.path, 'branch': wt.branch, 'commit': wt.commit, 'identity': wt.identity,
+            'is_main': wt.main, 'detached': wt.detached, 'locked': wt.locked,
+            'removable': not blockers, 'blockers': list(dict.fromkeys(blockers)),
+            'project_id': project.id if project else None, 'project_name': project.name if project else None,
+            'visible_chat_count': len(visible), 'activity_count': len(visible.intersection(active)),
+            'created_at': project.worktree_created_at.isoformat() if project and project.worktree_created_at else None,
+            'created_by': project.worktree_created_by if project else None,
+        })
+    return result
+
+
+async def _inventory(project_id, repo_override=None):
+    project = await Project.objects.filter(pk=project_id).afirst()
+    if project is None:
+        raise WorktreeGitError('project_not_found')
+    from twicc.views import _resolve_repo_root
+    repo = repo_override or await _resolve_repo_root(project)
+    if not repo_override and repo and not await asyncio.to_thread(os.path.isdir, repo) and project.worktree_of_id:
+        parent = await Project.objects.filter(pk=project.worktree_of_id).afirst()
+        if parent is not None:
+            repo = await _resolve_repo_root(parent)
+    if not repo:
+        raise WorktreeGitError('inventory_failed')
+    inventory = await asyncio.to_thread(list_git_worktrees, repo)
+    db_rows = await sync_to_async(_database_snapshot)(inventory)
+    registry = get_agent_manager_registry()
+    async with registry.work_dirs_cleanup_guard():
+        agents = _agents_snapshot(registry)
+    from twicc import terminal
+    terminal_status = await asyncio.to_thread(_terminal_paths, terminal.raw_terminal_pids())
+    rows = await asyncio.to_thread(_build_rows, inventory, db_rows, agents, terminal_status)
+    return repo, inventory, rows
+
+
+def _error(code, status=409):
+    key = 'worktrees.manager.error.inventory' if code in ('inventory_failed', 'project_not_found') else 'worktrees.manager.error.remove'
+    return JsonResponse(ui_error('Worktree operation could not be completed.',
+                                 key, code=code), status=status)
+
+
+async def inventory_view(request):
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    project_id = request.GET.get('project_id', '')
+    if not project_id:
+        return _error('project_not_found', 400)
+    try:
+        repo, inventory, rows = await _inventory(project_id)
+    except WorktreeGitError as exc:
+        return _error(exc.code, 404 if exc.code == 'project_not_found' else 409)
+    return JsonResponse({'project_id': project_id, 'repository_path': repo,
+                         'common_dir': inventory.common_dir, 'worktrees': rows})
+
+
+async def remove_view(request):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    try:
+        data = orjson.loads(request.body)
+    except orjson.JSONDecodeError:
+        return _error('invalid_request', 400)
+    fields = ('project_id', 'path', 'branch', 'commit', 'common_dir', 'identity')
+    if (not isinstance(data, dict) or not all(isinstance(data.get(k), str) and data[k]
+                                             and '\0' not in data[k] for k in fields)
+            or not os.path.isabs(data['path']) or not os.path.isabs(data['common_dir'])):
+        return _error('invalid_request', 400)
+    # A disconnected client must not release the reservation while Git is
+    # still running in a worker thread. The task owns it through settlement.
+    task = asyncio.create_task(_remove_operation(data))
+    _REMOVALS.add(task)
+    task.add_done_callback(_REMOVALS.discard)
+    return await asyncio.shield(task)
+
+
+async def _remove_operation(data):
+    from twicc.worktree_admission import try_reserve_removal
+    canonical_path = await asyncio.to_thread(os.path.realpath, data['path'])
+    if canonical_path != data['path']:
+        return _error('invalid_path', 400)
+    reservation = try_reserve_removal(canonical_path, canonical=True)
+    if reservation is None:
+        return _error('blocked')
+    project_ids = ()
+    result_error = None
+    refresh_repo = None
+    try:
+        repo, inventory, rows = await _inventory(data['project_id'])
+        refresh_repo = inventory.main_path
+        row = next((row for row in rows if row['path'] == data['path']), None)
+        if (row is None or inventory.common_dir != data['common_dir'] or
+                any(row[key] != data[key] for key in ('branch', 'commit', 'identity'))):
+            raise WorktreeGitError('worktree_changed')
+        if not row['removable']:
+            raise WorktreeGitError('blocked')
+        project_ids = await sync_to_async(worktree_project_ids)(data['path'])
+        # Never erase a previous removal marker merely because an unverified
+        # directory appeared at the old path. It must first be re-adopted.
+        if await asyncio.to_thread(is_removed_checkout, None, canonical_path) or await Project.objects.filter(
+            pk__in=project_ids, worktree_removed_at__isnull=False
+        ).aexists():
+            raise WorktreeGitError('blocked')
+        # Establish the durable guard before invoking Git. If the process dies
+        # during removal, a later launch cannot recreate a missing checkout.
+        await run_under_db_write_lock(lambda: sync_to_async(mark_worktree_removed)(project_ids, canonical_path))
+        should_mark = True
+        try:
+            await asyncio.to_thread(remove_git_worktree, refresh_repo, path=data['path'], branch=data['branch'],
+                                    commit=data['commit'], common_dir=data['common_dir'], identity=data['identity'])
+        except WorktreeGitError as exc:
+            result_error = exc.code
+            if exc.code in ('blocked', 'worktree_changed', 'invalid_path', 'inventory_failed'):
+                # These are pre-removal validation failures; no Git removal ran.
+                should_mark = False
+            else:
+                try:
+                    refreshed = await asyncio.to_thread(list_git_worktrees, refresh_repo, check_files=False)
+                    should_mark = not any(w.path == data['path'] and w.identity == data['identity']
+                                          for w in refreshed.worktrees)
+                except WorktreeGitError:
+                    pass  # Unknown outcome: preserve the resume guard.
+        if should_mark:
+            # A history watcher can discover a previously unknown project
+            # while Git runs. Include any such rows before recording removal.
+            later_ids = await sync_to_async(worktree_project_ids)(data['path'])
+            project_ids = tuple(set(project_ids).union(later_ids))
+            await run_under_db_write_lock(lambda: sync_to_async(mark_worktree_removed)(project_ids, canonical_path))
+        else:
+            await run_under_db_write_lock(lambda: sync_to_async(clear_worktree_removed)(project_ids, canonical_path))
+    except WorktreeGitError as exc:
+        result_error = exc.code
+    finally:
+        reservation.release()
+    for project_id in project_ids:
+        await _broadcast_project_updated(project_id)
+    # Always re-read after a completed removal attempt, including failures.
+    try:
+        repo, inventory, rows = await _inventory(data['project_id'], repo_override=refresh_repo)
+        payload = {'project_id': data['project_id'], 'repository_path': repo,
+                   'common_dir': inventory.common_dir, 'worktrees': rows}
+    except WorktreeGitError:
+        payload = None
+    if result_error:
+        response = ui_error('Worktree operation could not be completed.',
+                            'worktrees.manager.error.remove', code=result_error, inventory=payload)
+        return JsonResponse(response, status=409)
+    if payload is None:
+        return JsonResponse({'removed': True, 'inventory_error': True})
+    return JsonResponse(payload)

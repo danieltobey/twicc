@@ -56,6 +56,7 @@ from twicc.projects import (
     validate_project_name_format,
 )
 from twicc.workspaces import clean_browser_url_ops, validate_color
+from twicc.worktree_admission import PathAdmissionBlocked, REMOVAL_IN_PROGRESS_KEY, admit_paths
 
 
 logger = logging.getLogger(__name__)
@@ -81,8 +82,9 @@ async def register_move_destination(
     session_id: object, source: tuple[str, Provider], directory: str, name: str | None, color: str | None,
 ) -> tuple[Project, bool]:
     """Register a new destination while the caller holds the DB write lock."""
-    project = await sync_to_async(_register_move_destination)(session_id, source, directory, name, color)
-    await announce_registered_project(project, True, False)
+    with admit_paths(directory, canonical=True):
+        project = await sync_to_async(_register_move_destination)(session_id, source, directory, name, color)
+        await announce_registered_project(project, True, False)
     return project, True
 
 
@@ -213,8 +215,6 @@ async def create_project_from_payload(payload: dict) -> ProjectMutationResult:
     the same entry point the HTTP endpoint uses, so workspace auto-add
     and the ``project_added`` broadcast fire as usual.
     """
-    from twicc.providers.db_writer import run_under_db_write_lock
-
     directory = payload.get("directory")
     if not isinstance(directory, str) or not directory:
         return _invalid_payload_result("directory",
@@ -249,6 +249,25 @@ async def create_project_from_payload(payload: dict) -> ProjectMutationResult:
             ProjectMutationError("DIRECTORY", "projectless_directory", projectless_directory_message()),
         ])
 
+    try:
+        with admit_paths(resolved, canonical=True):
+            return await _create_project_in_path(resolved, name, color, create_directory)
+    except PathAdmissionBlocked as exc:
+        return ProjectMutationResult(False, None, None, [
+            ProjectMutationError("DIRECTORY", "worktree_removal_in_progress",
+                                 ui_message_text(str(exc), REMOVAL_IN_PROGRESS_KEY)),
+        ])
+
+
+def make_registration_directory(directory: str) -> None:
+    """Keep filesystem creation admitted even if its awaiting request disconnects."""
+    with admit_paths(directory, canonical=True):
+        os.makedirs(directory, exist_ok=True)
+
+
+async def _create_project_in_path(resolved, name, color, create_directory):
+    from twicc.providers.db_writer import run_under_db_write_lock
+
     exists = await asyncio.to_thread(os.path.exists, resolved)
     if exists:
         is_dir = await asyncio.to_thread(os.path.isdir, resolved)
@@ -259,7 +278,7 @@ async def create_project_from_payload(payload: dict) -> ProjectMutationResult:
             ])
     elif create_directory:
         try:
-            await asyncio.to_thread(os.makedirs, resolved, exist_ok=True)
+            await asyncio.to_thread(make_registration_directory, resolved)
         except OSError as e:
             return ProjectMutationResult(False, None, None, [
                 ProjectMutationError("DIRECTORY", "directory_creation_failed",

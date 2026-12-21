@@ -1,0 +1,414 @@
+"""Independent F51 API/runtime tests. No service or provider processes."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+import os
+import subprocess
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+import pytest_asyncio
+from asgiref.sync import sync_to_async
+from django.test import AsyncClient
+from django.utils import timezone
+
+def git(path, *args):
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    env.update({'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_SYSTEM': os.devnull})
+    return subprocess.run(['git', '-C', str(path), *args], env=env, check=True, text=True,
+                          capture_output=True, timeout=8)
+
+
+def new_repo(path):
+    path.mkdir()
+    git(path, 'init', '--initial-branch=main')
+    git(path, 'config', 'user.name', 'Worktree Fixture')
+    git(path, 'config', 'user.email', 'worktree@example.invalid')
+    (path / '.gitignore').write_text('*.local\n')
+    (path / 'keep.txt').write_text('tracked checkout content\n')
+    git(path, 'add', '.')
+    git(path, 'commit', '--no-gpg-sign', '-m', 'Fixture root')
+    return path
+
+
+def worktree(repo, branch, name=None):
+    path = repo.parent / (name or branch)
+    git(repo, 'worktree', 'add', '-b', branch, '--', str(path))
+    return path
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
+INVENTORY_URL = "/api/worktrees/"
+REMOVE_URL = "/api/worktrees/remove/"
+
+
+@pytest_asyncio.fixture
+async def environment(tmp_path, monkeypatch):
+    from twicc import terminal
+    from twicc.agent import registry
+    from twicc.core.models import Project, Session, SessionItem
+    from twicc.core.services import worktree_management
+    from twicc.paths import path_to_project_id
+    from twicc.providers import db_writer
+
+    monkeypatch.setattr(db_writer, "_db_write_lock", asyncio.Lock())
+    monkeypatch.setattr(db_writer, "_db_writer_stop_event", asyncio.Event())
+    manager_registry = registry.AgentManagerRegistry()
+    monkeypatch.setattr(registry, "_registry", manager_registry)
+    monkeypatch.setattr(worktree_management, "_tmux_pids", lambda: ((), False))
+    monkeypatch.setattr(terminal, "raw_terminal_pids", lambda: (), raising=False)
+
+    repo = await sync_to_async(new_repo)(tmp_path / 'Root "fixture"')
+    target = await sync_to_async(worktree)(repo, "topic", 'Linked "checkout" with spaces')
+    external = await sync_to_async(worktree)(repo, "external")
+    root = await Project.objects.acreate(id=path_to_project_id(str(repo)), directory=str(repo), git_root=str(repo), name="Fixture root")
+    linked = await Project.objects.acreate(id=path_to_project_id(str(target)), directory=str(target), git_root=str(target),
+                                            worktree_of=root, name="Archived linked checkout", archived=True)
+    visible = await Session.objects.acreate(id="visible-fixture-chat", project=linked, provider="claude_code",
+                                            file_path="fixture/visible.jsonl", last_line=1, title="Visible fixture")
+    hidden = await Session.objects.acreate(id="hidden-fixture-chat", project=linked, provider="claude_code",
+                                           file_path="fixture/hidden.jsonl", hidden=True, title="Hidden content marker")
+    await SessionItem.objects.acreate(session=visible, line_num=1, content='{"fixture":"retained"}', kind="user_message")
+    return SimpleNamespace(repo=repo, target=target, external=external, root=root, linked=linked,
+                           visible=visible, hidden=hidden, registry=manager_registry, service=worktree_management,
+                           terminal=terminal, first=AsyncClient(), other=AsyncClient())
+
+
+async def snapshot(client, project_id):
+    return await client.get(INVENTORY_URL, {"project_id": project_id})
+
+
+def find(response, path):
+    assert response.status_code == 200, response.content
+    rows = response.json()["worktrees"]
+    matching = [row for row in rows if row["path"] == str(path)]
+    assert len(matching) == 1, rows
+    return matching[0]
+
+
+def selected(response, project, path):
+    row = find(response, path)
+    return {"project_id": project.pk, "common_dir": response.json()["common_dir"],
+            **{key: row[key] for key in ("path", "branch", "commit", "identity")}}
+
+
+async def confirm(client, request):
+    return await client.post(REMOVE_URL, data=request, content_type="application/json")
+
+
+async def test_inventory_from_linked_archive_private_activity_and_schedule(environment, monkeypatch):
+    from twicc.agent.states import AgentState
+    from twicc.core.enums import Provider
+    from twicc.core.models import SessionCron
+
+    e = environment
+    result = await snapshot(e.first, e.linked.pk)
+    row = find(result, e.target)
+    assert row["removable"] and row["visible_chat_count"] == 1 and row["activity_count"] == 0
+    assert row["project_id"] == e.linked.pk
+    assert row["created_at"] is None and row["created_by"] is None
+    external = find(result, e.external)
+    assert external["project_id"] is None and external["removable"]
+    assert result.json()["common_dir"] == str(e.repo / ".git")
+
+    manager = e.registry.get(Provider.CLAUDE_CODE)
+    hidden_agent = SimpleNamespace(session_id=e.hidden.pk, state=AgentState.ASSISTANT_TURN,
+                                   cwd=str(e.target), _work_dirs=())
+    monkeypatch.setitem(manager._agents, e.hidden.pk, hidden_agent)
+    result = await snapshot(e.other, e.root.pk)
+    row = find(result, e.target)
+    assert "active_agents" in row["blockers"] and not row["removable"]
+    assert row["visible_chat_count"] == 1 and row["activity_count"] == 0
+    assert e.hidden.pk.encode() not in result.content
+    assert e.hidden.title.encode() not in result.content
+    assert find(result, e.external)["removable"]
+    denied = await confirm(e.first, selected(result, e.root, e.target))
+    assert denied.status_code == 409 and e.target.is_dir()
+
+    # Cwd and granted work directories can cross a session's registered project.
+    hidden_agent.cwd = str(e.repo)
+    hidden_agent._work_dirs = (str(e.target / "nested"),)
+    assert "active_agents" in find(await snapshot(e.first, e.root.pk), e.target)["blockers"]
+    monkeypatch.delitem(manager._agents, e.hidden.pk)
+    now = timezone.now()
+    await SessionCron.objects.acreate(provider="claude_code", cron_id="fixture-cron", session_id=e.hidden.pk,
+                                      cron_expr="* * * * *", recurring=False, prompt="fixture only", created_at=now,
+                                      next_fire=now + timedelta(hours=1))
+    result = await snapshot(e.first, e.root.pk)
+    row = find(result, e.target)
+    assert "scheduled_work" in row["blockers"] and not row["removable"]
+    assert e.hidden.pk.encode() not in result.content
+    await SessionCron.objects.all().adelete()
+    assert find(await snapshot(e.first, e.root.pk), e.target)["removable"]
+
+    e.hidden.auto_resume = {'phase': 'scheduled'}
+    await e.hidden.asave(update_fields=['auto_resume'])
+    assert 'scheduled_work' in find(await snapshot(e.first, e.root.pk), e.target)['blockers']
+    e.hidden.auto_resume = None
+    await e.hidden.asave(update_fields=['auto_resume'])
+
+    # A cron can restart at its recorded cwd even when its project differs.
+    from twicc.core.models import Session
+    other = await Session.objects.acreate(id='cross-project-cron', project=e.root, provider='claude_code',
+                                          file_path='fixture/cross.jsonl', cwd=str(e.target), hidden=True,
+                                          auto_resume={'phase': 'scheduled'})
+    assert 'scheduled_work' in find(await snapshot(e.first, e.root.pk), e.target)['blockers']
+    await other.adelete()
+
+    monkeypatch.setattr(e.service, "_tmux_pids", lambda: ((), True))
+    row = find(await snapshot(e.first, e.root.pk), e.target)
+    assert not row["removable"]
+    assert "unknown_safety" in row["blockers"]
+
+    class TerminalProcess:
+        def __init__(self, pid):
+            self.pid = pid
+
+        def cwd(self):
+            return str(e.repo if self.pid == 101 else e.target / "nested")
+
+        def children(self, recursive=False):
+            return [TerminalProcess(102)] if self.pid == 101 else []
+
+    monkeypatch.setattr(e.service.psutil, "Process", TerminalProcess)
+    monkeypatch.setattr(e.service, "_tmux_pids", lambda: ((101,), False))
+    result = await snapshot(e.first, e.root.pk)
+    assert "active_terminals" in find(result, e.target)["blockers"]
+    assert find(result, e.external)["removable"]
+    monkeypatch.setattr(e.service, "_tmux_pids", lambda: ((), False))
+    monkeypatch.setattr(e.terminal, "raw_terminal_pids", lambda: (102,))
+    assert "active_terminals" in find(await snapshot(e.first, e.root.pk), e.target)["blockers"]
+    monkeypatch.setattr(e.terminal, "raw_terminal_pids", lambda: ())
+    hidden_agent.cwd = str(e.repo)
+    hidden_agent._work_dirs = ()
+    hidden_agent.get_pid = lambda: 101
+    monkeypatch.setitem(manager._agents, e.hidden.pk, hidden_agent)
+    assert 'active_agents' in find(await snapshot(e.first, e.root.pk), e.target)['blockers']
+    monkeypatch.delitem(manager._agents, e.hidden.pk)
+    monkeypatch.setattr(e.service, "get_data_dir", lambda: e.target / "known-data")
+    assert "service_data" in find(await snapshot(e.first, e.root.pk), e.target)["blockers"]
+
+
+async def test_confirm_file_and_branch_changes_remove_preserve_and_refresh(environment):
+    from twicc.core.models import SessionItem
+
+    e = environment
+    preview = await snapshot(e.first, e.root.pk)
+    request = selected(preview, e.root, e.target)
+    wrong_branch = await confirm(e.other, request | {"branch": "wrong"})
+    assert wrong_branch.status_code == 409 and wrong_branch.json()["code"] == "worktree_changed"
+    late = e.target / "ignored.local"
+    late.write_text("fixture ignored bytes")
+    refused = await confirm(e.other, request)
+    assert refused.status_code == 409
+    assert "ignored_files" in find(await snapshot(e.first, e.root.pk), e.target)["blockers"]
+    assert late.read_text() == "fixture ignored bytes"
+    late.unlink()
+    response = await confirm(e.first, request)
+    assert response.status_code == 200, response.content
+    assert str(e.target) not in [row["path"] for row in response.json()["worktrees"]]
+    assert str(e.external) in [row["path"] for row in response.json()["worktrees"]]
+    assert not e.target.exists() and e.repo.is_dir() and e.external.is_dir()
+    ref = await sync_to_async(git)(e.repo, "rev-parse", "refs/heads/topic")
+    assert ref.stdout.strip() == request["commit"]
+    await e.linked.arefresh_from_db()
+    assert e.linked.archived and e.linked.worktree_removed_at is not None
+    assert (await SessionItem.objects.aget(session=e.visible, line_num=1)).content == '{"fixture":"retained"}'
+    stale = await confirm(e.other, request)
+    assert stale.status_code == 409
+
+
+async def test_removal_and_new_activity_cannot_overlap_even_on_disconnect(environment, monkeypatch):
+    from twicc.providers.claude_code.agent.manager import ClaudeCodeAgentManager
+    from twicc.providers.helpers import AgentSettings
+    from twicc.worktree_admission import try_admit_paths
+
+    e = environment
+    request = selected(await snapshot(e.first, e.root.pk), e.root, e.target)
+    original = e.service.remove_git_worktree
+    entered, finish, complete = Event(), Event(), Event()
+
+    def blocked_in_git(*args, **kwargs):
+        entered.set()
+        try:
+            assert finish.wait(timeout=8)
+            return original(*args, **kwargs)
+        finally:
+            complete.set()
+
+    monkeypatch.setattr(e.service, "remove_git_worktree", blocked_in_git)
+    first = asyncio.create_task(confirm(e.first, request))
+    try:
+        assert await asyncio.to_thread(entered.wait, 4)
+        other = await asyncio.wait_for(confirm(e.other, request), timeout=4)
+        assert other.status_code == 409 and e.target.exists()
+        manager = ClaudeCodeAgentManager()
+        mocked_launch = AsyncMock()
+        monkeypatch.setattr(manager, "_start_agent_with_admission", mocked_launch)
+        with pytest.raises(Exception, match="(?i)worktree.*removal|worktree.*being removed"):
+            await asyncio.wait_for(manager._start_agent(e.visible.pk, e.linked.pk, str(e.target), "resume fixture",
+                                                        True, settings=AgentSettings()), timeout=3)
+        mocked_launch.assert_not_awaited()
+
+        # When the first browser disconnects, its removal thread is still inside
+        # the fake delay. Safety requires the path admission lease to stay active.
+        first.cancel()
+        await asyncio.sleep(0.05)
+        assert not complete.is_set()
+        lease = try_admit_paths(e.target)
+        if lease:
+            lease.release()
+        assert lease is None, "Cancellation released checkout while Git was still running"
+    finally:
+        finish.set()
+        await asyncio.gather(first, return_exceptions=True)
+        if entered.is_set():
+            assert await asyncio.to_thread(complete.wait, 4)
+    for _ in range(30):
+        if (await type(e.linked).objects.aget(pk=e.linked.pk)).worktree_removed_at is not None:
+            break
+        await asyncio.sleep(0.02)
+    else:
+        pytest.fail("Durable removal finished without marking retained history")
+    assert not e.target.exists()
+
+
+async def test_timeout_of_intact_checkout_and_inventory_failures(environment, monkeypatch):
+    e = environment
+    request = selected(await snapshot(e.first, e.root.pk), e.root, e.target)
+
+    def times_out(*args, **kwargs):
+        raise e.service.WorktreeGitError("remove_timeout")
+
+    monkeypatch.setattr(e.service, "remove_git_worktree", times_out)
+    response = await confirm(e.first, request)
+    assert response.status_code == 409 and response.json()["code"] == "remove_timeout"
+    assert e.target.exists()
+    await e.linked.arefresh_from_db()
+    assert e.linked.worktree_removed_at is None
+    result = await snapshot(e.first, e.root.pk)
+    assert find(result, e.target)["removable"]
+
+    other_root = await sync_to_async(new_repo)(e.repo.parent / "no linked checkouts")
+    other = await type(e.root).objects.acreate(id="no-worktrees", directory=str(other_root), git_root=str(other_root))
+    empty = await snapshot(e.first, other.pk)
+    assert empty.status_code == 200 and empty.json()["worktrees"] == []
+    other.git_root = str(e.repo.parent / "not a repository")
+    await other.asave(update_fields=["git_root"])
+    failed = await snapshot(e.first, other.pk)
+    assert failed.status_code == 409 and failed.json()["code"] == "inventory_failed"
+
+    bad = await confirm(e.first, request | {"path": str(e.target) + "\x00bad"})
+    assert bad.status_code in {400, 409}, bad.content
+    assert e.target.is_dir()
+
+
+async def test_removing_the_selected_linked_checkout_refreshes_using_main_root(environment):
+    e = environment
+    linked = await snapshot(e.first, e.linked.pk)
+    request = selected(linked, e.linked, e.target)
+    response = await confirm(e.first, request)
+    assert not e.target.exists()
+    assert response.status_code == 200, response.content
+    assert find(response, e.external)["removable"]
+
+
+async def test_success_with_failed_refresh_reports_removal_without_fake_empty_inventory(environment, monkeypatch):
+    e = environment
+    request = selected(await snapshot(e.first, e.root.pk), e.root, e.target)
+    original = e.service.list_git_worktrees
+    calls = 0
+
+    def fail_refresh(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            raise e.service.WorktreeGitError('inventory_failed')
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(e.service, 'list_git_worktrees', fail_refresh)
+    response = await confirm(e.first, request)
+    assert response.status_code == 200
+    assert response.json() == {'removed': True, 'inventory_error': True}
+    assert not e.target.exists()
+    await e.linked.arefresh_from_db()
+    assert e.linked.worktree_removed_at is not None
+
+
+@pytest.mark.parametrize("failure_code", ["remove_timeout", "remove_failed"])
+async def test_error_after_git_unregistered_checkout_refreshes_and_marks(environment, monkeypatch, failure_code):
+    e = environment
+    request = selected(await snapshot(e.first, e.linked.pk), e.linked, e.target)
+    original = e.service.remove_git_worktree
+
+    def remove_then_error(*args, **kwargs):
+        original(*args, **kwargs)
+        raise e.service.WorktreeGitError(failure_code, "fixture uncertain result after successful Git action")
+
+    monkeypatch.setattr(e.service, "remove_git_worktree", remove_then_error)
+    response = await confirm(e.first, request)
+    assert response.status_code == 409 and response.json()["code"] == failure_code
+    assert not e.target.exists()
+    assert str(e.target) not in [row["path"] for row in response.json()["inventory"]["worktrees"]]
+    assert str(e.external) in [row["path"] for row in response.json()["inventory"]["worktrees"]]
+    await e.linked.arefresh_from_db()
+    assert e.linked.worktree_removed_at is not None
+
+
+async def test_checkout_locked_after_confirmation_is_blocked_without_marking_it_removed(environment, monkeypatch):
+    e = environment
+    request = selected(await snapshot(e.first, e.root.pk), e.root, e.target)
+    original = e.service.remove_git_worktree
+
+    def lock_then_remove(*args, **kwargs):
+        git(e.repo, "worktree", "lock", "--reason", "fixture still in use", "--", str(e.target))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(e.service, "remove_git_worktree", lock_then_remove)
+    response = await confirm(e.first, request)
+    assert response.status_code == 409 and response.json()["code"] in {"blocked", "worktree_changed"}
+    assert e.target.is_dir()
+    await e.linked.arefresh_from_db()
+    assert e.linked.worktree_removed_at is None, "A worktree locked just before removal was falsely marked removed"
+
+
+async def test_git_rejected_lock_after_status_leaves_history_available(environment, monkeypatch):
+    from twicc.core.services import worktree_git
+
+    e = environment
+    request = selected(await snapshot(e.first, e.root.pk), e.root, e.target)
+    original = worktree_git._run_git
+
+    def lock_before_git_remove(directory, args, **kwargs):
+        if kwargs.get('remove'):
+            git(e.repo, 'worktree', 'lock', '--reason', 'fixture race', '--', str(e.target))
+        return original(directory, args, **kwargs)
+
+    monkeypatch.setattr(worktree_git, '_run_git', lock_before_git_remove)
+    response = await confirm(e.first, request)
+    assert response.status_code == 409 and response.json()['code'] == 'remove_failed'
+    assert e.target.is_dir()
+    await e.linked.arefresh_from_db()
+    assert e.linked.worktree_removed_at is None
+
+
+async def test_invalid_and_mismatched_remove_targets_leave_checkouts_intact(environment):
+    e = environment
+    request = selected(await snapshot(e.first, e.root.pk), e.root, e.target)
+    for patch in (
+        {"path": "relative-checkout"},
+        {"identity": ""},
+        {"path": str(e.target) + "\x00trailing"},
+        {"common_dir": str(e.repo / "different-git")},
+        {"path": str(e.repo)},
+        {"commit": "0" * len(request["commit"])},
+        {"path": str(e.external)},
+    ):
+        response = await confirm(e.other, request | patch)
+        assert response.status_code in {400, 409}, response.content
+        assert e.target.is_dir() and e.external.is_dir() and e.repo.is_dir()
+    await e.linked.arefresh_from_db()
+    assert e.linked.worktree_removed_at is None

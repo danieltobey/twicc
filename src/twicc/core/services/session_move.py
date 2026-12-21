@@ -37,6 +37,7 @@ from twicc.providers.session_move import ProviderMoveResult
 from twicc.request_origin import RequestOrigin, capture_origin
 from twicc.thread_lanes import thread_lane_task
 from twicc.trust import ProjectTrustRow, TrustResolution, effective_trust, load_trust_rows, resolve_project
+from twicc.worktree_admission import try_admit_paths
 
 logger = logging.getLogger(__name__)
 OBSERVATION_SECONDS = 10
@@ -330,14 +331,35 @@ def start_move(owner, request_id, preview, edit, *, reapply=False, after_turn=Fa
 def _track(owner, request_id, preview, edit, reapply, after_turn, on_change, admit, *, reconciliation_only,
            copy=None, copy_report=None):
     target = preview.target
-    reservation = gate.reserve(target.session_id, request_id, destination_project_id=target.destination_id)
+    paths = _admit_move_paths(target)
+    try:
+        reservation = gate.reserve(target.session_id, request_id, destination_project_id=target.destination_id)
+    except BaseException:
+        paths.release()
+        raise
     op = MoveOperation(owner, request_id, preview, reservation, on_change=on_change, copy=copy,
                        copy_report=copy_report)
     _operations[owner, request_id] = op
     reservation.on_wait_change = op.waiting_changed
     gate.state_changed(target.session_id)
-    op.task = thread_lane_task("session-move", _run(op, edit, reapply, after_turn, reconciliation_only, admit), fresh=True)
+    try:
+        op.task = thread_lane_task("session-move", _run(op, edit, reapply, after_turn, reconciliation_only, admit), fresh=True)
+    except BaseException:
+        paths.release()
+        raise
+    # The task outlives its initiating HTTP/WS request and can wait for a
+    # turn, copy files, or finish in another lane after the caller leaves.
+    # A done callback also covers cancellation before _run is entered.
+    op.task.add_done_callback(lambda _: paths.release())
     return op
+
+
+def _admit_move_paths(target):
+    paths = (path for path in (target.source_directory, target.destination_directory) if path)
+    lease = try_admit_paths(*paths, canonical=True)
+    if lease is None:
+        raise MoveError("move_busy")
+    return lease
 
 
 async def retry_reconciliation(owner, request_id, session_id, destination_id, *, after_turn=False, on_change=None, admit=None):
@@ -559,7 +581,8 @@ async def _execute(op, edit, reapply, after_turn, reconciliation_only):
         original = await read_move_target(target.session_id, target.destination_id)
         if not original:
             return _PENDING
-        result = await _reconcile(reservation, original, repair=True)
+        with _admit_move_paths(original):
+            result = await _reconcile(reservation, original, repair=True)
         if reconciliation_only or result.phase != "changed" or not result.known:
             return result
     elif reconciliation_only:
@@ -763,17 +786,22 @@ async def _reconcile_move(session_id, destination_id, *, source_id):
             return "succeeded"
         return "changed" if location == "source" else "awaiting_observation"
     try:
-        reservation = gate.reserve(session_id, "status", destination_project_id=destination_id)
-    except gate.GateError as exc:
-        if exc.code == "move_busy":
-            return "awaiting_observation"
-        raise
-    result = _PENDING
-    try:
-        result = await _reconcile(reservation, target, repair=False)
-    finally:
-        await gate.finish(reservation, "success" if result.phase == "succeeded" else "failed",
-                          location_known=result.known)
-        if result.known:
-            _forget_witness(reservation.agent, target)
+        paths = _admit_move_paths(target)
+    except MoveError:
+        return "awaiting_observation"
+    with paths:
+        try:
+            reservation = gate.reserve(session_id, "status", destination_project_id=destination_id)
+        except gate.GateError as exc:
+            if exc.code == "move_busy":
+                return "awaiting_observation"
+            raise
+        result = _PENDING
+        try:
+            result = await _reconcile(reservation, target, repair=False)
+        finally:
+            await gate.finish(reservation, "success" if result.phase == "succeeded" else "failed",
+                              location_known=result.known)
+            if result.known:
+                _forget_witness(reservation.agent, target)
     return result.phase

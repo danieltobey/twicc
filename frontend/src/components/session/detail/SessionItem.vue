@@ -9,7 +9,7 @@ import { PROVIDER, SYNTHETIC_ITEM, DISPLAY_MODE } from '../../../constants'
 import { useDataStore } from '../../../stores/data'
 import { useSettingsStore } from '../../../stores/settings'
 import { measureClampLines } from './measureClampLines.js'
-import { isSpawnedSessionReport } from '../../../utils/spawnedSessionReport.js'
+import { getRoutedSessionSender, isSpawnedSessionReport } from '../../../utils/spawnedSessionReport.js'
 import JsonViewer from '../../json/JsonViewer.vue'
 import ClaudeCodeMessage from './items/claude_code/Message.vue'
 import ApiError from './items/ApiError.vue'
@@ -138,7 +138,8 @@ const assistantPresentation = computed(() => props.agentMessage || spawnedSessio
 const coordinatorMessage = computed(() => props.content?.origin?.kind === 'coordinator')
 const agentMessageSender = computed(() => {
     const origin = props.content?.origin
-    return origin?.kind === 'peer' && typeof origin.from === 'string' ? origin.from : null
+    return origin?.kind === 'peer' && typeof origin.from === 'string'
+        ? origin.from : getRoutedSessionSender(props.content)
 })
 
 // User-message clamp: "Show more" shows only when the clamp actually cuts
@@ -391,7 +392,7 @@ function toggleJsonView() {
         <template v-else>
             <MessageSummaryView v-if="summary.isHost && summary.hasSummary" :summary="summary" />
             <BackgroundWorkStatus v-if="isBackgroundWorkStatus" :lines="content?.lines || []" />
-            <AgentMessageDetails v-else-if="agentMessage && !externallyGrouped"
+            <AgentMessageDetails v-else-if="agentMessage"
                 :session-id="sessionId" :detail-key="`agent-message:${lineNum}`"
                 :label-key="coordinatorMessage ? 'session.tools.coordinatorMessage' : 'session.tools.agentMessage'"
                 :sender="agentMessageSender">
@@ -402,10 +403,6 @@ function toggleJsonView() {
                     :data="content" kind="user_message" :session-id="sessionId" :line-num="lineNum" />
             </AgentMessageDetails>
             <template v-else-if="sessionProvider === PROVIDER.CLAUDE_CODE">
-                <div v-if="agentMessage && (coordinatorMessage || agentMessageSender)" class="items-details-summary">
-                    <strong class="items-details-summary-name">{{ $t(coordinatorMessage ? 'session.tools.coordinatorMessage' : 'session.tools.agentMessage') }}</strong>
-                    <code v-if="agentMessageSender">{{ agentMessageSender }}</code>
-                </div>
                 <!-- Keep the renderer mounted when the clamp is removed. Rebuilding its
                      Markdown briefly shrinks the row and can clamp the scroll position. -->
                 <div v-if="kind === 'user_message'" ref="clampEl" class="user-message-body"

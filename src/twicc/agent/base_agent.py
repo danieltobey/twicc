@@ -156,6 +156,8 @@ class BaseAgent(StopOriginMixin):
         # ``_replace`` so the assignment site is the only place a setting
         # changes (no scattered ``self.permission_mode = ...`` writes).
         self.agent_settings = agent_settings
+        self.title_max_chars: int | None = None
+        self._desktop_calls: dict[tuple[str, str], None] = {}
         self._live_activity = LiveActivity(session_id)
         self._activity_refresh_task: asyncio.Task[None] | None = None
         self._activity_dirty = False
@@ -2327,6 +2329,13 @@ class BaseAgent(StopOriginMixin):
         rule 1b), unless ``lift_approve_block`` is false. This is the only place
         that lifts it.
         """
+        from .session_move_gate import current_ticket
+
+        # A later browser send can resize or clear the run's title budget.
+        # Internal deliveries have no list of their own.
+        ticket = current_ticket(self.session_id)
+        if ticket is not None and ticket.origin == "browser":
+            self.title_max_chars = ticket.title_max_chars
         self._shell_notice_notified.clear()
         self._shell_notice_notified_reminder.clear()
         if lift_approve_block:
@@ -2549,6 +2558,21 @@ class BaseAgent(StopOriginMixin):
     # ------------------------------------------------------------------
     # Live-update broadcasts (WebSocket "updates" group)
     # ------------------------------------------------------------------
+
+    def _desktop_activity(self, owner: str, call_id: str, action: str) -> None:
+        # Remember only recent live completions, including hidden ones. Reserve
+        # before scheduling so duplicate callbacks cannot race the WS send.
+        key = (owner, call_id)
+        if key in self._desktop_calls:
+            return
+        if len(self._desktop_calls) >= 512:
+            self._desktop_calls.pop(next(iter(self._desktop_calls)))
+        self._desktop_calls[key] = None
+        if self._hidden is not True:
+            self._spawn(self._broadcast_stream_event({
+                "type": "desktop_activity", "session_id": self.session_id,
+                "action": action, "event_id": uuid4().hex,
+            }))
 
     async def _broadcast_stream_event(self, data: dict[str, Any]) -> None:
         """Broadcast a live-update event to all connected WebSocket clients.

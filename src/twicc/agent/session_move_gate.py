@@ -63,6 +63,7 @@ class Ticket:
     recovery: object = None
     on_retained: Callable[[str, str], None] | None = None
     browser_sender: str | None = None
+    title_max_chars: int | None = None
     reconnected_reply: Callable[[dict], Awaitable[None]] | None = None
 
     def retain(self):

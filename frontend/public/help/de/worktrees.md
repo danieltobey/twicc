@@ -35,8 +35,16 @@ In beiden Fällen kannst du sofort eine Entwurfssitzung im neuen Worktree starte
 
 ### Aufräumen
 
-Ein Worktree erscheint weiter in der Projektauswahl und in den Menüs „Neue Sitzung“, bis
-du ihn **archivierst** – im Bearbeiten-Dialog oder über sein **⋮**-Menü in der Projektauswahl
-oben in der Seitenleiste (Archivieren blendet ihn aus, ohne etwas zu löschen). Das räumt ihn jedoch nur
-aus TwiCC auf: Den Worktree wirklich zu beenden – den Branch zu mergen und ihn auf der Festplatte zu entfernen – liegt bei dir oder deinem Agenten;
-TwiCC übernimmt das nicht.
+**Archivieren** blendet einen Worktree in der Projektauswahl und den Menüs
+„Neue Sitzung“ aus. Seine Dateien bleiben auf der Festplatte.
+
+Öffne **Worktrees** direkt unter **Artefakte** in der linken Seitenleiste.
+Wähle ein Repository und dann **Aktualisieren**, um die aktuelle Liste
+anzuzeigen. Sie enthält auch außerhalb von TwiCC erstellte, registrierte
+Checkouts und archivierte Projekte. Bei blockierten Checkouts stehen die
+Gründe in der Liste.
+
+Bei einem geeigneten Checkout zeigt **Worktree entfernen** vor dem Bestätigen
+Pfad und Branch an. Schließe zuerst externe Editoren oder Werkzeuge, die den
+Ordner verwenden. TwiCC prüft den Checkout erneut und entfernt den Ordner.
+Branch, Commits und Chatverlauf bleiben erhalten.

@@ -36,9 +36,16 @@ worktree.
 
 ### Nettoyer
 
-Un worktree continue d'apparaître dans le sélecteur de projet et dans les menus Nouvelle session
-tant que vous ne l'**archivez** pas — depuis sa boîte de dialogue de modification, ou son menu
-**⋮** dans le sélecteur de projet en haut de la barre latérale (archiver le masque sans rien
-supprimer). Cela ne fait que le ranger hors de TwiCC : mettre réellement fin au worktree — fusionner
-la branche et le supprimer sur le disque — vous revient, à vous ou à votre agent ; TwiCC ne le fait
-pas.
+**Archiver** masque un worktree dans le sélecteur de projet et les menus
+Nouvelle session. Ses fichiers restent sur le disque.
+
+Ouvrez **Worktrees** juste sous **Artefacts** dans la barre latérale de gauche.
+Choisissez un dépôt et sélectionnez **Actualiser** pour afficher la liste à jour.
+Elle comprend les copies de travail enregistrées hors de TwiCC et les projets
+archivés. Les raisons du blocage figurent sur chaque copie concernée.
+
+Lorsque la copie est admissible, **Supprimer le worktree** affiche son chemin
+et sa branche avant la confirmation. Fermez d’abord les éditeurs et outils
+externes qui utilisent ce dossier. TwiCC revérifie la copie, puis supprime le
+dossier. La branche, les commits et l’historique des discussions restent
+disponibles.

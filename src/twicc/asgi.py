@@ -73,6 +73,7 @@ from twicc.providers.state import (
 from twicc.providers.helpers import (
     AGENT_SETTINGS_HIDDEN_FROM_FRONTEND,
     AgentSettings,
+    BaseProviderHelpers,
     agent_settings_kwargs_from_frontend_payload,
     get_provider_helpers,
     get_provider_helpers_registry,
@@ -1286,6 +1287,16 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
             })
             return
         try:
+            # A layout hint belongs only to this browser delivery. Ignore bad
+            # measurements without rejecting the message or changing its text.
+            ticket = session_move_gate.current_ticket(session_id)
+            if ticket is not None:
+                budget = content.get("title_max_chars")
+                ticket.title_max_chars = None
+                if type(budget) is int and 16 <= budget <= BaseProviderHelpers.MAX_TITLE_LENGTH:
+                    settings = read_synced_settings()
+                    if settings["titleGenerationEnabled"] and settings["titleAutoApply"] and settings["titleFitToList"]:
+                        ticket.title_max_chars = budget
             await self._handle_send_message_admitted(content, attachment_refs, admission=admission)
         finally:
             if admission is not None:
@@ -1303,6 +1314,7 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
             "project_id": "proj-xyz",
             "text": "The message text",       // May be empty for settings-only updates
             "title": "Optional session title",  // Only for new sessions
+            "title_max_chars": 32,  // Optional measured chat-list capacity for automatic titles
             "images": [...],  // Optional: array of SDK ImageBlockParam objects
             "documents": [...],  // Optional: array of SDK DocumentBlockParam objects
             "attachments": [{"bucket": ..., "id": ...}, ...]  // Optional: composer refs,

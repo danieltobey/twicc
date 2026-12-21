@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 25. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F50 implemented. F51 approved. F52 under discussion.**
+Status: **revision 26. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F53 implemented.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -276,10 +276,20 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
   no data is left out, as today. Keep labels fixed at the selected nominal
   duration even if history is partial. Show the actual measured interval
   on hover or keyboard focus. Use the measured duration for the rate.
+  Present these choices as one row of selectable vertical bars. Give each
+  window equal width regardless of its duration. Use a shared nonlinear
+  height scale based on log(1 + rate) and a visible 1× reference line.
+  Preserve zero, exact multiplier labels and severity colours. Let the
+  scale accommodate large rates without clipping. Keep labels legible,
+  selection distinct from focus, and mouse, keyboard and touch targets
+  working at desktop and phone widths. Verify zero, 1× and a 15× spike.
   Verify 24h and 6h stay identifiable with 19h50m and 3h10m of data,
   including matching measured spans, and keep the sidebar label consistent.
   Verified in isolated Chromium on desktop and at 360px on 2026-12-20 with
   simulated history, including distinct selections for identical samples.
+  Both themes passed 0×, 1×, 15× and reference-line alignment checks.
+  The height scale tops out at the largest visible pace or 2×, whichever
+  is higher. All six locales fit at 360px.
 - Text meets 4.5:1 contrast in light and dark (3:1 for the large pace figures).
 
 ### F20. Quota popover: pace gauge in the status strip, labels inside the bars *(fork, changes F13)* — approved 2026-12-15
@@ -293,7 +303,7 @@ their bars for consistency."
   fill, sits at the pace's position (½×–2×, log scale) under the text. Pegged at either end:
   the marker becomes a wide block at that end. No gauge while the pace isn't measurable
   (e.g. "Not started"). The detailed gauge has no hover text. F18 covers sidebar hover.
-- **Pace boxes select the pace shown:** the options listed in F13 are buttons. The selected box has a heavier border and its
+- **Pace selection.** Each F13 bar is a button. The selected bar has a distinct border and its
   rate drives the strip's gauge. Default "Quota Window". The choice is shared by popovers
   for the same provider and period and kept while the page is open. **Each provider and
   period has its own selection** (Daniel, 2026-12-15). **It also drives the
@@ -303,7 +313,7 @@ their bars for consistency."
   wording ("Quota 97% used" / "3% left", "Time 4h 33m gone" / "27m left"). The text is ink
   white over the fill and normal text colour over the empty part (the fill's edge cuts
   through the text); on the amber fill the ink is dark, for contrast.
-- Unchanged: wording and translations (no new text), the pace boxes, costs, buttons.
+- Unchanged: wording and translations (no new text), costs and other controls.
 
 ### F14. Sidebar usage panel with time markers *(fork)* — revised 2026-12-20
 
@@ -474,11 +484,11 @@ turn yellow. "On pace" is for 0.5 to 1.2. "High pace" is for above 1.2."
   below 0.5 = **Low pace**, yellow; 0.5 to 1.2 (inclusive) = **Good pace**, green (was worded "On pace" until 2026-12-15); above 1.2 =
   **High pace**, red.
 - **Colours everywhere** follow the bands: the quota bars (mini panel, popover, home cards), the usage
-  rings, the pace figures in the popover boxes, the gauge markers. This replaces the old
+  rings, the pace figures in the popover chart, the gauge markers. This replaces the old
   green < 0.9× / amber < 1.15× / red rule, so amber from 0.9× to 1.15× is gone. A used-up quota is
   still red whatever the pace.
 - **Status strip** (when the quota lasts until the reset): its words and fill follow the band of the
-  pace the strip's gauge shows (the selected pace box, default Quota Window):
+  pace the strip's gauge shows (the selected pace bar, default Quota Window):
   "Low pace · ~N% to spare" (yellow fill, dark text), "Good pace · ~N% to spare" (green),
   "High pace" (red). The "to spare" part shows only for the Quota Window pace, and never for High
   pace. "Empty in …" and "Quota empty" stay as they are (red).
@@ -668,11 +678,15 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Apply the two-minute background fade across the entire message stream,
   including user and assistant messages, commentary, thinking, tools and results,
   group headings, notices, separators, attachments and the gaps between rows.
-  Blend adjacent row tints vertically so each message transitions smoothly to
+  Keep at least the middle 80% of each message at its own solid age tint. Confine
+  the vertical blend to the first and last 10%, capped at 16 CSS pixels
+  per edge. Meet at the same boundary color for a smooth transition to
   the next. Use each entry's timestamp and carry neighboring colors through
   untimed elements. Preserve text contrast, selection and interactive controls.
   Scrolling or reopening a disclosure uses the current age. Check both themes,
-  mixed row types, scrolling, expansion and expiry.
+  mixed row types, scrolling, expansion and expiry. Verified in Chromium
+  with desktop and touch layouts in both themes. The edge transition
+  measured 8px on an 80px row and 16px on a 240px row.
 
 ### F37. Agent reply notification preview — requested 2026-12-15
 
@@ -700,7 +714,29 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Verify that switching the setting hides and restores the complete panel, including
   at narrow widths, and that the choice persists after reloading.
 
-### F40. Inline commentary and grouped subagent exchanges *(fork)* — revised 2026-12-20
+### F40. Thinking section and inline commentary *(fork)* — revised 2026-12-20
+
+The **Thinking section** is the expandable transcript group identified by
+its tool and subagent message counts. It is distinct from the live activity
+indicator and from a provider's individual thinking summary.
+
+1. Start the section closed. In views that show groups, opening a section
+   shows the ordered entries. Each tool or subagent message starts collapsed
+   behind its own control. The outer control only reveals or hides the list.
+2. Include the sender or recipient when available in each subagent summary.
+   Reveal the full Markdown, attachments and copy controls only on individual
+   expansion. A coordinator message has the same behavior. Leave tool-based
+   sends in their existing tool disclosure and count them once.
+3. Each entry has independent state. Opening one leaves siblings unchanged.
+   Closing and reopening the section in the same view preserves individually
+   opened entries. New arrivals start closed even in an open section. Keep
+   ordinary commentary, final replies and user-directed questions outside.
+4. No new setting. Verify mixed and agent-only groups, incoming and outgoing
+   messages, keyboard and touch, live updates and reload on both providers.
+   Capture desktop and mobile comparisons and related display settings.
+   Verified both providers and all four modes in isolated Chromium,
+   including independent disclosure, reopening, live arrivals, keyboard,
+   touch, attachments and Markdown copying. Reload resets the choices.
 
 - Show Claude and Codex commentary as regular assistant messages in transcript
   order in all modes, with slightly faded, readable text in both themes.
@@ -1069,26 +1105,70 @@ at 360px with touch emulation. Checked the usage ratio on hover, focus and
 tap, localized numbers, keyboard and touch Discard, draft sends, compatible
 and forced sizes, loading, active-turn deferral and approval locks.
 
-### F52. Desktop input notifications *(fork)* — draft for discussion 2026-12-20
+### F53. Fit automatic titles to the chat list *(fork)* — implemented 2026-12-20
 
-An agent taking the shared pointer or keyboard can interfere with the user.
+Long automatic titles often hide the words needed to identify a chat.
 
-1. Proposed scope is an opt-in **Agent desktop activity** switch in
-   Settings → Notifications, off by default. Use a native notification on
-   the controlled computer, including while TwiCC is focused or closed.
-2. Detect shared-desktop input at the local KWin adapter, where the target
-   is known. Notify at the first attempted click, drag, pointer movement,
-   scroll, tap, typed input, key or accessibility action. Combine rapid
-   actions into one notification per burst. Never include keystrokes,
-   coordinates, clipboard contents or screenshots. Do not monitor user input.
-3. Exclude isolated desktops, read-only inspection and browser test sessions.
-   Direct scripts, other automation tools and browser-only actions are
-   outside this initial scope. Explain that limit alongside the switch.
-4. Test on/off, burst handling, privacy, target separation, notification
-   failure and focus state with simulated input. Capture desktop and mobile
-   settings and the desktop notification. No live input during testing.
+1. Add **Fit titles to chat list** under automatic title generation, off by
+   default. Sync the preference as `titleFitToList`. Preserve existing
+   controls and custom prompts. Apply the monospace font only to automatic
+   titles in the main chat list while title generation and automatic naming
+   are enabled. Leave manual titles and the chat heading unchanged.
+2. When sending from a visible list, use the space available to the title
+   after the icons, indentation and controls. Divide by the measured width
+   of a monospace character and round down. Forward only the bounded character
+   budget for automatic generation and subsequent automated updates for
+   that run. The browser sends `title_max_chars` in the range 16–200.
+   The existing 100-character automatic title limit still applies. A
+   subsequent browser message updates or clears the measurement. Internal
+   deliveries preserve it. Avoid resize traffic or transcript scans.
+3. Request a useful title within that many characters, including spaces.
+   If fewer than 16 characters fit or no reliable width is available, use
+   regular title generation. Keep manual naming and suggestions unchanged.
+   Do not truncate model responses, regenerate on resize or make extra
+   model calls. Wide characters and model compliance can affect fit.
+4. Test enabled, disabled, narrow, hidden and nested rows, custom prompts,
+   no-width senders, fallbacks, title stability and manual naming. Capture
+   desktop and mobile list and settings comparisons with synthetic results.
 
-### F51. Manage Git worktrees *(fork)* — approved 2026-12-20
+Verified on both providers in isolated Chromium with simulated results.
+A 267px title lane with 8.4px characters produced a 31-character request.
+Draft and nested rows, offscreen and narrow fallbacks, manual titles,
+both parent switches, settings-only changes and resize behavior passed.
+Provider fixtures verified custom prompts and automatic title updates.
+
+### F52. Desktop input notifications *(fork)* — implemented 2026-12-20
+
+Users want to know when agents interact with a desktop or browser, including
+isolated desktops and separate browser profiles.
+
+1. Add **Agent desktop activity** in Settings → Notifications, off by default
+   per device. Use the browser's desktop notification permission. Alert even
+   when TwiCC is focused. Do not replace ordinary alerts. Explain that a
+   connected browser and notification permission are required.
+2. Cover identified KWin mouse, keyboard, touch, focus, window manipulation,
+   clipboard writes and accessibility actions and Firefox browser interaction
+   tools including clicks, filling forms, typing, keys, drags and scrolling.
+   Use actual tool events in managed Claude and Codex chats, including nested
+   calls when the provider reports them. Include real and isolated sessions.
+   Exclude screenshots, read-only queries and ordinary terminal commands.
+3. Report successful calls, once per invocation, as they complete. Combine
+   rapid activity into one updating notification per chat. Identify the
+   chat and action class only. Never show typed text, coordinates, target
+   values, clipboard data or results. Respect hidden-session boundaries.
+   Do not intercept user input or infer actions from arbitrary scripts.
+4. Verify foreground and background, duplicates across tabs, no replay on
+   reconnect, blocked permission, failures, privacy, nested tools and both
+   providers using fixtures. Capture matched desktop and mobile settings
+   and an isolated notification example without driving the user's desktop.
+
+Verified both providers with fixtures. In Chromium, two tabs received
+each of nine concurrent pairs of events and raised one simulated alert
+per pair. Up to 64 opaque event IDs are shared locally through IndexedDB.
+If that storage is unavailable, duplicate suppression is local to each tab.
+Browser or operating system restrictions can suppress notifications.
+
+### F51. Manage Git worktrees *(fork)* — implemented 2026-12-20
 
 Archiving a project hides it but leaves its checkout on disk. Users need
 to see which copies are still in use and remove finished ones deliberately.
@@ -1120,6 +1200,15 @@ to see which copies are still in use and remove finished ones deliberately.
    repositories, paths with spaces, active and ignored files, concurrent
    changes, failures and retained branches and chats. Capture inventory,
    blocked and confirmation states on desktop and mobile.
+
+Verified with disposable Git repositories and an isolated database,
+including a disconnected requester, active subprocesses, late files,
+locks, replacement checkouts, ignored data and retained history. A
+persistent marker guards the removed path and nested projects until
+verified restoration. Unknown outcomes keep the guard. Configured Git
+clean or process filters block inspection. The last check cannot exclude
+a subsequent external filesystem change. The desktop and mobile dialogs
+were tested in Chromium using simulated repository and chat data.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -1301,5 +1390,6 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q22~~ Model first, then only its compatible window sizes (F49).
 - ~~Q23~~ Fixed nominal pace labels with measured intervals on hover (F13).
 - ~~Q24~~ Approved F51. Put Worktrees below Artifacts on the leftmost sidebar.
-- Q25. Which activity should trigger a desktop notification? Suggested first
-  scope is input through KWin on the actual desktop, using a local helper.
+- ~~Q25~~ Include all recognized desktop and browser interactions (F52).
+- ~~Q26~~ Approved F52 with browser-delivered desktop alerts and per-device opt-in.
+- ~~Q27~~ Approved F53. Use the chat-list title width and regular generation below 16 characters or without a reliable measurement.

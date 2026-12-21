@@ -6,7 +6,7 @@ const { t, locale } = useI18n()
 /**
  * QuotaTooltipContent - body of the 5h / 7d quota tooltips (the glass surface itself comes
  * from AppTooltip). The status strip first (will the quota last until the reset?), then the
- * quota and time bars, the pace boxes, the cost estimates and the action buttons.
+ * quota and time bars, the pace histogram, the cost estimates and the action buttons.
  *
  * The time figures follow `now`; the status, the quota and the pace are those of the last
  * fetched snapshot.
@@ -93,8 +93,8 @@ const quotaInk = computed(() => getQuotaSeverity(props.quota) === 'warning' ? 'v
 const time = computed(() => getQuotaTime(props.quota, props.now))
 const paceId = useId()
 
-// Pace boxes: the whole window, then the recent windows that carry a real measure (not a fallback).
-const paceItems = computed(() => {
+// The whole window, then the recent windows with measurements.
+const paceChart = computed(() => {
     const items = []
     const { burnRate } = props.quota
     if (burnRate != null) {
@@ -103,15 +103,22 @@ const paceItems = computed(() => {
     for (const pace of getRecentPaceOptions(props.quota)) {
         items.push({ ...pace, value: formatPace(pace.rate), severity: getPaceSeverity(pace.rate) })
     }
-    return items
+    // Keep 1× inside the plot on slow windows, and grow the scale for spikes.
+    const peak = Math.log1p(Math.max(2, ...items.map(item => item.rate)))
+    const height = rate => Math.log1p(rate) / peak
+    return {
+        items: items.map(item => ({ ...item, height: height(item.rate) })),
+        reference: height(1),
+    }
 })
+const paceReferenceLabel = computed(() => new Intl.NumberFormat(locale.value).format(1) + '×')
 
-// The pace the strip's gauge shows: the selected box, else the whole window's.
+// The pace the strip's gauge shows: the selected bar, else the whole window's.
 // The popover may switch providers or periods while remaining open.
 const periodKey = computed(() => props.roundToHour ? 'seven-day' : 'five-hour')
 const chosenPace = computed(() => getSelectedPace(props.provider, periodKey.value))
-const shownPace = computed(() => paceItems.value.find(item => item.key === chosenPace.value)
-    ?? paceItems.value.find(item => item.key === 'window') ?? null)
+const shownPace = computed(() => paceChart.value.items.find(item => item.key === chosenPace.value)
+    ?? paceChart.value.items.find(item => item.key === 'window') ?? null)
 const stripPace = computed(() => shownPace.value ? paceGaugeState(shownPace.value.rate) : null)
 
 const costItems = computed(() => {
@@ -186,25 +193,36 @@ const costItems = computed(() => {
             </div>
         </div>
 
-        <div v-if="paceItems.length">
-            <div class="quota-tip-caption">{{ $t('usage.quota.pace.label') }}</div>
-            <div class="quota-tip-pace" :class="{ 'quota-tip-pace-weekly': roundToHour }">
+        <div v-if="paceChart.items.length">
+            <div :id="`${paceId}-caption`" class="quota-tip-caption">{{ $t('usage.quota.pace.label') }}</div>
+            <div
+                class="quota-tip-pace"
+                role="group"
+                :aria-labelledby="`${paceId}-caption`"
+                :style="{ '--pace-count': paceChart.items.length, '--pace-reference': paceChart.reference }"
+            >
                 <button
-                    v-for="item in paceItems"
+                    v-for="(item, index) in paceChart.items"
                     :key="item.key"
                     :id="`${paceId}-${item.key}`"
                     type="button"
                     class="quota-tip-pace-box"
                     :class="{ 'is-selected': shownPace?.key === item.key }"
+                    :style="{ gridColumn: index + 1, '--pace-bar-height': item.height }"
                     :aria-labelledby="`${paceId}-${item.key}-label ${paceId}-${item.key}-value`"
                     :aria-pressed="shownPace?.key === item.key"
                     @click="setSelectedPace(provider, periodKey, item.key)"
                 >
-                    <small :id="`${paceId}-${item.key}-label`">{{ item.label }}</small>
                     <strong :id="`${paceId}-${item.key}-value`" :class="`quota-tip-pace-${item.severity}`">{{ item.value }}</strong>
+                    <span class="quota-tip-pace-plot" aria-hidden="true">
+                        <span class="quota-tip-pace-fill" :class="[`quota-tip-pace-${item.severity}`, { 'is-zero': item.rate === 0 }]"></span>
+                    </span>
+                    <small :id="`${paceId}-${item.key}-label`">{{ item.label }}</small>
                 </button>
+                <span class="quota-tip-pace-guide" aria-hidden="true"></span>
+                <span class="quota-tip-pace-reference" aria-hidden="true">{{ paceReferenceLabel }}</span>
             </div>
-            <template v-for="item in paceItems" :key="item.key">
+            <template v-for="item in paceChart.items" :key="item.key">
                 <AppTooltip v-if="item.measured" :for="`${paceId}-${item.key}`" class="quota-tip-pace-measured" hoist force deferred>
                     {{ item.measured }}
                 </AppTooltip>
@@ -411,25 +429,27 @@ const costItems = computed(() => {
     color: var(--wa-color-text-quiet);
 }
 .quota-tip-pace {
+    --pace-plot-height: 4rem;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: var(--wa-space-xs);
+    grid-template-columns: repeat(var(--pace-count), minmax(0, 1fr)) max-content;
+    grid-template-rows: auto var(--pace-plot-height) auto;
+    gap: var(--wa-space-3xs) var(--wa-space-2xs);
 }
 .quota-tip-pace-box {
     appearance: none;
-    height: auto;
-    min-height: 0;
+    grid-row: 1 / -1;
+    display: grid;
+    grid-template-rows: subgrid;
+    justify-items: center;
     background: transparent;
     color: inherit;
     font: inherit;
-    text-align: start;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
     cursor: pointer;
-    align-items: stretch;
-    justify-content: space-between;
-    display: flex;
-    flex-direction: column;
     min-width: 0;
-    padding: var(--wa-space-2xs) var(--wa-space-xs);
+    padding: var(--wa-space-3xs);
     border: 1px solid var(--divider-color);
     border-radius: var(--wa-border-radius-m);
 }
@@ -444,26 +464,58 @@ const costItems = computed(() => {
     outline: 2px solid var(--wa-color-brand);
     outline-offset: 2px;
 }
-.quota-tip-pace-weekly {
+.quota-tip-pace-plot {
+    align-self: stretch;
+    inline-size: 72%;
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    justify-content: end;
 }
-.quota-tip-pace-weekly .quota-tip-pace-box {
-    flex: 1 1 4.25rem;
-    overflow-wrap: anywhere;
-    white-space: normal;
+.quota-tip-pace-fill {
+    position: relative;
+    block-size: calc(var(--pace-bar-height) * 100%);
+    background: currentColor;
+    border-start-start-radius: var(--wa-border-radius-s);
+    border-start-end-radius: var(--wa-border-radius-s);
 }
-@media (max-width: 30rem) {
-    .quota-tip-pace-weekly .quota-tip-pace-box {
-        flex-basis: 4.5rem;
-    }
+.quota-tip-pace-fill.is-zero::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    block-size: 2px;
+    background: currentColor;
+}
+.quota-tip-pace-guide {
+    grid-column: 1 / -2;
+    grid-row: 2;
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+    box-shadow: inset 0 -1px var(--divider-color);
+}
+.quota-tip-pace-guide::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: calc(var(--pace-reference) * 100%);
+    border-block-start: 1px dashed var(--wa-color-text-normal);
+}
+.quota-tip-pace-reference {
+    grid-column: -2;
+    grid-row: 2;
+    align-self: start;
+    position: relative;
+    inset-block-start: calc((1 - var(--pace-reference)) * var(--pace-plot-height));
+    transform: translateY(-50%);
+    color: var(--wa-color-text-quiet);
+    font-size: var(--wa-font-size-2xs);
 }
 .quota-tip-pace-box small {
     font-size: var(--wa-font-size-2xs);
     color: var(--wa-color-text-quiet);
 }
 .quota-tip-pace-box strong {
-    margin-top: auto;
     font-size: var(--wa-font-size-l);
     line-height: 1.3;
 }

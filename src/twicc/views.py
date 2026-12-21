@@ -471,8 +471,8 @@ async def _create_project(request):
         "move_session_id": "optional saved session ID"
     }
     """
-    from twicc.core.services.project_mutation import register_move_destination
     from twicc.core.services.session_move_targets import MoveTargetError, visible_move_source
+    from twicc.worktree_admission import PathAdmissionBlocked, REMOVAL_IN_PROGRESS_KEY, admit_paths
 
     try:
         data = orjson.loads(request.body)
@@ -491,12 +491,24 @@ async def _create_project(request):
         except MoveTargetError:
             return JsonResponse(ui_error("Select an available destination project.", 'backend.sessionMove.target'), status=409)
 
-    resolved = os.path.realpath(directory)
+    resolved = await asyncio.to_thread(os.path.realpath, directory)
     if not os.path.isabs(resolved):
         return JsonResponse(ui_error("Directory must be an absolute path", 'backend.projects.directory_absolute'), status=400)
     if is_at_or_inside_root(resolved):
         message = projectless_directory_message()
         return JsonResponse(ui_error(message, message.ui_message["key"]), status=400)
+
+    try:
+        with admit_paths(resolved, canonical=True):
+            return await _register_new_project(resolved, data, move_source)
+    except PathAdmissionBlocked as exc:
+        return JsonResponse(ui_error(str(exc), REMOVAL_IN_PROGRESS_KEY, code="worktree_removal_in_progress"), status=409)
+
+
+async def _register_new_project(resolved, data, move_source):
+    from twicc.core.services.project_mutation import make_registration_directory, register_move_destination
+    from twicc.core.services.session_move_targets import MoveTargetError
+
     if not os.path.isdir(resolved):
         # If path exists but is not a directory (e.g. a file), reject outright
         if os.path.exists(resolved):
@@ -504,7 +516,7 @@ async def _create_project(request):
         # Directory doesn't exist: create it if requested, otherwise ask the user
         if data.get("create_directory"):
             try:
-                await asyncio.to_thread(os.makedirs, resolved, exist_ok=True)
+                await asyncio.to_thread(make_registration_directory, resolved)
             except OSError as e:
                 return JsonResponse(ui_error(f"Failed to create directory: {e}", 'backend.projects.directory_create_failed', {"detail": str(e)}), status=400)
         else:
@@ -859,6 +871,7 @@ async def project_worktrees(request, project_id):
         path=data.get("path") or "",
         branch=data.get("branch") or "",
         start_from=data.get("start_from") or None,
+        created_by="user",
     )
     if not result.success:
         err = result.errors[0]

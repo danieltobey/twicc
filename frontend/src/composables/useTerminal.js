@@ -478,6 +478,14 @@ export function useTerminal(contextKey, terminalIndex = 0, { sessionId = null, p
                 terminal?.writeln(`\x1b[31m${i18n.global.t('session.terminal.authenticationFailed')}\x1b[0m`)
                 return
             }
+            if (event.code === 4009) {
+                terminal?.writeln(`\x1b[31m${i18n.global.t('backend.worktrees.removal_in_progress')}\x1b[0m`)
+                return
+            }
+            if (event.code === 4010) {
+                terminal?.writeln(`\x1b[31m${i18n.global.t('backend.worktrees.removed_checkout')}\x1b[0m`)
+                return
+            }
 
             terminal?.writeln(`\x1b[31m${i18n.global.t('session.terminal.disconnected')}\x1b[0m`)
         }

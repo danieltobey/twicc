@@ -27,8 +27,15 @@ function setOpen(open) {
     >
         <span slot="summary" class="items-details-summary">
             <strong class="items-details-summary-name">{{ $t(labelKey) }}</strong>
-            <code v-if="sender">{{ sender }}</code>
+            <code v-if="sender" class="agent-message-sender">{{ sender }}</code>
         </span>
         <slot v-if="isOpen" />
     </wa-details>
 </template>
+
+<style scoped>
+.agent-message-sender {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+</style>

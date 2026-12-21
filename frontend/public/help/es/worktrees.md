@@ -36,9 +36,15 @@ En ambos casos, puedes iniciar de inmediato un borrador de sesión en el nuevo w
 
 ### Limpiar
 
-Un worktree sigue apareciendo en el selector de proyectos y en los menús de Nueva sesión hasta que
-lo **archivas**, desde su cuadro de diálogo de edición o su menú **⋮** en el selector de proyectos
-en la parte superior de la barra lateral (archivar lo oculta sin eliminar
-nada). Eso solo lo quita de TwiCC: terminar el worktree de verdad
-(fusionar la rama y quitarlo del disco) depende de ti o de tu agente;
-TwiCC no lo hace.
+**Archivar** oculta el worktree en el selector de proyectos y en los menús de
+Nueva sesión. Sus archivos permanecen en el disco.
+
+Abre **Worktrees** justo debajo de **Artefactos** en la barra lateral izquierda.
+Elige un repositorio y selecciona **Actualizar** para ver la lista actual.
+Incluye las copias registradas fuera de TwiCC y los proyectos archivados.
+Las copias bloqueadas muestran los motivos por los que requieren revisión.
+
+En una copia que se puede eliminar, **Eliminar worktree** muestra la ruta y la
+rama antes de la confirmación. Cierra primero los editores y las herramientas
+externas que usen la carpeta. TwiCC vuelve a comprobar la copia y elimina la
+carpeta. La rama, los commits y el historial de chats se conservan.

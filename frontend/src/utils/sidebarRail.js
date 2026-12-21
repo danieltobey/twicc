@@ -11,6 +11,7 @@ export const RAIL_ITEM_DEFINITIONS = [
     { id: 'home', icon: 'house', label: state => state.mode === 'home' ? i18n.global.t('sidebar.rail.home') : i18n.global.t('sidebar.rail.projects'), group: 'top' },
     { id: 'sessions', icon: 'comments', label: () => i18n.global.t('sidebar.rail.sessions'), group: 'top' },
     { id: 'artifacts', icon: ARTIFACT_ICON, label: () => i18n.global.t('sidebar.rail.artifacts'), group: 'top' },
+    { id: 'worktrees', icon: 'code-branch', label: () => i18n.global.t('worktrees.manager.title'), group: 'top' },
     {
         id: 'search',
         requires: state => state.mode === 'sessions',

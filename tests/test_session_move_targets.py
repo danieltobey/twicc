@@ -10,9 +10,10 @@ from twicc.core.enums import Provider
 from twicc.core.models import Project, ProjectlessFolder, Session, SessionType
 from twicc.core.services import trust
 from twicc.core.services.session_move_targets import (
-    MoveTargetError, move_targets, recorded_move_target, require_move_target,
+    MoveTargetError, move_targets, recorded_move_target, require_move_target, require_recovery_target,
 )
 from twicc.core.services.session_rehome import rehome_session_sync, take_pending_rehomes
+from twicc.core.services.worktree_history import clear_worktree_removed, mark_worktree_removed
 from twicc.paths import claude_transcript_folder, cwd_encodes_to_project, path_to_project_id, project_id_for_move
 from twicc.projectless import PROJECTLESS_PROJECT_ID, projectless_root
 from twicc.projects import ensure_projectless_project_sync
@@ -41,6 +42,25 @@ def saved_session(source, **fields):
 
 def init_repo(directory):
     subprocess.run(["git", "init", "-q", directory], check=True)
+
+
+def test_recreated_checkout_is_not_a_move_or_recovery_destination(tmp_path, provider_settings):
+    source = project(tmp_path / "source")
+    session = saved_session(source)
+    checkout = tmp_path / "removed checkout"
+    mark_worktree_removed((), str(checkout))
+    dest = project(checkout)
+    assert dest.worktree_removed_at is None
+    target = asyncio.run(recorded_move_target(session.pk, Provider.CODEX, source.pk, dest.pk))
+
+    with pytest.raises(MoveTargetError, match="invalid_target"):
+        asyncio.run(require_move_target(session.pk, source.pk, dest.pk))
+    with pytest.raises(MoveTargetError, match="invalid_target"):
+        asyncio.run(require_recovery_target(target))
+
+    clear_worktree_removed((dest.pk,), str(checkout))
+    assert asyncio.run(require_move_target(session.pk, source.pk, dest.pk)) == target
+    asyncio.run(require_recovery_target(target))
 
 
 def test_source_repo_without_destinations_can_host_worktrees(tmp_path, provider_settings):

@@ -155,6 +155,15 @@ def test_merged_slices_keep_the_workflow_signals_of_both():
     assert merge_live_updates(left, right).workflow_signals == ("started", "ended")
 
 
+def test_merged_slices_keep_activity_records_in_order():
+    empty = LiveSyncUpdates.empty()
+    context = {"type": "turn_context", "payload": {"model": "gpt-5.2"}}
+    message = {"type": "response_item", "payload": {"type": "message", "role": "assistant"}}
+    left = empty._replace(activity_records=(context, message))
+    right = empty._replace(activity_records=(context,))
+    assert merge_live_updates(left, right).activity_records == (context, message, context)
+
+
 @pytest.mark.parametrize("path", ["live", "full"])
 @pytest.mark.parametrize("source_hidden", [False, True])
 @pytest.mark.parametrize("target_state", ["changed", "unchanged", "echo", "hidden", "empty"])

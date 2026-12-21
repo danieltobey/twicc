@@ -2374,7 +2374,7 @@ async function scrollToLineNum(lineNum, options = {}) {
 
     if (highlight) {
         const target = visualItems.value.find(item => item.lineNum === lineNum)
-        if (target?.agentMessage && !target.externallyGrouped) {
+        if (target?.agentMessage) {
             store.setDetailOpen(props.sessionId, `agent-message:${lineNum}`, true)
         }
     }
@@ -2869,6 +2869,7 @@ defineExpose({
                                 :externally-grouped="item.externallyGrouped || false"
                                 :commentary="item.commentary || false"
                                 :agent-message="item.agentMessage || false"
+                                :overlay-message-controls="item.agentMessage || false"
                                 :output-only="item.outputOnly || false"
                                 :thinking-only="item.thinkingOnly || false"
                                 :is-block-end="item.isBlockEnd || false"

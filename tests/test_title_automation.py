@@ -552,3 +552,49 @@ def test_effect_failure_is_logged_without_rolling_back(env, session, monkeypatch
     assert session.title_checked_at == NOW
     assert len(env.pushes) == (2 if effect == "correction" else 1)
     assert "side effect failed" in caplog.text
+
+
+@pytest.mark.parametrize("model", ["haiku", "luna", "openrouter"])
+def test_fit_automatic_title_preserves_custom_prompt_and_stability(env, session, monkeypatch, model):
+    env.settings.update(titleFitToList=True, titleSuggestionModel=model)
+    env.agents[session.id].title_max_chars = 16
+    if model == "openrouter":
+        monkeypatch.setattr("twicc.core.services.title_suggestion.openrouter_key_set", lambda: True)
+        monkeypatch.setattr("twicc.core.services.title_suggestion.generate_openrouter_title", env.helpers.generate_title)
+    run(env, session)
+    [(source, prompt, current)] = env.calls
+    assert "16 characters including spaces" in prompt
+    assert prompt.endswith("Summarize {text}")
+    assert current == "Current"
+    assert session.title == env.output  # Valid over-budget output is never truncated.
+
+
+@pytest.mark.parametrize("enabled,width", [(False, 24), (True, None), (True, 200)])
+def test_first_title_uses_only_a_reliable_enabled_budget(env, session, enabled, width):
+    Session.objects.filter(pk=session.pk).update(title_check_count=None)
+    env.settings["titleFitToList"] = enabled
+    env.agents[session.id].title_max_chars = width
+    run(env, session)
+    [(_, prompt, current)] = env.calls
+    assert current is None
+    if enabled and width:
+        assert "100 characters including spaces" in prompt
+    else:
+        assert prompt == env.settings["titleSystemPrompt"]
+
+
+def test_closing_title_fallback_keeps_budget_and_current_title(env, session, monkeypatch):
+    env.settings.update(titleFitToList=True, titleSuggestionModel="openrouter")
+    env.agents[session.id].title_max_chars = 25
+    monkeypatch.setattr("twicc.core.services.title_suggestion.openrouter_key_set", lambda: True)
+
+    async def unavailable(source, system_prompt, *, current_title):
+        env.calls.append((source, system_prompt, current_title))
+        return None
+
+    monkeypatch.setattr("twicc.core.services.title_suggestion.generate_openrouter_title", unavailable)
+    run(env, session, closing=True)
+    first, fallback = env.calls
+    assert first == fallback
+    assert "25 characters including spaces" in first[1]
+    assert first[2] == "Current"

@@ -32,6 +32,7 @@ GENERIC_KEY_DESCRIPTIONS: dict[str, str] = {
     "titleGenerationEnabled": "Enable title suggestions and automatic title generation.",
     "titleAutoApply": "Generate first titles in the backend (requires titleGenerationEnabled).",
     "titleAutoUpdate": "Keep automatic titles up to date as the conversation evolves (requires titleGenerationEnabled and titleAutoApply).",
+    "titleFitToList": "Ask for automatic titles that fit the visible chat list when sending from the browser.",
     "titleAskAfterFirstMessage": "Open the rename dialog after the first message of a new session (only when automatic titles are off).",
     "titleSuggestionModel": (
         "Model used for title suggestions: provider, haiku, luna, or openrouter "

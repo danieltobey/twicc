@@ -18,6 +18,12 @@ from twicc.providers.codex.runtime import CodexRuntimeError
 from twicc.providers.helpers import AgentSettings
 
 
+@pytest.fixture(autouse=True)
+def isolated_checkout_guard(request, monkeypatch):
+    if request.node.get_closest_marker('django_db') is None:
+        monkeypatch.setattr('twicc.core.services.worktree_history.assert_checkout_available', AsyncMock())
+
+
 def test_directory_check_accepts_a_directory(tmp_path):
     assert launch_directory_failure(str(tmp_path), provider=Provider.CODEX) is None
 

@@ -53,5 +53,6 @@ export function createMessageArrivalSampler(rows) {
 
 export function arrivalGradient({ top, middle, bottom }) {
     const stop = strength => `color-mix(in srgb, var(--wa-color-brand-60) calc(${strength.toFixed(4)} * 14%), transparent)`
-    return `linear-gradient(to bottom, ${stop(top)}, ${stop(middle)}, ${stop(bottom)})`
+    const edge = 'min(10%, 16px)'
+    return `linear-gradient(to bottom, ${stop(top)}, ${stop(middle)} ${edge} calc(100% - ${edge}), ${stop(bottom)})`
 }

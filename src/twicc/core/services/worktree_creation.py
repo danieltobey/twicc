@@ -32,6 +32,7 @@ from typing import NamedTuple
 
 from asgiref.sync import async_to_sync, sync_to_async
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from twicc.core.enums import Provider
 from twicc.core.models import Project
@@ -115,6 +116,7 @@ async def move_worktree_targets(session_id: object, host_id: str) -> MoveTargets
 @transaction.atomic
 def _register_move_worktree(
     context: MoveWorktreeContext, resolved: str, host_id: str, repo_root: str,
+    created_on_disk: bool, created_by: str | None, creator_session_id: str | None,
 ) -> tuple[Project, bool, bool]:
     targets = async_to_sync(move_worktree_targets)(context.session_id, host_id)
     if targets.source_id != context.source_id or targets.provider != context.provider or not os.path.isdir(resolved):
@@ -126,8 +128,21 @@ def _register_move_worktree(
     registrations = MoveProjectRegistrations(targets.source_id, targets.provider, eligible=targets.target_ids)
     project_id, existing = registrations.destination(resolved)
     if existing is not None:
-        return Project.objects.get(pk=existing.pk), False, False
-    return register_project_db_only(project_id, directory=resolved, worktree_of_id=host_id)
+        project, created, adopted = Project.objects.get(pk=existing.pk), False, False
+    else:
+        project, created, adopted = register_project_db_only(project_id, directory=resolved, worktree_of_id=host_id)
+    if created_on_disk:
+        _record_creation(project, created_by, creator_session_id)
+    return project, created, adopted
+
+
+def _record_creation(project: Project, created_by: str | None, creator_session_id: str | None) -> None:
+    project.worktree_created_at = timezone.now()
+    project.worktree_created_by = created_by
+    project.worktree_creator_session_id = creator_session_id
+    project.worktree_removed_at = None
+    project.save(update_fields=['worktree_created_at', 'worktree_created_by',
+                                'worktree_creator_session_id', 'worktree_removed_at'])
 
 
 async def _register_worktree_project(
@@ -138,6 +153,8 @@ async def _register_worktree_project(
     move_context: MoveWorktreeContext | None = None,
     *,
     created_on_disk: bool = False,
+    created_by: str | None = None,
+    creator_session_id: str | None = None,
 ) -> ProjectMutationResult:
     """Register ``resolved`` as a Project linked to ``source_project_id`` via
     ``worktree_of`` (under the DB write lock). Shared by create + adopt.
@@ -153,15 +170,20 @@ async def _register_worktree_project(
     try:
         if move_context is not None:
             project, created, adopted = await run_under_db_write_lock(
-                lambda: sync_to_async(_register_move_worktree)(move_context, resolved, source_project_id, repo_root)
+                lambda: sync_to_async(_register_move_worktree)(move_context, resolved, source_project_id, repo_root,
+                                                                created_on_disk, created_by, creator_session_id)
             )
             await announce_registered_project(project, created, adopted, worktree_of_id=source_project_id)
             return ProjectMutationResult(True, project.id, project, None)
-        new_project, _created = await run_under_db_write_lock(
-            lambda: register_project(
+        async def register():
+            project, created, adopted = await sync_to_async(register_project_db_only)(
                 new_project_id, directory=resolved, worktree_of_id=source_project_id,
             )
-        )
+            if created_on_disk:
+                await sync_to_async(_record_creation)(project, created_by, creator_session_id)
+            await announce_registered_project(project, created, adopted, worktree_of_id=source_project_id)
+            return project, created
+        new_project, _created = await run_under_db_write_lock(register)
     except (MoveTargetError, IntegrityError):
         if move_context is not None:
             message = (
@@ -177,6 +199,34 @@ async def _register_worktree_project(
                                  ui_message_text("A project already exists for this directory.", 'backend.worktrees.project_exists')),
         ])
     return ProjectMutationResult(True, new_project_id, new_project, None)
+
+
+async def _clear_verified_removed(resolved: str, project: Project | None) -> bool:
+    """Clear a tombstone only after the checkout itself resolves to this root."""
+    from twicc.core.models import RemovedWorktreeRoot
+    from twicc.core.services.worktree_history import clear_worktree_removed, worktree_project_ids
+    from twicc.git import resolve_git_from_path
+
+    has_root = await RemovedWorktreeRoot.objects.filter(pk=resolved).aexists()
+    if not has_root and not await Project.objects.filter(worktree_removed_at__isnull=False).aexists():
+        return True
+    ids = await sync_to_async(worktree_project_ids)(resolved)
+    if not has_root and not await Project.objects.filter(pk__in=ids, worktree_removed_at__isnull=False).aexists():
+        return True
+    git = await sync_to_async(resolve_git_from_path)(resolved, use_cache=False)
+    git_root = await asyncio.to_thread(os.path.realpath, git[0]) if git else None
+    if git_root != resolved:
+        return False
+
+    async def clear_marker():
+        await sync_to_async(clear_worktree_removed)(ids, resolved)
+    await run_under_db_write_lock(clear_marker)
+    if project is not None and project.pk in ids:
+        project.worktree_removed_at = None
+    from twicc.projects import _broadcast_project_updated
+    for project_id in ids:
+        await _broadcast_project_updated(project_id)
+    return True
 
 
 async def _unarchive_if_needed(project) -> None:
@@ -203,7 +253,7 @@ async def _unarchive_if_needed(project) -> None:
     })
 
 
-async def create_worktree_from_source(
+async def _create_worktree_from_source(
     *,
     source_project_id: str,
     path: str,
@@ -211,6 +261,8 @@ async def create_worktree_from_source(
     start_from: str | None = None,
     source_directory: str | None = None,
     move_context: MoveWorktreeContext | None = None,
+    created_by: str | None = None,
+    creator_session_id: str | None = None,
 ) -> ProjectMutationResult:
     """Create a git worktree of ``source_project_id`` at ``path`` on ``branch``.
 
@@ -249,36 +301,50 @@ async def create_worktree_from_source(
         return _error("worktree_branch", "branch_required", ui_message_text("Branch is required.", 'backend.worktrees.branch_required'))
 
     resolved = await asyncio.to_thread(os.path.realpath, path)
-    if is_at_or_inside_root(resolved):
-        return _projectless_directory_error()
-    new_project_id = path_to_project_id(resolved)
-    registration_ids = {new_project_id}
-    if move_context is not None:
-        registration_ids.add(project_id_for_move(move_context.provider, resolved))
-    if await Project.objects.filter(id__in=registration_ids).aexists():
-        return ProjectMutationResult(False, new_project_id, None, [
-            ProjectMutationError("worktree_path", "project_already_exists",
-                                 ui_message_text("A project already exists for this directory.", 'backend.worktrees.project_exists')),
-        ])
+    from twicc.worktree_admission import try_admit_paths
 
-    local_branches = await sync_to_async(get_branches)(repo_root)
-    if branch in local_branches:
-        start_from = None  # meaningless for an existing-branch checkout
-    elif start_from and start_from not in local_branches:
-        return _error("worktree_start_from", "start_from_not_found",
-                      ui_message_text("Start-from branch does not exist.", 'backend.worktrees.start_from_missing'))
+    actual_root = await asyncio.to_thread(os.path.realpath, repo_root)
+    actual_lease = try_admit_paths(actual_root, resolved, canonical=True)
+    if actual_lease is None:
+        return _worktree_busy()
+    with actual_lease:
+        if is_at_or_inside_root(resolved):
+            return _projectless_directory_error()
+        new_project_id = path_to_project_id(resolved)
+        registration_ids = {new_project_id}
+        if move_context is not None:
+            registration_ids.add(project_id_for_move(move_context.provider, resolved))
+        if await Project.objects.filter(id__in=registration_ids).aexists():
+            return ProjectMutationResult(False, new_project_id, None, [
+                ProjectMutationError("worktree_path", "project_already_exists",
+                                     ui_message_text("A project already exists for this directory.", 'backend.worktrees.project_exists')),
+            ])
 
-    # Whether the target path exists / is an empty directory is left to git:
-    # ``git worktree add`` rejects a non-empty target with a clear message.
-    # Run it OUTSIDE the DB write lock — the subprocess can take seconds.
-    ok, git_error = await sync_to_async(create_worktree)(repo_root, resolved, branch, start_from)
-    if not ok:
-        return _error("worktree", "git_error", git_error)
+        local_branches = await sync_to_async(get_branches)(repo_root)
+        if branch in local_branches:
+            start_from = None  # meaningless for an existing-branch checkout
+        elif start_from and start_from not in local_branches:
+            return _error("worktree_start_from", "start_from_not_found",
+                          ui_message_text("Start-from branch does not exist.", 'backend.worktrees.start_from_missing'))
 
-    return await _register_worktree_project(new_project_id, resolved, source_project_id, repo_root, move_context, created_on_disk=True)
+        # Whether the target path exists / is an empty directory is left to git:
+        # ``git worktree add`` rejects a non-empty target with a clear message.
+        # Run it OUTSIDE the DB write lock — the subprocess can take seconds.
+        ok, git_error = await sync_to_async(create_worktree)(repo_root, resolved, branch, start_from)
+        if not ok:
+            return _error("worktree", "git_error", git_error)
+
+        result = await _register_worktree_project(new_project_id, resolved, source_project_id, repo_root, move_context,
+                                                  created_on_disk=True, created_by=created_by,
+                                                  creator_session_id=creator_session_id)
+        if result.success and not await _clear_verified_removed(resolved, result.project):
+            return _error("worktree_path", "not_a_worktree",
+                          ui_message_text("Path is not a linked worktree of this repository.",
+                                          'backend.worktrees.not_linked'))
+        return result
 
 
-async def adopt_existing_worktree(
+async def _adopt_existing_worktree(
     *,
     source_project_id: str,
     path: str,
@@ -316,33 +382,98 @@ async def adopt_existing_worktree(
         return _error("worktree_path", "invalid_path", ui_message_text("Path must be an absolute path.", 'backend.worktrees.absolute_path'))
 
     resolved = await asyncio.to_thread(os.path.realpath, path)
-    if is_at_or_inside_root(resolved):
-        return _projectless_directory_error()
+    from twicc.worktree_admission import try_admit_paths
 
-    # The target must be a real linked worktree of the source repo — never an
-    # arbitrary directory. Match by realpath against ``git worktree list``, and
-    # reject the main checkout (the source repo itself). ``resolve_worktree_
-    # main_repo`` yields the main root even when the source project is itself a
-    # worktree, so the exclusion holds regardless of the entry point.
-    worktrees = await sync_to_async(list_worktrees)(repo_root)
-    main_root = await sync_to_async(resolve_worktree_main_repo)(repo_root) or repo_root
-    main_root_real = await asyncio.to_thread(os.path.realpath, main_root)
+    actual_root = await asyncio.to_thread(os.path.realpath, repo_root)
+    actual_lease = try_admit_paths(actual_root, resolved, canonical=True)
+    if actual_lease is None:
+        return _worktree_busy()
+    with actual_lease:
+        if is_at_or_inside_root(resolved):
+            return _projectless_directory_error()
 
-    matched = None
-    for wt in worktrees:
-        wt_real = await asyncio.to_thread(os.path.realpath, wt.path)
-        if wt_real == resolved:
-            matched = wt
-            break
-    if matched is None or resolved == main_root_real:
-        return _error("worktree_path", "not_a_worktree",
-                      ui_message_text("Path is not a linked worktree of this repository.", 'backend.worktrees.not_linked'))
-    if matched.is_prunable or (move_context is not None and matched.is_bare) or not await asyncio.to_thread(os.path.isdir, resolved):
-        return _error("worktree_path", "not_a_worktree",
-                      ui_message_text("Worktree directory does not exist on disk.", 'backend.worktrees.directory_missing'))
+        # The target must be a real linked worktree of the source repo — never an
+        # arbitrary directory. Match by realpath against ``git worktree list``, and
+        # reject the main checkout (the source repo itself). ``resolve_worktree_
+        # main_repo`` yields the main root even when the source project is itself a
+        # worktree, so the exclusion holds regardless of the entry point.
+        worktrees = await sync_to_async(list_worktrees)(repo_root)
+        main_root = await sync_to_async(resolve_worktree_main_repo)(repo_root) or repo_root
+        main_root_real = await asyncio.to_thread(os.path.realpath, main_root)
 
-    new_project_id = path_to_project_id(resolved)
-    result = await _register_worktree_project(new_project_id, resolved, source_project_id, repo_root, move_context)
-    if move_context is None and result.success and result.project is not None:
-        await _unarchive_if_needed(result.project)
-    return result
+        matched = None
+        for wt in worktrees:
+            wt_real = await asyncio.to_thread(os.path.realpath, wt.path)
+            if wt_real == resolved:
+                matched = wt
+                break
+        if matched is None or resolved == main_root_real:
+            return _error("worktree_path", "not_a_worktree",
+                          ui_message_text("Path is not a linked worktree of this repository.", 'backend.worktrees.not_linked'))
+        if matched.is_prunable or (move_context is not None and matched.is_bare) or not await asyncio.to_thread(os.path.isdir, resolved):
+            return _error("worktree_path", "not_a_worktree",
+                          ui_message_text("Worktree directory does not exist on disk.", 'backend.worktrees.directory_missing'))
+
+        new_project_id = path_to_project_id(resolved)
+        result = await _register_worktree_project(new_project_id, resolved, source_project_id, repo_root, move_context)
+        if result.success and not await _clear_verified_removed(resolved, result.project):
+            return _error("worktree_path", "not_a_worktree",
+                          ui_message_text("Path is not a linked worktree of this repository.",
+                                          'backend.worktrees.not_linked'))
+        if move_context is None and result.success and result.project is not None:
+            await _unarchive_if_needed(result.project)
+        return result
+
+
+def _worktree_busy() -> ProjectMutationResult:
+    return _error('worktree', 'worktree_busy', ui_message_text(
+        'A worktree removal is in progress for this directory. Try again when it finishes.',
+        'backend.worktrees.removal_in_progress',
+    ))
+
+
+async def _with_worktree_admission(source_project_id: str, source_directory: str | None, path: str, operation):
+    """Keep removal excluded until verification, Git and registration have settled."""
+    from twicc.worktree_admission import try_admit_paths
+
+    source = await Project.objects.filter(pk=source_project_id).values_list('git_root', 'directory').afirst()
+    host = (source[0] or source[1]) if source else source_directory
+    paths = tuple(p for p in (host, path) if isinstance(p, str) and p and os.path.isabs(p))
+    def normalize():
+        return tuple(value for path in paths for value in (os.path.abspath(path), os.path.realpath(path)))
+    normalized = await asyncio.to_thread(normalize)
+    lease = try_admit_paths(*normalized, canonical=True)
+    if lease is None:
+        return _worktree_busy()
+    with lease:
+        task = asyncio.create_task(operation())
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # A cancelled caller cannot release the gate while a Git subprocess
+            # or its registration is still running in a worker thread.
+            try:
+                await task
+            finally:
+                raise
+
+
+async def create_worktree_from_source(
+    *, source_project_id: str, path: str, branch: str, start_from: str | None = None,
+    source_directory: str | None = None, move_context: MoveWorktreeContext | None = None,
+    created_by: str | None = None, creator_session_id: str | None = None,
+) -> ProjectMutationResult:
+    return await _with_worktree_admission(source_project_id, source_directory, path, lambda: _create_worktree_from_source(
+        source_project_id=source_project_id, path=path, branch=branch, start_from=start_from,
+        source_directory=source_directory, move_context=move_context, created_by=created_by,
+        creator_session_id=creator_session_id,
+    ))
+
+
+async def adopt_existing_worktree(
+    *, source_project_id: str, path: str, source_directory: str | None = None,
+    move_context: MoveWorktreeContext | None = None,
+) -> ProjectMutationResult:
+    return await _with_worktree_admission(source_project_id, source_directory, path, lambda: _adopt_existing_worktree(
+        source_project_id=source_project_id, path=path, source_directory=source_directory, move_context=move_context,
+    ))

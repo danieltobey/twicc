@@ -22,6 +22,9 @@ import { toast } from './useToast'
 import { computeUsageData, formatExtraUsageAmount } from '../utils/usage'
 import { useSettingsStore } from '../stores/settings'
 import { getProviderHelpers, getProviderLabel, getProviderIcon, getProviderIconColor, getProviderWsHandler, getProviderStore } from '../providers'
+import { useDesktopActivitySetting } from './useDesktopActivitySetting.js'
+import { createDesktopActivityAlerts } from '../utils/desktopActivity.js'
+import { isAndroidApp } from '../utils/androidEnvironment.js'
 import { playNotificationSound, sendBrowserNotification, isPageActive } from '../utils/notificationSounds'
 import { installPresenceHeartbeat, isLocallyPresent } from '../utils/presence'
 import { handleResyncRequired } from '../utils/resync'
@@ -1092,6 +1095,14 @@ export function useWebSocket() {
     const route = useRoute()
     const { onReconnected, onResyncKept } = useReconciliation()
 
+    const desktopActivity = useDesktopActivitySetting()
+    const notifyDesktopActivity = createDesktopActivityAlerts({
+        enabled: () => desktopActivity.value && !isAndroidApp.value,
+        getSession: id => store.getSession(id),
+        translate: key => i18n.global.t(key),
+        browser: window,
+    })
+
     const reminder = createUpdateReminder({
         storage: localStorage,
         locks: navigator.locks,
@@ -1292,6 +1303,9 @@ export function useWebSocket() {
                 }
                 break
             }
+            case 'desktop_activity':
+                notifyDesktopActivity(msg)
+                break
             case 'session_updated': {
                 // A reconnect reread started before this frame must not overwrite it.
                 noteRowFrame(msg.session.id)

@@ -40,9 +40,15 @@ Either way, you can start a draft session in the new worktree right away.
 
 ### Cleaning up
 
-A worktree keeps showing in the project selector and the New session menus until
-you **archive** it — from its edit dialog, or its **⋮** menu in the project
-selector at the top of the sidebar (archiving hides it without deleting
-anything). That only tidies it out of TwiCC, though: ending the worktree for
-real — merging the branch and removing it on disk — is up to you or your agent;
-TwiCC doesn't do it.
+**Archive** hides a worktree from the project selector and New session menus.
+Its files stay on disk.
+
+Open **Worktrees** directly below **Artifacts** in the left sidebar. Choose a
+repository and select **Refresh** for its current inventory. The list includes
+registered checkouts created outside TwiCC and archived projects. Each blocked
+checkout lists the reasons it needs review.
+
+For an eligible checkout, **Remove worktree** shows its path and branch before
+you confirm. Close any external editors or tools using the folder first. TwiCC
+rechecks the checkout and removes the directory. The branch, commits, and
+chat history remain available.

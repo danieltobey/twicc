@@ -1777,7 +1777,11 @@ function openPeerInbox() {
 
                 <!-- Sessions mode: error / loading / list. Kept mounted via v-show
                      (not v-if) so its scroll/selection survive a mode switch. -->
-                <div v-show="!isArtifactsMode" class="sidebar-list-region">
+                <div
+                    v-show="!isArtifactsMode"
+                    class="sidebar-list-region"
+                    :data-title-fit-visible="sidebarOpen && !isArtifactsMode ? '' : undefined"
+                >
                     <!-- Error state (only for initial load failure) -->
                     <FetchErrorPanel
                         v-if="didSessionsFailToLoad && !areSessionsFetched"

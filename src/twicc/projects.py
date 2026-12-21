@@ -13,6 +13,7 @@ stream.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import threading
@@ -38,6 +39,7 @@ from twicc.workspaces import (
     remove_browser_url_entry,
     set_default_browser_url_entry,
 )
+from twicc.worktree_admission import admit_paths
 
 logger = logging.getLogger(__name__)
 
@@ -660,13 +662,21 @@ async def register_project(
     Broadcasts targeting a channel layer with no subscribers (e.g.
     initial sync before any WS client is connected) are silent no-ops.
     """
-    project, created, adopted = await sync_to_async(register_project_db_only)(
-        project_id,
-        directory=directory, name=name, color=color, stale=stale,
-        worktree_of_id=worktree_of_id,
-    )
-    await announce_registered_project(project, created, adopted, worktree_of_id=worktree_of_id)
-    return project, created
+    async def register():
+        project, created, adopted = await sync_to_async(register_project_db_only)(
+            project_id,
+            directory=directory, name=name, color=color, stale=stale,
+            worktree_of_id=worktree_of_id,
+        )
+        await announce_registered_project(project, created, adopted, worktree_of_id=worktree_of_id)
+        return project, created
+
+    if not directory or is_projectless(project_id):
+        # Transcript ingestion also registers history without a working path.
+        return await register()
+    resolved = await asyncio.to_thread(os.path.realpath, directory)
+    with admit_paths(directory, resolved, canonical=True):
+        return await register()
 
 
 async def announce_registered_project(

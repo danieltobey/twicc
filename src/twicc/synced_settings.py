@@ -64,6 +64,7 @@ _GENERIC_SYNCED_SETTINGS_DEFAULTS: dict = {
     "titleGenerationEnabled": True,
     "titleAutoApply": True,
     "titleAutoUpdate": True,
+    "titleFitToList": False,
     # Open the rename dialog after the first message of a new session when
     # automatic titles are off (frontend only; no effect on the backend).
     "titleAskAfterFirstMessage": True,

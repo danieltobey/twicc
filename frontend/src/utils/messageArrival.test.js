@@ -1,9 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createMessageArrivalSampler, MESSAGE_ARRIVAL_DURATION_MS } from './messageArrival.js'
+import { arrivalGradient, createMessageArrivalSampler, MESSAGE_ARRIVAL_DURATION_MS } from './messageArrival.js'
 
 const now = Date.parse('2026-12-16T23:00:00Z')
 const stamp = (age = 0) => new Date(now - age).toISOString()
+
+test('the row tint is solid between the two capped edge blends', () => {
+    const gradient = arrivalGradient({ top: 0.125, middle: 0.25, bottom: 0.375 })
+    assert.ok(gradient.includes('calc(0.2500 * 14%), transparent) min(10%, 16px) calc(100% - min(10%, 16px))'))
+})
 
 test('all timed rows use their own age and share their boundary color', () => {
     const sample = createMessageArrivalSampler([

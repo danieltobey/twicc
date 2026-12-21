@@ -9,6 +9,7 @@ import { effectiveSendMode } from '../../utils/sendMode.js'
 import { useComposerMarkdown } from '../../composables/useComposerMarkdown.js'
 import { composerAttachmentsReady, sendComposerMessage, setAttachmentPayloadFields, snapshotAttachments } from '../../utils/composerAttachments.js'
 import { formatAsyncMessageReply } from '../../utils/asyncMessagePins.js'
+import { canFitAutomaticTitle } from '../../utils/titleFit.js'
 
 // Execute the actual composer methods with real Vue reactivity and a stubbed transport.
 // The rest of MessageInput's pickers and visual controls do not participate in this flow.
@@ -57,6 +58,7 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
         asyncQuestionSendClassification: ref({ canSend: true, commandBlocked: false, settingsOnly: false }),
         adjustTextareaHeight: () => {}, emit: () => {}, generateUUID: () => 'request-1',
         formatAsyncMessageReply,
+        canFitAutomaticTitle, measureTitleBudget: () => null,
         prepareAsyncQuestionSend: () => ({}),
         settings: { providerStore: ref({}), resolvedDefaults: ref({}) },
         resolveProjectTrust: () => ({ state: true }), ensureProjectTrust: async () => ({ state: true }),
@@ -67,6 +69,47 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
     const result = new Function(...Object.keys(values), `${selected}\nconst observerStops = [${observerExpressions.join(",")}];\nreturn { observerStops, handleSend, startSelectionCommentSend, selectionCommentSendPending, selectionScreenshotState, observeSelectionScreenshot, selectionCommentSendController, sendInProgress };`)(...Object.values(values))
     return { ...result, messageText, records, props, store, frames, toasts, events, values, cleanup: () => { result.observerStops.forEach(stop => stop()); result.selectionCommentSendController.dispose() } }
 }
+
+test('regular composer sends include the measured automatic title budget only when eligible', async () => {
+    const measuredSessions = []
+    const f = fixture({ overrides: {
+        settingsStore: { getSendMode: 'queue', isTitleFitToListActive: true },
+        measureTitleBudget: id => { measuredSessions.push(id); return id === 's1' ? 32 : null },
+    } })
+    try {
+        f.values.session.value = { provider: 'codex', title: 'Automatic title', title_origin: 'auto' }
+        await f.handleSend()
+        assert.equal(f.frames[0].title_max_chars, 32)
+        assert.equal(f.frames[0].text, 'draft')
+
+        f.props.sessionId = 'no-sidebar-row'
+        f.values.isDraft.value = true
+        f.values.session.value = { provider: 'codex', title: null }
+        f.messageText.value = 'first draft message'
+        await f.handleSend()
+        assert.equal('title_max_chars' in f.frames[1], false)
+
+        f.values.session.value.title = 'Manually named draft'
+        f.messageText.value = 'first message in named draft'
+        await f.handleSend()
+        assert.equal(f.frames[2].title, 'Manually named draft')
+        assert.equal('title_max_chars' in f.frames[2], false)
+
+        f.values.isDraft.value = false
+        f.values.session.value = { provider: 'codex', title: null }
+        f.values.asyncQuestionSendClassification.value.settingsOnly = true
+        f.messageText.value = ''
+        await f.handleSend()
+        assert.equal('title_max_chars' in f.frames[3], false)
+
+        f.values.asyncQuestionSendClassification.value.settingsOnly = false
+        f.values.settingsStore.isTitleFitToListActive = false
+        f.messageText.value = 'regular send with fit off'
+        await f.handleSend()
+        assert.equal('title_max_chars' in f.frames[4], false)
+        assert.deepEqual(measuredSessions, ['s1', 'no-sidebar-row'])
+    } finally { f.cleanup() }
+})
 
 test('selection send uses existing composer and payload settings', async () => {
     const f = fixture()

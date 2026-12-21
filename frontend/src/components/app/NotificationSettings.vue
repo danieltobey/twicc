@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 
 // NotificationSettings.vue - Notification settings section for the settings popover
-// Four notification types: User Turn, Pending Request, Extra Usage and Peer.
+// Four sound categories: User Turn, Pending Request, Extra Usage and Peer.
 // Each has native category settings on Android, or a web sound selector/preview;
 // User Turn also has its own in-app toast toggle.
 // Plus the external notification targets (Apprise URLs, pushed by the backend).
@@ -17,7 +17,9 @@ import { generateUUID } from '../../utils/crypto'
 import { isAndroidApp, androidPushState } from '../../utils/androidEnvironment.js'
 import { requestAndroidPushPermission, retryAndroidPush, openAndroidNotificationSoundSettings, prepareAndroidNotificationSounds } from '../../utils/androidPush.js'
 import { playNotificationSound, getAvailableSoundOptions, NOTIFICATION_SOUNDS } from '../../utils/notificationSounds'
+import { useDesktopActivitySetting } from '../../composables/useDesktopActivitySetting.js'
 
+const desktopActivity = useDesktopActivitySetting()
 const store = useSettingsStore()
 
 const emit = defineEmits(['go-to-public-base-url'])
@@ -314,7 +316,7 @@ defineExpose({ sync })
             <wa-button v-else-if="['error', 'server'].includes(androidPushState?.status)" size="small" appearance="outlined"
                 @click="retryAndroidPush">{{ $t('common.actions.retry') }}</wa-button>
         </div>
-        <!-- Browser notification permission (shown once for both) -->
+        <!-- Shared browser notification permission -->
         <div v-else-if="browserNotifPermission === 'unsupported'" class="notif-permission-row">
             <span class="setting-group-hint">{{ $t('settings.notifications.browser.unsupported') }}</span>
         </div>
@@ -345,6 +347,17 @@ defineExpose({ sync })
                 {{ resolveUiMessage(androidSoundError) }}
             </wa-callout>
         </template>
+
+        <div v-if="!isAndroidApp" class="setting-group">
+            <wa-switch
+                id="agent-desktop-activity"
+                size="small"
+                :checked="desktopActivity"
+                :disabled="!desktopActivity && browserNotifPermission !== 'granted'"
+                @change="desktopActivity = $event.target.checked"
+            >{{ $t('settings.notifications.desktopActivity.label') }}</wa-switch>
+            <p class="setting-group-hint">{{ $t('settings.notifications.desktopActivity.hint') }}</p>
+        </div>
 
         <!-- Agent finished working -->
         <div class="setting-group">

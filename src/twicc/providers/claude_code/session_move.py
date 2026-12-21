@@ -11,6 +11,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
 from twicc.agent_launcher import configure_agent_launcher
 from twicc.core.services.session_move_targets import MoveTarget
+from twicc.core.services.worktree_history import is_removed_checkout
 from twicc.provider_homes import claude_projects_dir, provider_env_overlay
 from twicc.providers.claude_code.agent.agent import ClaudeCodeAgent
 from twicc.providers.claude_code.bin import resolve_bundled_binary
@@ -96,6 +97,11 @@ async def _move(client, target: MoveTarget, agent: ClaudeCodeAgent | None, befor
     return ProviderMoveResult("applied")
 
 
+def _usable_control_directory(target: MoveTarget) -> bool:
+    source = target.source_directory
+    return bool(source and Path(source).is_dir() and not is_removed_checkout(target.source_id, source))
+
+
 async def move_session(target: MoveTarget, agent: ClaudeCodeAgent | None, *, effective_trust: bool,
                        before_dispatch=None) -> ProviderMoveResult:
     if not effective_trust:
@@ -110,7 +116,9 @@ async def move_session(target: MoveTarget, agent: ClaudeCodeAgent | None, *, eff
     try:
         with ExitStack() as stack:
             source = target.source_directory
-            if not source or not await asyncio.to_thread(Path(source).is_dir):
+            if not await asyncio.to_thread(_usable_control_directory, target):
+                # The transcript can be moved out of a removed checkout without
+                # running the control process in a replacement directory there.
                 source = stack.enter_context(TemporaryDirectory(prefix="twicc-claude-move-"))
             env = {**provider_env_overlay(), **HERMETIC_ENV}
             launcher = configure_agent_launcher(resolve_bundled_binary, env)

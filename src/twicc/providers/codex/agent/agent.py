@@ -60,6 +60,7 @@ from twicc import backend_stop
 from twicc.agent import AgentInfo, AgentState, BaseAgent, PendingRequest, SendDeliveryError, StateChangeCallback
 from twicc.agent.auto_deny import AUTO_DENY_MESSAGE, ArmableValues, AutoResolution
 from twicc.agent.completion_types import NativeMessageRef
+from twicc.agent.desktop_activity import codex_action
 from twicc.agent.live_activity import AgentActivity, ToolActivity, preview, text_parts
 from twicc.agent.semantic_types import ShellExitEvidence
 from twicc.agent.shell_notice import (
@@ -3760,10 +3761,16 @@ class CodexAgent(BaseAgent):
 
     def _note_activity_event(self, owner: str, method: str, payload: Any) -> None:
         activity = getattr(self, "_live_activity", None)
-        if activity is None or self.state == AgentState.DEAD or not self._is_activity_owner(owner):
+        if activity is None or self.state == AgentState.DEAD:
             return
         item = getattr(payload, "item", None)
         inner = getattr(item, "root", item)
+        # The dedicated SDK also reports deeper descendants. Attribute their
+        # inputs to the managed chat before the status line's first-level filter.
+        if method == "item/completed" and (action := codex_action(inner)) and inner.id:
+            self._desktop_activity(owner, inner.id, action)
+        if not self._is_activity_owner(owner):
+            return
         item_id = getattr(inner, "id", None) or getattr(payload, "item_id", None)
         item_type = getattr(inner, "type", None)
         changed = False

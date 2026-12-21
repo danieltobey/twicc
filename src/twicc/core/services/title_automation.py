@@ -27,7 +27,7 @@ from twicc.title_cadence import (
     title_check_due,
 )
 from twicc.title_echo import record_automatic_title_push
-from twicc.title_transcript import build_title_source, title_rejection_reasons
+from twicc.title_transcript import MAX_TITLE_CHARS, build_title_source, title_rejection_reasons
 from twicc.title_ownership import run_for_check, title_check_scope, title_run_is_current
 
 logger = logging.getLogger(__name__)
@@ -198,8 +198,17 @@ async def _check_owned_session_title(session_id: str, *, closing: bool) -> None:
     count = len(relevant_messages)
 
     title = None
-    if not title_run_is_current(run_for_check(session_id)):
+    run = run_for_check(session_id)
+    if not title_run_is_current(run):
         return
+    if settings.get("titleFitToList") and run.agent.title_max_chars is not None:
+        budget = min(run.agent.title_max_chars, MAX_TITLE_CHARS)
+        # Keep the user's template intact and leave the current-title
+        # comparison (added by build_title_prompt) in charge of stability.
+        system_prompt = (
+            f"When writing a new or revised title, aim for a useful label of at most {budget} "
+            f"characters including spaces, so it fits the chat list.\n\n{system_prompt}"
+        )
     try:
         suggestion = await suggest_title(
             build_title_source(relevant_messages), system_prompt, provider,

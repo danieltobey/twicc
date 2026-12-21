@@ -35,8 +35,8 @@ def transcript(root, project, t):
     return path
 
 
-@pytest.mark.parametrize("hot", [True, False])
-async def test_hot_and_cold_move_send_no_prompt(tmp_path, monkeypatch, hot):
+@pytest.mark.parametrize(("hot", "recreated_source"), [(True, False), (False, False), (False, True)])
+async def test_hot_and_cold_move_send_no_prompt(tmp_path, monkeypatch, hot, recreated_source):
     from twicc.providers.claude_code import session_move
 
     t = target_for(tmp_path, Provider.CLAUDE_CODE)
@@ -45,6 +45,10 @@ async def test_hot_and_cold_move_send_no_prompt(tmp_path, monkeypatch, hot):
     source = transcript(projects, t.source_id, t)
     # The source transcript survives removal of the working directory.
     Path(t.destination_directory).mkdir()
+    removed = Mock(return_value=recreated_source)
+    monkeypatch.setattr(session_move, "is_removed_checkout", removed)
+    if recreated_source:
+        Path(t.source_directory).mkdir()
 
     async def request(payload, *, timeout):
         assert payload == {"subtype": "set_cwd", "path": t.destination_directory}
@@ -64,12 +68,15 @@ async def test_hot_and_cold_move_send_no_prompt(tmp_path, monkeypatch, hot):
     else:
         options = launch.call_args.kwargs["options"]
         assert options.resume == t.session_id and options.permission_mode is None
-        assert options.cwd != t.destination_directory and not Path(options.cwd).exists()
+        assert options.cwd not in (t.destination_directory, t.source_directory)
+        assert not Path(options.cwd).exists()
         assert options.tools == [] and options.setting_sources == [] and options.strict_mcp_config
         assert not options.hooks and not options.mcp_servers
         assert "no-session-persistence" not in options.extra_args
         cold.connect.assert_awaited_once_with()
         cold.disconnect.assert_awaited_once_with()
+    if recreated_source:
+        removed.assert_called_once_with(t.source_id, t.source_directory)
 
 
 async def test_timeout_after_provider_write_is_uncertain(tmp_path, monkeypatch):

@@ -39,6 +39,12 @@ def clean_claims():
     creation_claims.clear()
 
 
+@pytest.fixture(autouse=True)
+def isolated_checkout_guard(request, monkeypatch):
+    if request.node.get_closest_marker('django_db') is None:
+        monkeypatch.setattr('twicc.core.services.worktree_history.assert_checkout_available', AsyncMock())
+
+
 def claim(session_id, provider="codex", project_id="p"):
     """Reserve a normal creation claim."""
     return creation_claims.reserve(session_id, provider, project_id)
@@ -419,3 +425,41 @@ def test_active_processes_snapshot_is_built_after_state_enrichment():
             await comm.disconnect()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.asyncio
+async def test_browser_title_budget_follows_canonical_run_and_visible_sends(monkeypatch):
+    settings = {"titleGenerationEnabled": True, "titleAutoApply": True, "titleFitToList": True}
+    monkeypatch.setattr(asgi, "read_synced_settings", lambda: settings)
+    consumer = WSConsumer()
+    manager = Manager()
+    manager.notify_session_bound = AsyncMock()
+    manager._register_and_start = AsyncMock()
+
+    async def admit(content, refs, *, admission):
+        if content["session_id"] == "draft":
+            await manager._start_agent("draft", "p", "/tmp", "go", False, settings=AgentSettings(), admission=admission)
+        else:
+            agent._note_external_send()
+
+    monkeypatch.setattr(consumer, "_handle_send_message_admitted", admit)
+    payload = {"session_id": "draft", "project_id": "p", "provider": "claude_code", "text": "go"}
+    await _send_and_wait(consumer, {**payload, "title_max_chars": 31})
+    agent = manager._register_and_start.await_args.args[0]
+    try:
+        assert agent.session_id == "canonical"
+        assert agent.title_max_chars == 31
+        payload["session_id"] = agent.session_id
+        for value, expected in [(200, 200), (201, None), ("20", None), (20.5, None), (16, 16), (15, None)]:
+            await _send_and_wait(consumer, {**payload, "title_max_chars": value})
+            assert agent.title_max_chars == expected
+        await _send_and_wait(consumer, {**payload, "title_max_chars": 28})
+        await _send_and_wait(consumer, payload)
+        assert agent.title_max_chars is None
+        for key in settings:
+            settings[key] = False
+            await _send_and_wait(consumer, {**payload, "title_max_chars": 28})
+            assert agent.title_max_chars is None
+            settings[key] = True
+    finally:
+        agent._request_lane_close()

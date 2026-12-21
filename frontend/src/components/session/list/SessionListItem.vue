@@ -17,7 +17,8 @@ import { useDataStore } from '../../../stores/data'
 import { useSessionSelectionStore } from '../../../stores/sessionSelection'
 import { useSettingsStore } from '../../../stores/settings'
 import { formatDate } from '../../../utils/date'
-import { getSessionDisplayName } from '../../../utils/sessionTitle'
+import { getSessionDisplayName, showAutomaticTitleHint } from '../../../utils/sessionTitle'
+import { canFitAutomaticTitle } from '../../../utils/titleFit.js'
 import { getLatestMessageAuthor, getLatestMessagePreview } from '../../../utils/latestMessage.js'
 import { sessionMessageTime } from '../../../utils/sessionSort.js'
 import { sessionRouteLocation } from '../../../utils/sessionRoute'
@@ -190,6 +191,8 @@ const route = useRoute()
 const router = useRouter()
 const store = useDataStore()
 const settingsStore = useSettingsStore()
+const titleFitSlot = computed(() => settingsStore.isTitleFitToListActive && props.linkSource && !props.idPrefix
+    && canFitAutomaticTitle(props.session))
 const codeCommentsStore = useCodeCommentsStore()
 const selectionStore = useSessionSelectionStore()
 
@@ -940,7 +943,12 @@ function handleMenuSelect(event) {
                     <ProjectBadge :project-id="session.project_id" :dot="false" />
                 </AppTooltip>
                 </span>
-                <ScrollableText class="session-name" :text="getSessionDisplayName(session)" />
+                <ScrollableText
+                    class="session-name"
+                    :class="{ 'session-name--automatic-fit': titleFitSlot && showAutomaticTitleHint(session) }"
+                    :data-title-fit-slot="titleFitSlot ? '' : undefined"
+                    :text="getSessionDisplayName(session)"
+                />
                 <!-- Compact mode: code comments indicator -->
                 <wa-icon
                     v-if="compactView && hasCodeComments"
@@ -1462,6 +1470,13 @@ function handleMenuSelect(event) {
     margin-right: var(--session-menu-reserve);
 }
 
+.session-name[data-title-fit-slot] {
+    flex: 1 1 0;
+}
+
+.session-name--automatic-fit {
+    font-family: var(--wa-font-family-code);
+}
 
 /* Compact mode: inline code comments indicator */
 .compact-comments-indicator {

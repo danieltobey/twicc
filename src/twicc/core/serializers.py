@@ -45,6 +45,9 @@ def serialize_project(project):
         # the lazy relationship load — keeping this serializer query-free and
         # safe to call from async contexts (see module docstring).
         "worktree_of": project.worktree_of_id,
+        "worktree_created_at": project.worktree_created_at.isoformat() if project.worktree_created_at else None,
+        "worktree_created_by": project.worktree_created_by,
+        "worktree_removed_at": project.worktree_removed_at.isoformat() if project.worktree_removed_at else None,
         # Cross-provider trust: True/False = explicit decision, None = no own
         # decision (the front resolves the effective value by walking ancestors
         # / the worktree_of link). ``trust_imported`` is internal bookkeeping

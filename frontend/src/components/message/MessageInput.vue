@@ -55,6 +55,7 @@ import AgentSettingsPopover from './AgentSettingsPopover.vue'
 import CollapsedBar from './CollapsedBar.vue'
 import AsyncQuestions from './AsyncQuestions.vue'
 import { ASYNC_QUESTION_RECOVERY_NOTICE_KEY, ASYNC_QUESTION_RECOVERY_NOTICE, classifyAsyncQuestionSend, formatAsyncQuestionMessage, prepareAsyncQuestionSend } from '../../utils/asyncQuestions.js'
+import { canFitAutomaticTitle, measureTitleBudget } from '../../utils/titleFit.js'
 import { formatAsyncMessageReply } from '../../utils/asyncMessagePins.js'
 import { padInsertion } from '../../utils/sessionLink.js'
 import { SHORTCUT, commandActivationShortcutId, isGoPendingChord } from '../../utils/shortcutRegistry.js'
@@ -1639,6 +1640,12 @@ async function handleSend(mode = settingsStore.getSendMode, { includeAsyncMessag
         // For draft sessions with a title, include it
         if (isDraft.value && session.value?.title) {
             payload.title = session.value.title
+        }
+
+        if (text && !isSettingsOnlyUpdate && !isComposerCommand.value && sendingSessionId === payload.session_id
+            && settingsStore.isTitleFitToListActive && canFitAutomaticTitle(session.value) && !payload.title) {
+            const budget = measureTitleBudget(payload.session_id)
+            if (budget !== null) payload.title_max_chars = budget
         }
 
         store.applyDraftCreationSettings(payload)

@@ -117,6 +117,12 @@ class Project(models.Model):
         blank=True,
         related_name="worktrees",
     )
+    # Only TwiCC-created worktrees have creation provenance. Adoption does not
+    # invent it. A removal marker keeps history readable while blocking resume.
+    worktree_created_at = models.DateTimeField(null=True, blank=True)
+    worktree_created_by = models.CharField(max_length=16, null=True, blank=True)
+    worktree_creator_session_id = models.CharField(max_length=255, null=True, blank=True)
+    worktree_removed_at = models.DateTimeField(null=True, blank=True)
     # ---- Cross-provider trust ---------------------------------------
     # The DB is the source of truth; the provider configs (~/.claude.json,
     # ~/.codex/config.toml, or their equivalents under the configured provider
@@ -1116,6 +1122,13 @@ class ToolResultLink(models.Model):
 
     def __str__(self):
         return f"{self.session_id}:{self.tool_use_line_num}->{self.tool_result_line_num} ({self.tool_use_id})"
+
+
+class RemovedWorktreeRoot(models.Model):
+    """Durable tombstone for a checkout, including projects registered later."""
+
+    path = models.TextField(primary_key=True)
+    removed_at = models.DateTimeField()
 
 
 class AgentLink(models.Model):
