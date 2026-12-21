@@ -6,7 +6,9 @@ import { useDataStore } from '../../../../../stores/data'
 import { useDetailsClosing } from '../../../../../composables/useDetailsClosing'
 import { isBlankMarkdown } from '../../../../../utils/markdown.js'
 import { extractThinkingTitle } from '../../../../../utils/thinkingTitle.js'
+import { useTranscriptEntryControls } from '../../../../../composables/useTranscriptEntryControls.js'
 import MarkdownContent from '../../../../ui/MarkdownContent.vue'
+import MessageHoverControls from '../MessageHoverControls.vue'
 
 const props = defineProps({
     // Two shapes flow through this component:
@@ -43,6 +45,8 @@ const props = defineProps({
 })
 
 const dataStore = useDataStore()
+const detailsRef = ref(null)
+const controls = useTranscriptEntryControls()
 
 const detailKey = computed(() => `line:${props.lineNum}:0`)
 
@@ -127,6 +131,7 @@ function onAfterHide(event) {
 
 <template>
     <wa-details
+        ref="detailsRef"
         :open="isOpen"
         :style="instantOpen ? { '--show-duration': '0ms', '--hide-duration': '0ms' } : null"
         class="item-details reasoning-content"
@@ -146,6 +151,8 @@ function onAfterHide(event) {
             <div v-if="streaming" class="items-details-summary-right">
                 <wa-spinner></wa-spinner>
             </div>
+            <MessageHoverControls v-if="controls.enabled.value" :anchor="detailsRef" :timestamp="controls.timestamp.value"
+                :show-raw="controls.showRaw.value" :toggle-raw="controls.toggleRaw.value" :copy-source="controls.copySource.value" entry />
         </div>
         <div v-if="isOpen || isClosing()" class="reasoning-body">
             <MarkdownContent v-if="streaming || hasContent" :source="text" />

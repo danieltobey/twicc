@@ -73,7 +73,9 @@ test('rail SFC compiles its script, template, and scoped style', async () => {
         assert.equal(attrs(group)[':key'], 'item.id')
     }
     assert.equal(attrs(spacer).class, 'rail-spacer')
-    const [settingsWrapper, newSession, otherBottom] = children(bottom)
+    const [settingsWrapper, newSession, notifications, otherBottom] = children(bottom)
+    assert.equal(notifications.tag, 'NotificationPanel')
+    assert.equal(attrs(notifications)['v-else-if'], "item.id === 'notifications'")
     assert.equal(attrs(newSession)['v-else-if'], "item.id === 'new-session'")
     assert.equal(children(newSession)[0].tag, 'NewSessionProjectPicker')
     assert.equal(attrs(settingsWrapper)['v-if'], "item.id === 'settings'")

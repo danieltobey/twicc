@@ -1,6 +1,6 @@
 // Keep complete placeholder messages in the catalog. Lists contain independent
 // shortcut labels; the locale controls their conjunctions and message order.
-// Working hint naming the mode a send key uses ("Queue Send" / "Interrupt Send").
+// Name what each send shortcut does while an agent is working.
 // `sendMode` null = no mode information (the plain hint). Touch devices and a
 // disabled send shortcut have no keys to name, so they keep the plain hint.
 function workingKey(sendMode, { showKeys, sendWithEnter }) {

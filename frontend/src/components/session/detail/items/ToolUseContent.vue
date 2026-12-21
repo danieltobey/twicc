@@ -8,6 +8,7 @@ import CodeCommentsIndicator from '../../../ui/CodeCommentsIndicator.vue'
 import { useDataStore } from '../../../../stores/data'
 import { useDetailsClosing } from '../../../../composables/useDetailsClosing'
 import { useSettingsStore } from '../../../../stores/settings'
+import { useTranscriptEntryControls } from '../../../../composables/useTranscriptEntryControls.js'
 import { apiFetch } from '../../../../utils/api'
 import { PROCESS_STATE, PROCESS_STATE_COLORS } from '../../../../constants'
 import { stopSubagent } from '../../../../composables/useWebSocket'
@@ -32,6 +33,7 @@ import JsonHumanView from '../../../json/JsonHumanView.vue'
 import MarkdownContent from '../../../ui/MarkdownContent.vue'
 import AppTooltip from '../../../ui/AppTooltip.vue'
 import ProcessDuration from '../../../ui/ProcessDuration.vue'
+import MessageHoverControls from './MessageHoverControls.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -104,6 +106,7 @@ const props = defineProps({
         type: String,
         default: null
     },
+    insideThinkingGroup: Boolean,
     // Provider-specific extras forwarded to helper hooks that opt into a
     // third argument (e.g. ``getExpectedResultCount``). Codex sets
     // ``{ wrapperType }`` so the helper can branch on the JSONL wrapper
@@ -950,6 +953,8 @@ function handleStopAgent() {
     }
 }
 
+const controls = useTranscriptEntryControls(() => props.insideThinkingGroup, () => props.timestamp)
+
 // Create the result fetch pipeline's watchers last: its getters read
 // computeds declared throughout this setup.
 startResultFetch()
@@ -1060,6 +1065,8 @@ startResultFetch()
                     </wa-button>
                     <AppTooltip deferred :for="viewInFilesButtonId">{{ $t('session.tools.viewInFiles') }}</AppTooltip>
                 </template>
+                <MessageHoverControls v-if="controls.enabled.value" :anchor="toolUseDetailsRef" :timestamp="controls.timestamp.value"
+                    :show-raw="controls.showRaw.value" :toggle-raw="controls.toggleRaw.value" :copy-source="controls.copySource.value" entry />
             </div>
         </div>
         <template v-if="isOpen || isClosing()">

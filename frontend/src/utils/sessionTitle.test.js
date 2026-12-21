@@ -3,6 +3,7 @@ import { localUiMessage, resolveUiMessage } from '../i18n/uiMessages.js'
 import assert from 'node:assert/strict'
 import { createAppI18n } from '../i18n/index.js'
 import { readFileSync } from 'node:fs'
+import { resolveTitleMode, titleModeSettings } from '../constants.js'
 import { reactive, watch, nextTick } from 'vue'
 import { getSessionCutoffMs } from './sessions.js'
 import { jsonValuesEqual } from './jsonValuesEqual.js'
@@ -43,11 +44,7 @@ function runNeedsTitle(_session, settings = enabled) {
     const code = draftTitle.slice(start, draftTitle.indexOf('\n// ', start)).replace('export function', 'function')
     new Function('useSettingsStore', 'openDialog',
         `${code}; handleDraftNeedsTitle(() => openDialog({ showHint: true }))`)(
-        () => ({
-            isTitleAutoApply: settings.titleAutoApply,
-            isTitleGenerationEnabled: settings.titleGenerationEnabled,
-            isTitleAskAfterFirstMessage: settings.titleAskAfterFirstMessage,
-        }),
+        () => ({ getTitleMode: resolveTitleMode(settings) }),
         options => calls.push(['dialog', options]),
     )
     return calls
@@ -82,8 +79,38 @@ test('the first-message prompt setting skips only the rename dialog', () => {
     assert.deepEqual(runNeedsTitle({ draft: true }, { ...manual, titleAskAfterFirstMessage: false }), [])
     // Automatic titles never open the dialog, whatever this setting says.
     assert.deepEqual(runNeedsTitle({ draft: true }, { ...enabled, titleAskAfterFirstMessage: true }), [])
-    assert.match(read('../components/app/SettingsPopover.vue'),
-        /:checked="titleAskAfterFirstMessage"[\s\S]*?>\{\{ \$t\('settings\.titles\.askAfterFirstMessage'\) \}\}<\/wa-switch>/)
+})
+
+test('all legacy title combinations resolve without rewriting saved preferences', () => {
+    for (const [titleGenerationEnabled, titleAutoApply, askOn, askOff] of [
+        [false, false, 'ask', 'message'],
+        [false, true, 'ask', 'message'],
+        [true, false, 'ask', 'message'],
+        [true, true, 'generate', 'generate'],
+    ]) {
+        const flags = { titleGenerationEnabled, titleAutoApply }
+        assert.equal(resolveTitleMode(Object.freeze({ ...flags, titleAskAfterFirstMessage: true })), askOn)
+        assert.equal(resolveTitleMode(Object.freeze({ ...flags, titleAskAfterFirstMessage: false })), askOff)
+    }
+})
+
+test('three title modes preserve existing preferences and only Ask opens Rename Session', () => {
+    for (const mode of ['generate', 'ask', 'message']) {
+        const flags = titleModeSettings(mode)
+        assert.equal(resolveTitleMode(flags), mode)
+        assert.equal(flags.titleGenerationEnabled, mode === 'generate')
+        assert.equal(flags.titleAutoApply, mode === 'generate')
+        assert.equal(runNeedsTitle({ draft: true }, flags).length, mode === 'ask' ? 1 : 0)
+        // Only these three flags can change. Fit, automatic updates, model and prompt survive.
+        assert.deepEqual(Object.keys(flags).sort(), ['titleAskAfterFirstMessage', 'titleAutoApply', 'titleGenerationEnabled'])
+    }
+    assert.equal(resolveTitleMode({}), 'ask')
+    const suggestions = titleModeSettings('ask', true)
+    assert.equal(suggestions.titleGenerationEnabled, true)
+    assert.equal(suggestions.titleAutoApply, false)
+    assert.equal(resolveTitleMode(suggestions), 'ask')
+    assert.equal(titleModeSettings('message', true).titleGenerationEnabled, false)
+    assert.equal(titleModeSettings('unknown'), null)
 })
 
 test('either disabled setting keeps the contextual rename dialog', () => {
@@ -171,10 +198,12 @@ test('dialog hint and settings label use the required automatic-title copy', () 
     assert.match(dialog, /<p v-if="automaticTitleHint" class="context-hint">\s*\{\{ \$t\('session\.rename\.automaticHint'\) \}\}\s*<\/p>/)
     const { t } = createAppI18n().global
     assert.equal(t('session.rename.automaticHint'), 'This title is automatic. Save to validate it and stop automatic updates.')
-    assert.equal(t('settings.titles.automaticTitles'), 'Title new sessions automatically')
+    assert.deepEqual(['generate', 'ask', 'message'].map(mode => t('settings.titles.mode.' + mode)),
+        ['Generate title', 'Ask', 'Use start of message'])
     assert.equal(t('settings.titles.automaticUpdates'), 'Keep automatic titles up to date')
     assert.match(read('../components/app/SettingsPopover.vue'), /:checked="titleAutoUpdate"[\s\S]*?>\{\{ \$t\('settings\.titles\.automaticUpdates'\) \}\}<\/wa-switch>/)
-    assert.match(read('../components/app/SettingsPopover.vue'), /:checked="titleAutoApply"[\s\S]*?>\{\{ \$t\('settings\.titles\.automaticTitles'\) \}\}<\/wa-switch>/)
+    assert.match(read('../components/app/SettingsPopover.vue'), /:model-value="titleMode"[\s\S]*?@update:model-value="store.setTitleMode\(\$event\)"/)
+    assert.match(read('../components/app/SettingsPopover.vue'), /v-if="titleMode === 'generate'"\s+id="title-fit-to-list"/)
     const start = dialog.indexOf('function close()')
     const close = dialog.slice(start, dialog.indexOf('/**', start))
     assert.doesNotMatch(close, /store\.|localTitle\.value\s*=/)

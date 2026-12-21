@@ -75,9 +75,14 @@ test('sparse data keeps fixed labels, measured hints, and whole-window fallback'
     recent.props.onClick()
     await nextTick()
     assert.deepEqual(f.boxes().map(node => node.props['aria-pressed']), [false, true])
+    const readings = f.quota.value.recentPaces
     f.quota.value.recentPaces = []
     await nextTick()
     assert.equal(f.find('quota-tip-pace').props.style['--pace-count'], 1)
     assert.deepEqual(f.boxes().map(node => node.props['aria-pressed']), [true])
     assert.ok(f.find('quota-tip-pace').props.style['--pace-reference'] < 1)
+    assert.equal(selection.getSelectedPace('codex', 'seven-day'), '6h')
+    f.quota.value.recentPaces = readings
+    await nextTick()
+    assert.deepEqual(f.boxes().map(node => node.props['aria-pressed']), [false, true])
 })

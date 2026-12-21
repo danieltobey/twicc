@@ -68,13 +68,13 @@ test('a send made while the list is inactive is applied on return', () => {
     const body = functionSource('handlePostResume')
     assert.match(body, /followsBottom\(\)\s+&& itemCountAtDeactivation !== null/,
         'only subagents follow the bottom on return')
-    assert.match(body, /sendAnchor\.onResume\(\)/)
+    assert.match(body, /mainChatEndFollow\.resume\(scroller\)/)
     assert.match(body, /isMainChat\.value && !sendAnchor\.isApplying\(\) && sendAnchor\.anchor\.value && !sendAnchor\.isApplied\(\)/)
     assert.match(body, /placeAtBottomOrAnchor\(\)/)
 })
 
-test('scroll events and rows changes reach the send anchor', () => {
-    assert.match(functionSource('onGapScroll'), /sendAnchor\.onScroll\(\)/)
+test('scroll events reach the end follower and row changes reach the send anchor', () => {
+    assert.match(functionSource('onGapScroll'), /mainChatEndFollow\.onScroll\(\)/)
     assert.match(source, /const snapshot = sendAnchor\.captureRows\(previous\)/)
     assert.match(source, /sendAnchor\.restoreRows\(snapshot, displayItems\.value\)/)
 })
@@ -92,12 +92,9 @@ test('the message row gets its own clamp and expansion state', () => {
     assert.match(functionSource('rowMemo'), /userMessageClamp\.isExpanded\(item\.lineNum\)/)
 })
 
-test('the VirtualScroller receives the tail and the follow switch', () => {
-    // The Ref itself: a tail change re-renders the scroller's tail element only, never this list.
-    assert.ok(source.includes(':tail-height="keyboardScroll.tailHeight"'))
-    assert.ok(source.includes(':tail-content-below="keyboardScroll.tailContentBelow"'))
+test('the transcript bounds use the actual rows and preserve the follow switch', () => {
     const template = source.slice(source.indexOf('<template>'))
-    assert.doesNotMatch(template, /tailHeight\.value/, 'the list render never reads the tail value')
+    assert.doesNotMatch(template, /:tail-(?:height|content-below)=/)
     assert.ok(source.includes(':follow-bottom="!isMainChat"'))
 })
 
@@ -122,7 +119,8 @@ test('the streaming swap restore keeps the anchor applied in the main chat', () 
 })
 
 // placeAtBottomOrAnchor, run from the real source with fakes.
-function placement({ anchor = { seq: 1 }, applied = false, scrolled = false, applying = false, result = true, during } = {}) {
+function placement({ anchor = { seq: 1 }, applied = false, scrolled = false, applying = false, result = true,
+    follow = false, state, during } = {}) {
     const calls = []
     const anchorRef = ref(anchor)
     const sendAnchor = {
@@ -130,15 +128,19 @@ function placement({ anchor = { seq: 1 }, applied = false, scrolled = false, app
         isApplying: () => applying,
         isApplied: () => applied,
         scrolledSinceApply: () => scrolled,
+        releasePlacement: () => calls.push('release placement'),
         apply: async () => { calls.push('apply'); during?.(anchorRef); return result },
     }
     const deps = {
         sendAnchor, isInitialScrolling: ref(true), props: { sessionId: 's' },
+        followMainChat: ref(follow), scrollerRef: ref(state && { getScrollState: () => state }), contentEndVisible,
+        mainChatEndFollow: { reachedEnd: () => calls.push('follow end') },
         assistantTextFollow: { onLayout: () => calls.push('check assistant text') },
         store: { endSendAnchor: id => { calls.push(`end ${id}`); anchorRef.value = null } },
         scrollToBottomUntilStable: async options => calls.push(['bottom', options]),
     }
     const api = new Function(...Object.keys(deps), `let pendingScrollToBottom = null
+        let scrollIntent = 0
         ${functionSource('placeAtBottomOrAnchor')}
         return { place: placeAtBottomOrAnchor, pending: () => pendingScrollToBottom }`)(...Object.values(deps))
     return { ...api, calls, isInitialScrolling: deps.isInitialScrolling }
@@ -169,6 +171,21 @@ test('placeAtBottomOrAnchor: an applied anchor ends the reveal', async () => {
     await v.place()
     assert.deepEqual(v.calls, ['apply', 'check assistant text'])
     assert.equal(v.isInitialScrolling.value, false)
+})
+
+test('a send at the natural end hands off to follow before acknowledgement', async () => {
+    const state = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 }
+    const short = placement({ follow: true, state })
+    await short.place()
+    assert.deepEqual(short.calls, ['apply', 'release placement', 'follow end', 'check assistant text'])
+
+    const long = placement({ follow: true, state: { ...state, scrollTop: 450 } })
+    await long.place()
+    assert.deepEqual(long.calls, ['apply', 'check assistant text'])
+
+    const moved = placement({ follow: true, state, scrolled: true })
+    await moved.place()
+    assert.deepEqual(moved.calls, ['apply', 'check assistant text'])
 })
 
 test('placeAtBottomOrAnchor: a hidden panel defers the placement and keeps the anchor', async () => {
@@ -210,7 +227,7 @@ test('main chat routes new transcript lines and stream growth to content end fol
     const calls = []
     const props = { sessionId: 's', viewActive: true }
     const sendAnchor = {
-        anchor: ref(null), isApplying: () => false, releasePlacement() {}, releaseRestingPosition() {},
+        anchor: ref(null), isApplying: () => false, releasePlacement() {},
         captureRows: () => ({}), restoreRows: () => calls.push('restore'),
     }
     const init = new Function('deps', `

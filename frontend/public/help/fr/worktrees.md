@@ -41,8 +41,19 @@ Nouvelle session. Ses fichiers restent sur le disque.
 
 Ouvrez **Worktrees** juste sous **Artefacts** dans la barre latérale de gauche.
 Choisissez un dépôt et sélectionnez **Actualiser** pour afficher la liste à jour.
-Elle comprend les copies de travail enregistrées hors de TwiCC et les projets
-archivés. Les raisons du blocage figurent sur chaque copie concernée.
+L’URL conserve le dépôt choisi. La liste comprend les copies créées hors de
+TwiCC et les projets archivés. Recherchez par branche ou chemin, filtrez par
+état ou triez par branche, état ou dernière activité de discussion visible.
+
+Les **Détails de la vérification** affichent les marqueurs d’opération Git,
+les problèmes d’inspection et un échantillon des chemins modifiés. Les
+chemins probablement générés et les données de développement locales sont
+signalés séparément. Les vérifications habituelles de suppression s’appliquent.
+
+**Discuter avec un agent** ouvre un brouillon modifiable et non envoyé pour
+un examen en lecture seule dans cette copie. TwiCC peut enregistrer une copie
+externe et demande confirmation avant de désarchiver un projet. La copie
+doit toujours exister et correspondre à la liste.
 
 Lorsque la copie est admissible, **Supprimer le worktree** affiche son chemin
 et sa branche avant la confirmation. Fermez d’abord les éditeurs et outils

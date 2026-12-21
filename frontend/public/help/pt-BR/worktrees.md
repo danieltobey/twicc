@@ -41,8 +41,19 @@ Os arquivos permanecem no disco.
 
 Abra **Worktrees** logo abaixo de **Artefatos** na barra lateral esquerda.
 Escolha um repositório e selecione **Atualizar** para ver a lista atual.
-Ela inclui as cópias de trabalho registradas fora do TwiCC e os projetos
-arquivados. As cópias bloqueadas exibem os motivos pelos quais exigem revisão.
+A URL guarda o repositório escolhido. A lista inclui cópias criadas fora do
+TwiCC e projetos arquivados. Busque por branch ou caminho, filtre por status
+ou ordene por branch, status ou última atividade de conversa visível.
+
+Abra **Detalhes da revisão** para ver marcadores de operação do Git,
+problemas de inspeção e uma amostra de caminhos alterados. Caminhos
+provavelmente gerados e dados locais de desenvolvimento são marcados
+separadamente. As verificações de remoção continuam valendo.
+
+**Conversar com o agente** abre um rascunho editável e não enviado para
+uma revisão somente leitura nessa cópia. O TwiCC pode registrar uma cópia
+externa e pede confirmação antes de desarquivar um projeto. A cópia precisa
+continuar existindo e corresponder à lista.
 
 Quando a cópia puder ser removida, **Remover worktree** exibe seu caminho e
 branch antes da confirmação. Feche primeiro os editores e as ferramentas

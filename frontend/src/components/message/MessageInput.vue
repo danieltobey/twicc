@@ -212,6 +212,14 @@ function measureSettingsSlot() {
     settingsSummaryWidth.value = Math.max(0, slot.getBoundingClientRect().width - chrome)
 }
 useResizeObserver(settingsSlotRef, measureSettingsSlot)
+
+const toolbarRef = ref(null)
+const compactFormatting = ref(false)
+useResizeObserver(toolbarRef, ([entry]) => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    compactFormatting.value = entry.contentRect.width < 24 * rem
+})
+
 const asyncQuestionSnapshot = computed(() => session.value?.provider === 'codex'
     && session.value?.type !== 'subagent' && !session.value?.parent_session_id && !isDraft.value
     ? store.getAsyncQuestionSnapshot(props.sessionId) : null)
@@ -310,6 +318,8 @@ const isTall = ref(false)
 const COLLAPSE_THRESHOLD_RATIO = 0.25
 const collapseButtonId = useId()
 const sendingLockedId = useId()
+const sendButtonId = useId()
+const sendModeIdPrefix = useId()
 let collapseResizeObserver = null
 
 // File picker popup state (@ mention)
@@ -451,9 +461,26 @@ const canChooseSendMode = computed(() => {
         && !!getProviderHelpers(session.value?.provider)?.canInterruptTurn()
 })
 const sendModes = [
-    { value: 'queue', label: 'composer.actions.sendModeQueue', icon: 'list' },
-    { value: 'interrupt', label: 'composer.actions.sendModeInterrupt', icon: 'bolt' },
+    { value: 'queue', label: 'composer.actions.sendModeQueue', action: 'composer.actions.sendQueue',
+        hint: 'composer.actions.sendQueueHint', icon: 'list', id: `${sendModeIdPrefix}-queue` },
+    { value: 'interrupt', label: 'composer.actions.sendModeInterrupt', action: 'composer.actions.sendInterrupt',
+        hint: 'composer.actions.sendInterruptHint', icon: 'bolt', id: `${sendModeIdPrefix}-interrupt` },
 ]
+const activeSendMode = computed(() => canChooseSendMode.value && !isSettingsOnlyButton.value
+    ? sendModes[settingsStore.getSendMode === 'interrupt' ? 1 : 0]
+    : null)
+const sendHintTrigger = computed(() => settingsStore.isTouchDevice ? 'focus' : 'hover focus')
+
+function onSendHintShow(event) {
+    if (!settingsStore.isTouchDevice) return
+    const anchor = event.currentTarget.anchor
+    // Tap focus should not leave a hint over the next row of controls.
+    // A keyboard attached to a touch device can still open it.
+    if (!anchor?.matches(':focus-visible') && !anchor?.shadowRoot?.activeElement?.matches(':focus-visible')) {
+        event.preventDefault()
+    }
+}
+
 function composerSendKeyMode(event) {
     return sendKeyMode({
         ctrlOrMeta: event.ctrlKey || event.metaKey,
@@ -465,9 +492,7 @@ const buttonLabel = computed(() => {
     const state = processState.value?.state
     if (state === 'starting') return t('session.process.starting')
     if (isSettingsOnlyButton.value) return t('composer.actions.applySettings')
-    if (canChooseSendMode.value) {
-        return t(settingsStore.getSendMode === 'interrupt' ? 'composer.actions.sendInterrupt' : 'composer.actions.sendQueue')
-    }
+    if (activeSendMode.value) return t(activeSendMode.value.action)
     return t('composer.actions.send')
 })
 
@@ -500,7 +525,7 @@ const placeholderText = computed(() => {
 
 // On-screen keyboards show a send arrow instead of the return key when Enter sends.
 const enterKeyHint = computed(() => composerEnterKeyHint(
-    settingsStore.isTouchDevice && settingsStore.isSendWithEnterActive,
+    settingsStore.isTouchDevice && settingsStore.isSendWithEnterActive && isShortcutEnabled(SHORTCUT.SEND),
 ))
 
 /** True while the `/`, `$`, `!` or `@` picker is open: Enter then picks an entry. */
@@ -1937,13 +1962,6 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             @dismiss="dismissAsyncQuestion"
             @keydown="onAsyncQuestionKeydown"
         />
-        <ComposerMarkdownToolbar
-            :formatted="formattedReady"
-            :busy="formattedBusy"
-            @mode="markdown.switchMode"
-            @format="markdown.format"
-            @capture-focus="markdown.captureToolbarFocus"
-        />
         <div v-if="asyncMessageReplyTarget && !sendingLocked" class="async-message-reply-target">
             <div class="async-message-reply-preview">
                 <strong>{{ $t('session.asyncMessagePins.replyingTo') }}</strong>
@@ -2052,8 +2070,16 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             @open-at="openAtFromButton"
         />
 
-        <div class="message-input-toolbar">
-            <!-- Attachments row: button on left, thumbnails on right -->
+        <div ref="toolbarRef" class="message-input-toolbar">
+            <ComposerMarkdownToolbar
+                :formatted="formattedReady"
+                :busy="formattedBusy"
+                :compact="compactFormatting"
+                @mode="markdown.switchMode"
+                @format="markdown.format"
+                @capture-focus="markdown.captureToolbarFocus"
+            />
+            <!-- Attachments button and optional count -->
             <div class="message-input-attachments">
                 <!-- Hidden file input: any file, any size (no type filter) -->
                 <input
@@ -2128,7 +2154,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                 </template>
             </div>
 
-            <div class="message-input-actions">
+            <div class="message-input-actions" :class="{ 'message-input-actions--send-mode': canChooseSendMode && !sendingLocked }">
                 <!-- Settings trigger: a chip (with the summary) + popover -->
                 <div ref="settingsSlotRef" class="settings-button-slot">
                     <wa-button
@@ -2186,36 +2212,44 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                     <wa-button
                         v-for="option in sendModes"
                         :key="option.value"
+                        :id="option.id"
                         size="small"
                         :variant="settingsStore.getSendMode === option.value ? 'brand' : 'neutral'"
                         appearance="outlined"
                         :aria-pressed="settingsStore.getSendMode === option.value"
-                        :aria-label="$t(option.label)"
-                        :title="$t(option.label)"
+                        :aria-label="$t(option.action)"
                         :disabled="sendInProgress"
                         class="send-mode-button"
                         @click="settingsStore.setSendMode(option.value)"
                     >
                         <wa-icon :name="option.icon" variant="classic"></wa-icon>
-                        <span>{{ $t(option.label) }}</span>
+                        <span aria-hidden="true">{{ $t(option.label) }}</span>
+                        <span class="wa-visually-hidden-force">{{ $t(option.action) }} {{ $t(option.hint) }}</span>
                     </wa-button>
                 </wa-button-group>
+                <template v-if="canChooseSendMode && !sendingLocked">
+                    <AppTooltip v-for="option in sendModes" :key="option.value" :for="option.id" :trigger="sendHintTrigger"
+                        class="send-mode-hint" aria-hidden="true" placement="top" force @wa-show.self="onSendHintShow">
+                        {{ $t(option.hint) }}
+                    </AppTooltip>
+                </template>
                 <!-- Send / Update button: dynamically labeled based on state.
                      A pending request replaces it with the paused indicator. Session
                      preparation keeps it visible but disabled. -->
                 <wa-button
                     v-if="!sendingLocked || sendingLockedPresentation === 'disabled'"
-                    :id="sendingLocked ? sendingLockedId : undefined"
+                    :id="sendingLocked ? sendingLockedId : sendButtonId"
                     variant="brand"
                     :disabled="sendInProgress || sendingLocked || isDisabled || attachmentsBlockSend || !asyncQuestionSendClassification.canSend"
                     :aria-label="buttonLabel"
-                    :title="buttonLabel"
+                    :title="activeSendMode && !sendingLocked ? undefined : buttonLabel"
                     @click="handleSend()"
                     size="small"
                     class="send-button"
                 >
                     <wa-icon :name="buttonIcon" variant="classic"></wa-icon>
-                    <span>{{ buttonLabel }}</span>
+                    <span :aria-hidden="activeSendMode && !sendingLocked ? 'true' : undefined">{{ buttonLabel }}</span>
+                    <span v-if="activeSendMode && !sendingLocked" class="wa-visually-hidden-force">{{ buttonLabel }} {{ $t(activeSendMode.hint) }}</span>
                 </wa-button>
                 <!-- Sending paused: shown in place of Send while a pending request
                      occupies the footer. The composer stays fully usable for
@@ -2225,6 +2259,10 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                     <span>{{ $t('composer.status.sendingPaused') }}</span>
                 </div>
                 <AppTooltip v-if="sendingLocked" :for="sendingLockedId">{{ sendingLockedReason || $t('composer.status.answerToSend') }}</AppTooltip>
+                <AppTooltip v-if="activeSendMode && !sendingLocked" :for="sendButtonId" :trigger="sendHintTrigger"
+                    class="send-mode-hint" aria-hidden="true" placement="top" force @wa-show.self="onSendHintShow">
+                    {{ $t(activeSendMode.hint) }}
+                </AppTooltip>
             </div>
         </div>
 
@@ -2432,9 +2470,9 @@ wa-textarea.composer-raw-editor::part(textarea) {
 
 .message-input-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--wa-space-s);
+    gap: var(--wa-space-2xs) var(--wa-space-xs);
 }
 
 /* Clear the toolbar's bottom-left only while the floating reopen button is visible. The
@@ -2547,8 +2585,8 @@ body.sidebar-toggle-floating .message-input-toolbar {
 .message-input-actions {
     display: flex;
     gap: var(--wa-space-s);
-    flex-shrink: 1;
-    flex-grow: 1;
+    /* Give the settings, send modes and Send room to wrap together. */
+    flex: 1 0 min(100%, 15rem);
     min-width: 0;
     align-items: center;
     justify-content: flex-end;
@@ -2563,9 +2601,7 @@ body.sidebar-toggle-floating .message-input-toolbar {
         }
     }
 
-    /* The group must not shrink below its content: wa-button-group wraps its
-       buttons (flex-wrap) and would split the arrow from the main button. The
-       arrow button always shows its icon (it has no label). */
+    /* Keep the two mode choices together when the actions row wraps. */
     .send-mode-group {
         flex-shrink: 0;
     }
@@ -2573,6 +2609,20 @@ body.sidebar-toggle-floating .message-input-toolbar {
     .send-mode-button[aria-pressed='true']::part(base) {
         background-color: var(--wa-color-brand-fill-quiet);
     }
+}
+
+.message-input-actions--send-mode {
+    flex-wrap: wrap;
+
+    .settings-button-slot {
+        flex-basis: 3rem;
+    }
+}
+
+.send-mode-hint,
+.send-mode-hint::part(base__popup),
+.send-mode-hint::part(body) {
+    pointer-events: none;
 }
 
 /* "Sending paused" indicator shown in place of the Send button while a pending
@@ -2622,6 +2672,27 @@ body.sidebar-toggle-floating .message-input-toolbar {
             .send-button:not([disabled]):hover > wa-icon {
                 translate: 0 calc(-0.125rem * var(--motion-amount));
             }
+        }
+    }
+
+    /* The send modes need text on touch screens, where the icons cannot
+       explain which action keeps the current turn running. */
+    .message-input-actions.message-input-actions--send-mode {
+        .send-mode-group, .send-button {
+            max-width: 100%;
+        }
+
+        .send-button, .send-mode-button {
+            &::part(base) {
+                padding-inline: var(--wa-space-xs);
+                height: auto;
+                min-height: var(--wa-form-control-height);
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            wa-icon { display: none; }
+            & > span { display: inline-block; }
         }
     }
 }

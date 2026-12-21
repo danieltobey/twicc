@@ -203,6 +203,21 @@ export const SYNCED_SETTINGS_KEYS = new Set([
     'projectlessTrustByDefault',
 ])
 
+// Read the existing synced flags without migrating or overwriting older clients' settings.
+export function resolveTitleMode({ titleGenerationEnabled, titleAutoApply, titleAskAfterFirstMessage }) {
+    if (titleGenerationEnabled && titleAutoApply) return 'generate'
+    return titleAskAfterFirstMessage === false ? 'message' : 'ask'
+}
+
+export function titleModeSettings(mode, suggest = false) {
+    if (!['generate', 'ask', 'message'].includes(mode)) return null
+    return {
+        titleGenerationEnabled: mode === 'generate' || (mode === 'ask' && suggest === true),
+        titleAutoApply: mode === 'generate',
+        titleAskAfterFirstMessage: mode !== 'message',
+    }
+}
+
 export const TITLE_SUGGESTION_MODEL = Object.freeze({
     PROVIDER: 'provider',
     HAIKU: 'haiku',

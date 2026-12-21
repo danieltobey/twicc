@@ -13,7 +13,6 @@ function setup(t, top, followsBottom = () => true, followContentEnd) {
     })
     const viewport = Object.assign(new EventTarget(), { height: 900, scale: 1, offsetTop: 0 })
     win.visualViewport = viewport
-    let scroll
     let revision = 0
     let released = false
     const observed = ref(500)
@@ -22,7 +21,7 @@ function setup(t, top, followsBottom = () => true, followContentEnd) {
         clientHeight: 500, clientTop: 0, scrollTop: top, getBoundingClientRect: () => ({ top: 50 }),
     })
     // 20px of real end padding is outside the virtual rows.
-    Object.defineProperty(el, 'scrollHeight', { get: () => 2020 + (scroll?.tailHeight.value ?? 0) })
+    el.scrollHeight = 2020
     const scroller = {
         $el: el, positions: [{ key: 1, top: 0, height: 2000 }], totalHeight: 2000,
         get observedClientHeight() { return observed.value },
@@ -34,13 +33,13 @@ function setup(t, top, followsBottom = () => true, followContentEnd) {
         },
     }
     const sendAnchor = {
-        anchor: ref(null), tailHeight: ref(0), tailContentBelow: ref(null),
-        releasePlacement() { released = true }, releaseRestingPosition() {},
+        anchor: ref(null),
+        releasePlacement() { released = true },
         isApplying: () => false, scrolledSinceApply: () => released,
     }
     const scope = effectScope()
     t.after(() => scope.stop())
-    scroll = scope.run(() => useChatKeyboardScroll({ scrollerRef: shallowRef(scroller), sessionId: ref('a'),
+    const scroll = scope.run(() => useChatKeyboardScroll({ scrollerRef: shallowRef(scroller), sessionId: ref('a'),
         active: ref(true), sendAnchor, followsBottom, followContentEnd, onSettled() {} }))
     function resize(height) {
         win.innerHeight += height - el.clientHeight
@@ -78,7 +77,7 @@ test('the exact bottom follows the keyboard in normal mode', async t => {
     assert.equal(f.el.scrollTop, 1520)
 })
 
-test('anchor mode preserves the first visible line even at the exact bottom', async t => {
+test('anchor mode keeps the first visible line where it fits and caps it at the end', async t => {
     const f = setup(t, 1520, () => false)
     f.resize(250)
     await f.settle()
@@ -92,7 +91,7 @@ test('anchor mode preserves the first visible line even at the exact bottom', as
     f.readAt(1770) // The reader reaches the bottom with the keyboard open.
     f.resize(500)
     await f.settle()
-    assert.equal(f.el.scrollTop, 1770)
+    assert.equal(f.el.scrollTop, 1520)
 })
 
 test('keyboard layout leaves an owned content end to the main chat follow', async t => {
@@ -105,7 +104,7 @@ test('keyboard layout leaves an owned content end to the main chat follow', asyn
     assert.equal(f.scroll.isRestoring(), false)
 })
 
-test('closing preserves the latest reading position even just above the bottom', async t => {
+test('closing caps an unreachable reading position at the end', async t => {
     const f = setup(t, 900)
     f.resize(250)
     await f.settle()
@@ -113,10 +112,8 @@ test('closing preserves the latest reading position even just above the bottom',
     f.readAt(1760)
     f.resize(500)
     await f.settle()
-    assert.equal(f.el.scrollTop, 1760)
-    assert.ok(f.scroll.tailHeight.value > 0)
-    f.readAt(1000)
-    assert.equal(f.scroll.tailHeight.value, 0)
+    assert.equal(f.el.scrollTop, 1520)
+    assert.equal(f.el.scrollHeight, 2020)
 })
 
 test('a gesture during a resize takes ownership immediately', async t => {

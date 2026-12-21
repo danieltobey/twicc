@@ -125,6 +125,8 @@ const props = defineProps({
         default: false
     },
     overlayMessageControls: { type: Boolean, default: false },
+    insideThinkingGroup: Boolean,
+    timestamp: { type: String, default: null },
     // Height budget for a user bubble in the experimental chat mode.
     clampMaxHeight: { type: Number, default: null },
     clampExpanded: { type: Boolean, default: false },
@@ -292,7 +294,8 @@ const isEffectiveDebug = computed(() => dataStore.getEffectiveDisplayMode(props.
 provide('markdownToolbarEnabled', computed(() => !isEffectiveDebug.value))
 provide('transcriptMessageControls', {
     enabled: computed(() => props.overlayMessageControls),
-    timestamp: computed(() => props.content?.timestamp ?? null),
+    insideThinkingGroup: computed(() => props.insideThinkingGroup),
+    timestamp: computed(() => props.content?.timestamp ?? props.timestamp),
     assistantPresentation,
 })
 
@@ -313,7 +316,7 @@ const isBackgroundWorkStatus = computed(() => props.syntheticKind === SYNTHETIC_
 // the block shows its own time instead (markLiveTimestampAnchor). A streaming
 // block counts as a message: it shows the time its stream started.
 const showTimestamp = computed(() =>
-    !props.overlayMessageControls && settingsStore.areMessageTimestampsShown
+    !props.overlayMessageControls && !props.insideThinkingGroup && settingsStore.areMessageTimestampsShown
     && (props.isBlockEnd || props.isLiveTimestampAnchor)
     && (!props.content?.syntheticKind || props.content.syntheticKind === SYNTHETIC_ITEM.STREAMING_BLOCK.kind)
     && !!props.content?.timestamp

@@ -40,9 +40,20 @@ In beiden Fällen kannst du sofort eine Entwurfssitzung im neuen Worktree starte
 
 Öffne **Worktrees** direkt unter **Artefakte** in der linken Seitenleiste.
 Wähle ein Repository und dann **Aktualisieren**, um die aktuelle Liste
-anzuzeigen. Sie enthält auch außerhalb von TwiCC erstellte, registrierte
-Checkouts und archivierte Projekte. Bei blockierten Checkouts stehen die
-Gründe in der Liste.
+anzuzeigen. Das Repository bleibt in der URL erhalten. Die Liste enthält
+auch außerhalb von TwiCC erstellte Arbeitskopien und archivierte Projekte.
+Suche nach Branch oder Pfad, filtere nach Status oder sortiere nach Branch,
+Status oder letzter sichtbarer Chataktivität.
+
+Unter **Prüfdetails** findest du Git-Vorgangsmarkierungen, Prüfprobleme und
+eine Auswahl geänderter Pfade. Wahrscheinlich generierte Pfade und lokale
+Entwicklungsdaten sind getrennt gekennzeichnet. Die üblichen Schutzprüfungen
+für das Entfernen gelten weiterhin.
+
+**Mit Agent besprechen** öffnet einen bearbeitbaren, ungesendeten Entwurf
+für eine reine Leseprüfung in dieser Arbeitskopie. TwiCC kann eine externe
+Arbeitskopie registrieren und fragt vor dem Aufheben einer Archivierung nach.
+Die Arbeitskopie muss weiterhin vorhanden sein und zur Liste passen.
 
 Bei einem geeigneten Checkout zeigt **Worktree entfernen** vor dem Bestätigen
 Pfad und Branch an. Schließe zuerst externe Editoren oder Werkzeuge, die den

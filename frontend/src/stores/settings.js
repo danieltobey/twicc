@@ -12,6 +12,8 @@ import {
     COLOR_SCHEME,
     SESSION_TIME_FORMAT,
     SYNCED_SETTINGS_KEYS,
+    resolveTitleMode,
+    titleModeSettings,
     resolveTitleSuggestionModel,
     resolveEffectiveTitleSuggestionModel,
 } from '../constants'
@@ -426,7 +428,7 @@ export const useSettingsStore = defineStore('settings', {
         isTitleAutoUpdate: (state) => state.titleAutoUpdate,
         isTitleFitToList: (state) => state.titleFitToList === true,
         isTitleFitToListActive: (state) => state.titleGenerationEnabled && state.titleAutoApply && state.titleFitToList === true,
-        isTitleAskAfterFirstMessage: (state) => state.titleAskAfterFirstMessage,
+        getTitleMode: (state) => resolveTitleMode(state),
         getTitleSuggestionModel: (state) => resolveTitleSuggestionModel(state.titleSuggestionModel),
         /**
          * The title model actually in use: the stored one, unless its provider
@@ -634,24 +636,10 @@ export const useSettingsStore = defineStore('settings', {
             }
         },
 
-        /**
-         * Toggle title generation enabled/disabled.
-         * @param {boolean} enabled
-         */
-        setTitleGenerationEnabled(enabled) {
-            if (SETTINGS_VALIDATORS.titleGenerationEnabled(enabled)) {
-                this.titleGenerationEnabled = enabled
-            }
-        },
-
-        /**
-         * Toggle title auto-apply enabled/disabled.
-         * @param {boolean} enabled
-         */
-        setTitleAutoApply(enabled) {
-            if (SETTINGS_VALIDATORS.titleAutoApply(enabled)) {
-                this.titleAutoApply = enabled
-            }
+        // Update the three flags together so sync never sees an intermediate mode.
+        setTitleMode(mode, suggest = false) {
+            const values = titleModeSettings(mode, suggest)
+            if (values) this.$patch(values)
         },
 
         /**
@@ -666,16 +654,6 @@ export const useSettingsStore = defineStore('settings', {
 
         setTitleFitToList(enabled) {
             if (SETTINGS_VALIDATORS.titleFitToList(enabled)) this.titleFitToList = enabled
-        },
-
-        /**
-         * Toggle the rename dialog opened after the first message of a new session.
-         * @param {boolean} enabled
-         */
-        setTitleAskAfterFirstMessage(enabled) {
-            if (SETTINGS_VALIDATORS.titleAskAfterFirstMessage(enabled)) {
-                this.titleAskAfterFirstMessage = enabled
-            }
         },
 
         /**

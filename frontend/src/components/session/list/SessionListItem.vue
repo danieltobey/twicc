@@ -1059,6 +1059,7 @@ function handleMenuSelect(event) {
             class="session-archive-button"
             :aria-label="archiveButtonLabel"
             @click="handleArchiveButtonClick"
+            @keydown.enter.stop
             @mousedown.stop
         >
             <wa-icon :name="session.archived ? 'box-open' : 'box-archive'"></wa-icon>

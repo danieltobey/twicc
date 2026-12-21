@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 27. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F53 implemented.**
+Status: **revision 28. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F53 implemented. F54 approved for a follow-up release. F55 implemented.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -10,9 +10,9 @@ Move the local patches made to the installed TwiCC 1.99.1 (edited build output i
 `~/.local/share/uv/tools/twicc/.../static/frontend`) into proper source changes on
 a fork. Two payoffs:
 
-1. **Upgrades:** rebase our branch on the new upstream tag and reinstall, instead
+1. **Upgrades:** integrate the new upstream tag on a short-lived branch and reinstall, instead
    of hand-patching minified files after every upgrade.
-2. **PRs:** each feature lives on its own branch so the useful ones can go upstream.
+2. **PRs:** export useful changes on separate upstream review branches.
 
 ## Repository layout
 
@@ -20,11 +20,17 @@ a fork. Two payoffs:
 - Local checkout: `~/Documents/AI Work/Coding/TwiCC`.
 - Branches:
   - `main`: mirror of `upstream/main`. Never commit to it.
-  - `feat/<name>`: one per feature below, branched from the upstream tag. PR candidates
-    contain only upstream-ready code (no fork docs).
-  - `daniel`: what is installed. Upstream tag + all feature branches merged + this
-    spec and `CLAUDE.local.md` (fork notes; git-ignored upstream, so force-added
-    only on this branch).
+  - `daniel`: the default branch of the fork and its single releasable
+    branch. Follow GitHub Flow with a local review before merging.
+  - Start short-lived `feature/*` or `fix/*` branches from current `daniel`.
+    Review each requested change and its tests against the agreed spec.
+    Merge verified changes into `daniel`, push, and verify the remote
+    contains the merged commit before scheduling its build. Remove merged
+    temporary branches. Keep an unfinished feature listed explicitly.
+  - Upstream PRs are separate exports against upstream without fork-only
+    code or docs. Apply approved changes from PR review back to a short-lived
+    fork branch and verify the feature in the release, including any adaptations.
+    A screenshot or a passing test on an export alone does not establish delivery.
 - Upstream conventions apply: Conventional Commits with a body, i18n for all UI text
   (English catalog; other locales fall back to English unless we add them), tests
   where tricky, no CHANGELOG edits unless asked.
@@ -59,6 +65,7 @@ Two separate settings, both synced, both default off (upstream behaviour):
 - The composer hint and Settings › Shortcuts show the active behaviour ("↵ to send,
   Shift↵ for a new line" vs "Ctrl↵ or Meta↵ to send"); on touch devices the hint is
   unchanged (it shows no key hints today).
+- Advertise Send on the touch keyboard only when its Send shortcut is actually enabled. Place keyboard shortcut hints with the keyboard switch.
 - Verification adds a real-phone check: arrow shown/hidden per setting, Enter sends
   or adds a line accordingly.
 
@@ -105,7 +112,7 @@ open an issue first).
   the existing confirmation when crons or background shells are running).
   The row button tooltip and accessible name always say **Archive** or
   **Unarchive**. Keep process details in the menu and confirmations.
-- Clicking it never opens the session or starts a drag.
+- Clicking it never opens the session or starts a drag. Enter on the focused button must activate it without triggering list navigation.
 - When the open chat is archived, open the next visible unarchived chat in
   the current sidebar order. At the end, use the nearest preceding visible
   unarchived chat. If the archived chat was hidden by a filter or collapsed
@@ -305,7 +312,11 @@ their bars for consistency."
   (e.g. "Not started"). The detailed gauge has no hover text. F18 covers sidebar hover.
 - **Pace selection.** Each F13 bar is a button. The selected bar has a distinct border and its
   rate drives the strip's gauge. Default "Quota Window". The choice is shared by popovers
-  for the same provider and period and kept while the page is open. **Each provider and
+  for the same provider and period. Remember it on this device across page
+  reloads and browser or TwiCC restarts. Keep the saved choice when a
+  measure is temporarily unavailable and restore it when data returns.
+  Verify independent choices, missing data and invalid or unavailable storage
+  on desktop and mobile. **Each provider and
   period has its own selection** (Daniel, 2026-12-15). **It also drives the
   mini panel's gauges** (F18), row by row: each recent selection shows that row's own
   rate; a row without a real recent measure falls back to its whole-window pace (Daniel, 2026-12-15).
@@ -423,13 +434,15 @@ end of the chat is visible in the chat window."
 - **The rule:** the chat scrolls for a new message (the one he sends, or one that arrives) **only if
   the end of the chat is visible in the chat window** at that moment ("visible" = within a few pixels of
   the very bottom, as the existing at-bottom test). If he is reading higher up, nothing moves.
-- When the end is visible, sending places the sent message in the upper half of the view as before.
+- When the end is visible, sending scrolls no farther than the actual message end.
+  Remove the extra half-window of scrollable blank space. Short messages stay at
+  the bottom in a full chat. Preserve normal edge padding and allow a long message
+  to show its beginning. Check wheel, touch, End, resize, switching and streaming.
   When the end was visible before a received message, jump directly to the new
   bottom. Keep following continuously across rapid messages, streaming text,
   tool rows, delayed measurements and changes to the visible chat height.
   Content growth and the program's own scroll adjustments must never cancel
-  follow. Use the actual end of the messages, including when a send added
-  temporary space below them. Scrolling up stops the follow
+  follow. Use the actual end of the messages. Scrolling up stops the follow
   immediately. Returning to the end allows the next update to follow again (Q7).
 - Keep a separate follow flag for each main chat while switching chats.
   Scrolling up to read clears it. Reaching the actual message end sets it.
@@ -553,28 +566,33 @@ box. The entire claude state window can be removed. Remove the redundant Archive
 
 *Built on `feat/header-cleanup-impl`. All three labels share the single-line header; in the stacked header, the title fills its row and the folder and branch share theirs.*
 
-### F28. Queue Send and Interrupt Send *(fork)* — approved 2026-12-15
+### F28. Send at next step and Interrupt & send *(fork)* — approved 2026-12-15
+
+Use **Send at next step** and **Interrupt & send** as the user-facing
+names for the following existing modes. Provide localized hover and focus
+hints explaining that the first keeps the current turn running while the
+second stops it before delivery. Keep both usable on narrow screens.
+Preserve the preference, shortcuts and provider dispatch behaviour.
 
 Daniel, 2026-12-15: "Let's add queued send and interrupt send as options. By default, pressing enter
 will queue a message. There will be two Send buttons - Queue Send and Interrupt Send. A toggle between
 them lets you choose what you're doing."
 
 - While the agent is **working** (a turn is running), sending has two modes:
-  - **Queue Send:** today's behaviour. The message is handed to the agent and reaches it as soon as
+  - **Send at next step:** The message is handed to the agent and reaches it as soon as
     possible (between its steps); the running turn is not interrupted.
-  - **Interrupt Send:** first interrupts the running turn (exactly what the Interrupt button does),
+  - **Interrupt & send:** first interrupts the running turn (exactly what the Interrupt button does),
     then sends the message so the agent answers it next.
-- **The toggle:** a two-position switch next to the Send button, "Queue" | "Interrupt". The
-  Send button is labelled with the chosen mode ("Queue Send" / "Interrupt Send") and does that mode.
-  The choice is remembered per device (a local setting); **Queue is the default**.
+- **The toggle:** a two-position switch next to the Send button. The
+  Send button reflects and uses the chosen mode.
+  The choice is remembered per device (a local setting); **Send at next step is the default**.
 - **Enter** sends in the chosen mode when Send with Enter (F1) is enabled, so by default
   Enter queues. Ctrl/Cmd+Enter then sends in the **other** mode. With Send with Enter
   disabled, Ctrl/Cmd+Enter is the only send shortcut and uses the chosen mode (Q10).
 - When the agent is **not working** (idle, starting, a draft) there is nothing to queue or interrupt: the
   toggle is hidden, the button is the plain Send as today.
 - The working-state placeholder names the keys and their actions directly, with the platform's
-  primary modifier. The default on PC is "Enter queues a message, Ctrl+Enter interrupts the
-  agent first." With the End setting on, append the F22 hint.
+  primary modifier. The default on PC uses Enter for the next step and Ctrl+Enter to interrupt and send. With the End setting on, append the F22 hint.
 - Failure: if the interrupt cannot be delivered, the message is **not** sent and the draft is kept,
   with the same error display as a failed send. The composer waits up to 10 seconds for the agent
   to return to its ready state before sending.
@@ -595,13 +613,19 @@ near the column edge, where the width adjuster can intercept the pointer.
   second. On touch devices the controls are available without hovering and a tap
   on the time shows the same detail. Keep the controls keyboard-accessible.
 - **Show Markdown** switches the message to its raw Markdown. The same button
-  switches back to the rendered message. The hover control has no copy, speech
-  or summary buttons. This applies to text messages in the session transcript.
+  switches back to the rendered message. Keep existing Copy actions on bodies that already support them.
+  Do not add speech or summary actions to these controls. This applies to text messages in the session transcript.
 - Place the controls to the right of the centered chat column, aligned with the
   message's first line. Reserve space on both sides at maximum width so the chat
   remains centered and the controls remain visible. On narrow panels, keep the
   controls within the available panel. Align them to the left of their column,
   with no background rectangle. They use no transcript height.
+- Apply the same right-column overlay independently to each visible entry
+  inside an expanded Thinking group. Show that entry’s own time where
+  supplied, and the usual actions applicable to that content, including
+  Show Markdown for Markdown bodies. Preserve the individual disclosure
+  states and lazy rendering. Avoid duplicate overlays. Verify tool,
+  thinking and subagent rows, hover, focus and narrow touch layouts.
 - Hide persistent times beneath messages in the app transcript. The overlay
   is the only place that shows a message's send time. The existing display
   setting still controls day separators and timeline event times. No new setting.
@@ -661,6 +685,11 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Timed notifications show the remaining seconds on Dismiss. Hovering a notification
   cancels its automatic dismissal and removes the countdown. Dismiss retains the
   width of its initial countdown label as seconds tick down and after hover.
+  Use the existing colored notification bar to show remaining time,
+  shrinking from full to empty on the same deadline as automatic dismissal.
+  Leave a static accent when untimed or cancelled. Preserve touch behavior,
+  manual dismissal and reduced-motion support. Verify timed and untimed
+  notifications on desktop and mobile.
 
 ### F36. Session rows and message controls — requested 2026-12-15
 
@@ -992,6 +1021,9 @@ Daniel declined estimated per-chat credit and quota usage.
 
 The Raw and Formatted composer modes, toolbar, source preservation and
 verification are specified in [Markdown editing in the chat composer](2026-12-16-composer-markdown-design.md).
+Place the mode switch and formatting bar below the editor alongside the
+other composer controls. Use the existing overflow menu and wrap when
+necessary to keep Send and formatting actions reachable on small screens.
 Raw uses the app's monospace code font. Formatted retains its styled typography.
 Both modes continue lists and exit or outdent empty items with Enter when it
 inserts a newline. When Enter sends, Shift+Enter handles list continuation.
@@ -1028,6 +1060,11 @@ visible copy inside a collapsed tool group, leaving the user unaware of it.
    neither ends the turn nor creates a pending approval. A delivery receipt
    or silence never grants permission. Existing blocking requests and
    structured question widgets retain their behavior.
+   Render question body Markdown in the pinned panel and interactive
+   question forms for both providers. Support emphasis, lists, code and
+   tables using the existing safe renderer. Keep controls reachable on
+   narrow screens, preserve exact source in replies and leave answer
+   values and option identities unchanged.
 6. Approved 2026-12-20. Give the running agent a way to list unresolved
    asynchronous messages in its own chat and explicitly resolve an exact call
    ID after a clear ordinary user answer. Ambiguous replies leave pins open.
@@ -1127,6 +1164,49 @@ Verified in isolated Chromium using simulated provider data on desktop and
 at 360px with touch emulation. Checked the usage ratio on hover, focus and
 tap, localized numbers, keyboard and touch Discard, draft sends, compatible
 and forced sizes, loading, active-turn deferral and approval locks.
+
+### F55. Notification panel — implemented 2026-12-20
+
+1. Add a bell and unread count in the left rail. Open a panel on desktop
+   and a touch-friendly panel on mobile. Keep the latest 50 in-app
+   notifications, newest first, across navigation in this tab until reload.
+   Show time, a safe localized summary and a link to the chat when applicable.
+   Respect mute and visibility. Exclude tips and OS-only alerts.
+2. Mark the displayed batch read when the user enters the panel by pointer,
+   focus or tap. Mark one notification when addressed directly, and all
+   related entries when visiting its chat. Timed dismissal leaves it unread.
+   Keep read items accessible. Never accept requests or change chat read
+   state as a side effect of reading a notification.
+3. Test keyboard and touch, expiry, new arrivals, hidden chats and routing.
+   Capture desktop and mobile comparisons including Notification settings.
+
+### F54. Continue a chat with another provider — approved for follow-up release 2026-12-20
+
+A quota stop or expired subscription may leave a task unfinished. Existing
+provider conversations have separate identities and cannot be reassigned.
+
+1. Offer **Continue with Claude** or **Continue with Codex** from the chat
+   menu and quota-stop notice when the other provider is available. Open
+   a linked, editable draft without contacting either provider. Keep the
+   original chat, history, draft and messages intact.
+2. Use the same verified working directory and current files. Show the
+   target provider, path, link to the source and what text would be sent.
+   Prepare the latest request and bounded recent visible conversation
+   locally, with role labels, a source line boundary and clear omissions.
+   Aim for 12,000 characters of excerpts. No automatic file, attachment,
+   tool log, private reasoning or hidden chat transfer. Let users edit or
+   remove excerpts. Explain that sending shares the reviewed text with
+   the other provider and consumes its quota. No extra summarizer call.
+3. Use the target's own settings, trust and approvals. Never transfer
+   running processes, queues, permissions or pending tool requests.
+   Recheck the source and directory on Send. Block concurrent takeover
+   during active work. Confirm pausing a scheduled quota retry before
+   dispatch so the original agent cannot resume unexpectedly. Preserve
+   recovery options if dispatch fails. Cancel before Send leaves the
+   original retry intact.
+4. Check both directions with unavailable source credentials, draft
+   preservation, missing history, stale paths, quota reset races and
+   failed sends. Capture desktop and mobile views. No new setting.
 
 ### F53. Fit automatic titles to the chat list *(fork)* — implemented 2026-12-20
 
@@ -1233,6 +1313,41 @@ clean or process filters block inspection. The last check cannot exclude
 a subsequent external filesystem change. The desktop and mobile dialogs
 were tested in Chromium using simulated repository and chat data.
 
+#### F51 revision. Full Worktrees page and discussion drafts — implemented 2026-12-20
+
+The first dialog was cramped and hid why the entire list could be blocked.
+On 2026-12-20 a Git-only snapshot of 29 linked TwiCC checkouts found 15
+with only ignored dependency, cache or build paths, nine with ignored dev
+data, three with tracked changes and ignored files, one detached and one
+with a rebase marker. These are inspection results, not deletion approvals.
+
+1. Replace the inventory dialog with a full Worktrees route directly below
+   Artifacts. Keep the selected repository in the URL, support Back and
+   refresh, and preserve the main navigation. Use desktop columns and
+   mobile cards with wrapping paths. Keep confirmation in a small dialog.
+2. Show totals and clickable filters for all, ready to remove, review and
+   in use. Search branch and path. Sort by status, branch or last visible
+   chat activity. Label unknown dates explicitly. Keep branch, path,
+   creator, linked chats, active use and blockers visible. Show archive
+   status. Preserve hidden-chat privacy.
+3. Expand each entry to review the checks and sample relative paths for
+   tracked, untracked and ignored changes. Separate likely generated
+   paths from local development data and unknown files. Show the actual
+   Git operation marker and distinguish failed inspection or timeouts
+   from detected activity. No file content or recursive size scans.
+   Classifications help prioritize review. Keep F51 removal checks intact.
+4. **Discuss with agent** opens an unsent, editable draft in that exact
+   linked checkout with its branch, path and review reasons and a request
+   to assess cleanup without changing files. Allow discussion even if
+   removal is blocked. Verify identity and project trust. Register an
+   external worktree when requested, disclose and confirm unarchiving
+   before changing archived projects. A missing or replaced checkout
+   cannot start a draft. Never substitute the parent, create an empty
+   directory, launch an agent or send the draft automatically.
+5. No new setting. Verify filters, Back, refresh, stale checks, guarded
+   confirmation, draft working directory and cancellation with disposable
+   Git repositories. Capture the dialog and page on desktop and mobile.
+
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
 Daniel, 2026-12-15: "You should be able to widen the chat to the full width of the page.
@@ -1288,13 +1403,18 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
   the model name is cut.
 - The effort slider itself is unchanged.
 
-### F4. No title prompt after the first message *(PR)* — Daniel chose option b
+### F4. Choose how to name new chats *(PR)* — revised 2026-12-20
 
-- Today, with AI titles off, a "rename this session" dialog opens after the first
-  message. New setting **Settings › Title suggestion: "Ask for a title after the first message"**,
-  default on (upstream behaviour); ours off. Off: no dialog; the session keeps its
-  automatic first-message title and can still be renamed any time. AI title
-  generation stays off for us (no extra model calls).
+1. Use the approved F4 review selector in Settings › Title suggestion.
+   Choose **Generate title**, **Ask**, or **Use start of message**.
+   The last choice uses the beginning of the first message without a prompt.
+2. Preserve effective existing choices without a migration or writes on load.
+   Keep manual rename available and offer optional suggestions in Ask.
+   Keep automatic updates and F53 Fit titles to chat list under Generate,
+   retaining those preferences across mode changes. No change to stored
+   model, prompt, defaults or provider routing.
+3. Verify all three modes, existing preference combinations, suggestion and
+   Fit behaviour, keyboard and touch, and desktop/mobile settings captures.
 
 ### Not in source (stays local config)
 
@@ -1303,17 +1423,51 @@ and `~/.twicc/.env`). Untouched.
 
 ## Install and upgrade
 
-- Install: build from the `daniel` branch with upstream's release build
+- Install: build and test a candidate on a short-lived branch, merge it into
+  `daniel` and install its wheel. Build with upstream's release build
   (`npm ci && npm run build` in `frontend/`, then wheel) and
   `uv tool install --force <wheel>`; restart the `twicc` user service. Hashed asset
   names change on every build, so the browser cache problem goes away.
 - Before installing, a backup of the current uv tool dir (rollback = reinstall 1.99.1
   from PyPI, which brings back the stock UI).
-- Upgrade: `git fetch upstream --tags`, rebase each `feat/*` onto the new tag, rebuild
-  `daniel`, reinstall. Conflicts are handled per feature.
+- Upgrade: `git fetch upstream --tags`, integrate the new tag on a short-lived branch,
+  resolve conflicts per feature, verify and promote as above.
 - `npm ci` in `frontend/`: approved by Daniel 2026-12-15 (done).
 
 ## Verification
+
+### Revision 28
+
+- F1, F3, F4. In isolated Chromium, the touch Enter hint follows the active
+  shortcut and Enter activates the focused Archive button. All eight saved
+  title preference combinations map to the expected selection. Changing
+  modes preserves manual rename, Fit, updates, prompt and model.
+- F20. Tested all four pace choices through actual browser relaunch and
+  missing-data recovery in isolated desktop and touch profiles.
+- F23. Short and long sends stop at the native bottom without extra space.
+  Both providers passed simulated acknowledgement, first reply, manual
+  scrolling and switching. The exact inactive-reader clamp has unit
+  coverage only in this revision.
+- F28, F29. Desktop and touch checks covered the two send actions,
+  keyboard shortcuts, interrupt timeout, narrow German labels, and
+  individual times and Markdown controls inside expanded Thinking groups.
+  The existing touch button accessibility tree exposed action names
+  and help, but did not report the selected state.
+- F35, F47, F48. Timed bars follow Dismiss, formatting controls sit below
+  both editors, and formatted questions preserve raw reply and form values.
+  Browser checks used simulated provider traffic on desktop and touch.
+- F51. Verified Git diagnostics and discussion identity using disposable
+  repositories. In isolated Chromium, status filters, sorting, removal
+  conflicts, archived consent and external trust produced the expected
+  views. Discussion drafts stayed unsent in the selected checkout.
+
+- F55. Verified desktop, touch and short-height views, unread counts after
+  expiry, panel entry, chat visits, visibility changes, the 50-entry limit
+  and clearing on reload. Unknown raw alerts use generic summaries.
+- Integration passed 7,492 frontend tests and 634 targeted backend tests.
+  The production browser bundles and wheel were built and checked.
+
+### Earlier checks
 
 - For each visible feature, provide matched before and after screenshots
   on both desktop and mobile. Use the same view, theme and sample data for
@@ -1416,3 +1570,11 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q25~~ Include all recognized desktop and browser interactions (F52).
 - ~~Q26~~ Approved F52 with browser-delivered desktop alerts and per-device opt-in.
 - ~~Q27~~ Approved F53. Use the chat-list title width and regular generation below 16 characters or without a reliable measurement.
+
+- ~~Q28~~ Approved the full F51 page, review filters and unsent discussion draft. Keep removal blocked for ignored files.
+- ~~Q29~~ Approved F54 for a follow-up release with reviewed context and a guarded pause of the original quota retry.
+- ~~Q30~~ Daniel meant the three-way choice of automatic title, ask, or keep the first words. Originally implemented on the separate F4 review branch (b8cdf9986).
+- ~~Q31~~ Approved bringing the three-way title selector to our fork with Fit under Generate.
+
+- ~~Q32~~ Dropped. Keep two send modes and clarify their labels and hints.
+- ~~Q33~~ Approved F55. Use the latest 50 in-app alerts in the current tab until reload.

@@ -45,10 +45,11 @@ export const RAIL_ITEM_DEFINITIONS = [
         requires: state => state.peerConfigured,
         badge: state => state.inboxCount,
     },
+    { id: 'notifications', icon: 'bell', label: () => i18n.global.t('settings.sections.notifications'), group: 'bottom' },
     { id: 'settings', icon: 'gear', label: () => i18n.global.t('sidebar.rail.settings'), group: 'bottom' },
     {
         id: 'toggle',
-        requires: state => state.mode !== 'home',
+        requires: state => state.mode === 'sessions' || state.mode === 'artifacts',
         icon: 'angles-left',
         label: state => i18n.global.t(state.sidebarOpen ? CLOSE_SIDEBAR_LABEL_KEY : OPEN_SIDEBAR_LABEL_KEY),
         group: 'bottom',
@@ -73,7 +74,7 @@ export function resolveRailItems(state, definitions = RAIL_ITEM_DEFINITIONS) {
                 label: typeof label === 'function' ? label(state) : label,
                 group,
                 visibleWhen,
-                active: ['home', 'sessions', 'artifacts'].includes(id) ? state.mode === id : undefined,
+                active: ['home', 'sessions', 'artifacts', 'worktrees'].includes(id) ? state.mode === id : undefined,
                 disabled,
                 ...(badge ? { badge: badge(state) } : {}),
             }

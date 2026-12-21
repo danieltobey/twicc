@@ -19,6 +19,7 @@ import InlineArtifactBlock from '../../inline-artifacts/InlineArtifactBlock.vue'
 import TextToSpeechButton from './TextToSpeechButton.vue'
 import ContextMenu from './ContextMenu.vue'
 import { useDisclosureToolbar } from '../../composables/useDisclosureToolbar.js'
+import { TRANSCRIPT_ENTRY_MARKDOWN } from '../../composables/useTranscriptEntryControls.js'
 import { hashString } from '../../utils/hash.js'
 import { sessionLinkLocation } from '../../utils/sessionRoute.js'
 import { isSpaRoute, parseLineSuffix } from '../../utils/fileLinks.js'
@@ -712,8 +713,10 @@ const toolbarToggle = ref(null)
 const { opened: toolbarOpen, toggle: toggleToolbar, close: closeToolbar } = useDisclosureToolbar(toolbar, toolbarToggle)
 // Provided by SessionItem: false when the toolbar is hidden (debug display mode).
 const toolbarEnabled = inject('markdownToolbarEnabled', ref(true))
-watch([() => props.showToolbar, toolbarEnabled], ([shown, enabled]) => {
-    if (!shown || !enabled) closeToolbar()
+const entryControls = inject(TRANSCRIPT_ENTRY_MARKDOWN, null)
+const entryOwnsToolbar = computed(() => !!entryControls?.enabled.value)
+watch([() => props.showToolbar, toolbarEnabled, entryOwnsToolbar], ([shown, enabled, inEntry]) => {
+    if (!shown || !enabled || inEntry) closeToolbar()
 })
 
 function toggleRaw() {
@@ -749,6 +752,19 @@ async function copyText(text, label) {
 
 function copySource() {
     copyText(props.source, 'markdown')
+}
+
+if (entryControls) {
+    watch([entryOwnsToolbar, toolbarEnabled, summaryHidden, () => !!props.source, () => props.showToolbar],
+        ([inEntry, enabled, hidden, hasSource, copyAvailable], _, cleanup) => {
+            if (!inEntry || !enabled || hidden || !hasSource) return
+            cleanup(entryControls.register({
+                isRaw: () => showRaw.value,
+                setRaw: value => { showRaw.value = value },
+                source: () => props.source,
+                copy: copyAvailable ? text => copyText(text, 'markdown') : null,
+            }))
+        }, { immediate: true })
 }
 
 const linkMenu = ref(null)
@@ -1078,10 +1094,10 @@ function handleLinkClick(event) {
                 </li>
             </ul>
         </wa-details>
-        <template v-if="$slots['message-controls']">
+        <template v-if="$slots['message-controls'] && !entryOwnsToolbar">
             <slot v-if="showToolbar && toolbarEnabled && !summaryHidden" name="message-controls" :show-raw="showRaw" :toggle-raw="toggleRaw" :copy-source="copySource" />
         </template>
-        <div v-else-if="showToolbar" ref="toolbar" class="markdown-toolbar" :data-open="toolbarOpen">
+        <div v-else-if="showToolbar && !entryOwnsToolbar" ref="toolbar" class="markdown-toolbar" :data-open="toolbarOpen">
             <wa-button-group orientation="vertical" :label="$t('markdown.tools.label')">
                 <wa-button
                     ref="toolbarToggle"

@@ -44,9 +44,19 @@ Either way, you can start a draft session in the new worktree right away.
 Its files stay on disk.
 
 Open **Worktrees** directly below **Artifacts** in the left sidebar. Choose a
-repository and select **Refresh** for its current inventory. The list includes
-registered checkouts created outside TwiCC and archived projects. Each blocked
-checkout lists the reasons it needs review.
+repository and select **Refresh** for its current inventory. The page keeps
+your repository in the URL and includes archived projects and checkouts
+created outside TwiCC. Search by branch or path, filter by status, or sort by
+branch, status, or last visible chat activity.
+
+Open **Review details** for Git operation markers, inspection issues and a
+sample of changed paths. Likely generated paths and local development data
+are marked separately. The marks help you review files, and the usual removal
+checks still apply.
+
+**Discuss with agent** opens an editable, unsent draft for a read-only review
+in that checkout. TwiCC can register an external checkout and asks before it
+unarchives a project. The checkout must still exist and match the inventory.
 
 For an eligible checkout, **Remove worktree** shows its path and branch before
 you confirm. Close any external editors or tools using the folder first. TwiCC

@@ -238,6 +238,7 @@ const visibleItems = computed(() => {
             index: itemIndex,
             item,
             show: show || (props.role === 'assistant' && item.type === 'thinking'),
+            insideThinkingGroup: show,
             showToggleBefore,
             groupStartIndex,
             groupSize,
@@ -341,7 +342,8 @@ function controlCommentsCount(entry) {
                 :session-id="sessionId"
                 :parent-session-id="parentSessionId"
                 :line-num="lineNum"
-                :timestamp="timestamp"
+                :timestamp="entry.item.timestamp ?? timestamp"
+                :inside-thinking-group="entry.insideThinkingGroup || false"
                 :extra="getToolExtra(entry.item)"
             />
             <ThinkingContent
@@ -350,6 +352,8 @@ function controlCommentsCount(entry) {
                 :session-id="sessionId"
                 :detail-key="`line:${lineNum}:${entry.index}`"
                 :streaming="entry.item.streaming || false"
+                :timestamp="entry.item.timestamp ?? timestamp"
+                :inside-thinking-group="entry.insideThinkingGroup || false"
             />
             <UnknownEntry
                 v-else

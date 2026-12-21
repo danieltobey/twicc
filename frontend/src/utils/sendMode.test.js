@@ -1,9 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
     effectiveSendMode, interruptAndWait, normalizeSendMode, otherSendMode, sendKeyMode,
 } from './sendMode.js'
+
+test('both send modes have distinct action labels and help in every locale', () => {
+    for (const locale of ['en', 'de', 'es', 'fr', 'ko', 'pt-BR']) {
+        const catalog = JSON.parse(readFileSync(new URL(`../i18n/locales/${locale}.json`, import.meta.url), 'utf8'))
+        const queue = catalog['composer.actions.sendQueue']
+        const interrupt = catalog['composer.actions.sendInterrupt']
+        const queueHint = catalog['composer.actions.sendQueueHint']
+        const interruptHint = catalog['composer.actions.sendInterruptHint']
+        assert.ok(queue && interrupt && queueHint && interruptHint, locale)
+        assert.notEqual(queue, interrupt, locale)
+        assert.notEqual(queueHint, interruptHint, locale)
+        if (locale === 'en') assert.deepEqual([queue, interrupt], ['Send at next step', 'Interrupt & send'])
+    }
+})
 
 test('unknown values fall back to queue and the other mode flips', () => {
     assert.equal(normalizeSendMode(undefined), 'queue')

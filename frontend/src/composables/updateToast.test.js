@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { h } from 'vue'
+import { createNotificationHistory } from './notificationHistory.js'
 import { renderToString } from '@vue/server-renderer'
 import { i18n, loadLocaleMessages } from '../i18n/index.js'
 import { resolveUiMessage } from '../i18n/uiMessages.js'
@@ -77,8 +78,8 @@ test('toast.custom forwards the dismissal callback to Notivue', () => {
     const toastSource = readFileSync(new URL('./useToast.js', import.meta.url), 'utf8')
     const customSource = toastSource.slice(toastSource.indexOf('function custom('), toastSource.indexOf('/**\n * Show a session-related toast'))
     let received
-    const custom = new Function('push', 'markRaw', 'resolveUiMessage', `${customSource}; return custom`)(
-        { info: options => { received = options } }, value => value, resolveUiMessage,
+    const custom = new Function('notificationHistory', 'push', 'markRaw', 'resolveUiMessage', `${customSource}; return custom`)(
+        createNotificationHistory(), { info: options => { received = options } }, value => value, resolveUiMessage,
     )
     const callback = () => {}
     custom({ type: 'info', duration: Infinity, onManualClear: callback, html: 'Instructions' })

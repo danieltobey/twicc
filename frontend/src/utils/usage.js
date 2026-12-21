@@ -244,16 +244,24 @@ const THIRTY_MIN_MS = 30 * 60 * 1000
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000
 
 // [Selection key, lookback, same-period reference key, cross-reset reference key]
-const FIVE_HOUR_LOOKBACKS = [
-    ['2h', TWO_HOURS_MS, 'two_hours', 'cross_fh_two_hours'],
-    ['30m', THIRTY_MIN_MS, 'thirty_min', 'cross_fh_short'],
-]
-const SEVEN_DAY_LOOKBACKS = [
-    ['24h', ONE_DAY_MS, 'one_day', 'cross_sd_long'],
-    ['6h', SIX_HOURS_MS, 'six_hours', 'cross_sd_six_hours'],
-    ['2h', TWO_HOURS_MS, 'seven_day_two_hours', 'cross_sd_two_hours'],
-    ['30m', THIRTY_MIN_MS, 'seven_day_thirty_min', 'cross_sd_thirty_min'],
-]
+const PACE_LOOKBACKS = {
+    'five-hour': [
+        ['2h', TWO_HOURS_MS, 'two_hours', 'cross_fh_two_hours'],
+        ['30m', THIRTY_MIN_MS, 'thirty_min', 'cross_fh_short'],
+    ],
+    'seven-day': [
+        ['24h', ONE_DAY_MS, 'one_day', 'cross_sd_long'],
+        ['6h', SIX_HOURS_MS, 'six_hours', 'cross_sd_six_hours'],
+        ['2h', TWO_HOURS_MS, 'seven_day_two_hours', 'cross_sd_two_hours'],
+        ['30m', THIRTY_MIN_MS, 'seven_day_thirty_min', 'cross_sd_thirty_min'],
+    ],
+}
+
+/** A selectable pace key for the period, independent of current data availability. */
+export function isQuotaPaceChoice(period, pace) {
+    return Object.hasOwn(PACE_LOOKBACKS, period)
+        && (pace === 'window' || PACE_LOOKBACKS[period].some(([key]) => key === pace))
+}
 
 /**
  * Calculate how far through a time window we are, as a percentage (0–100).
@@ -555,7 +563,7 @@ export function computeUsageData(raw) {
             raw.five_hour_resets_at,
             fetchedAt,
             FIVE_HOURS_MS,
-            FIVE_HOUR_LOOKBACKS,
+            PACE_LOOKBACKS['five-hour'],
             refs,
             'five_hour_utilization',
         ),
@@ -565,7 +573,7 @@ export function computeUsageData(raw) {
             raw.seven_day_resets_at,
             fetchedAt,
             SEVEN_DAYS_MS,
-            SEVEN_DAY_LOOKBACKS,
+            PACE_LOOKBACKS['seven-day'],
             refs,
             'seven_day_utilization',
         ),

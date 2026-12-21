@@ -350,6 +350,7 @@ async def _adopt_existing_worktree(
     path: str,
     source_directory: str | None = None,
     move_context: MoveWorktreeContext | None = None,
+    unarchive: bool = True,
 ) -> ProjectMutationResult:
     """Register an EXISTING git worktree of the source repo as a linked Project.
 
@@ -420,7 +421,7 @@ async def _adopt_existing_worktree(
             return _error("worktree_path", "not_a_worktree",
                           ui_message_text("Path is not a linked worktree of this repository.",
                                           'backend.worktrees.not_linked'))
-        if move_context is None and result.success and result.project is not None:
+        if unarchive and move_context is None and result.success and result.project is not None:
             await _unarchive_if_needed(result.project)
         return result
 
@@ -472,8 +473,9 @@ async def create_worktree_from_source(
 
 async def adopt_existing_worktree(
     *, source_project_id: str, path: str, source_directory: str | None = None,
-    move_context: MoveWorktreeContext | None = None,
+    move_context: MoveWorktreeContext | None = None, unarchive: bool = True,
 ) -> ProjectMutationResult:
     return await _with_worktree_admission(source_project_id, source_directory, path, lambda: _adopt_existing_worktree(
         source_project_id=source_project_id, path=path, source_directory=source_directory, move_context=move_context,
+        unarchive=unarchive,
     ))

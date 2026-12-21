@@ -406,17 +406,17 @@ A session is eligible for an **ordinary** check when all hold:
 
 ## 10. Frontend
 
-- **Remove the frontend auto-apply for real sessions**: `composables/useAutoApplyTitle.js` keeps only its ephemeral
-  branch (`setDraftTitle` for a session that has no row); the `renameSession` branch is removed. The registration
-  (`registerPendingTitleAutoApply` and its store state) stays, for ephemeral sessions only: `handleNeedsTitle` still
-  registers an ephemeral session and no longer registers a real one. `SessionView.handleNeedsTitle` keeps its other branch: when automatic titles are
-  off, it opens the Rename dialog with the hint, as today. With them on, it does nothing for a real session (the backend
-  produces the title after the first message is synced).
-- **`titleAutoApply` keeps its key and becomes the master switch of the backend automation** (first title and
-  updates). Its label in `SettingsPopover.vue` changes from "Auto-apply on new sessions" to "Automatic titles"; its
-  description in `cli/settings/_keys.py` (which is stale today) and the tips `title-suggestions.md` and
-  `rename-sessions.md` are updated. `titleGenerationEnabled` stays the gate for the suggestion feature as a whole.
-  No new setting.
+- **Settings → Title suggestion** offers one synced choice for new sessions.
+  - **Generate title** uses the existing backend automation. Only this mode offers automatic updates and **Fit titles to chat list**.
+  - **Ask** opens Rename Session after the first message. Suggestions in that dialog are optional.
+  - **Use start of message** keeps the first-message title without opening a dialog or requesting a model.
+    Manual rename remains available in all three modes.
+- Read existing settings without rewriting them. Both `titleGenerationEnabled` and `titleAutoApply` true mean
+  Generate title (the default). Otherwise only an explicit false for `titleAskAfterFirstMessage` selects
+  Use start of message. Existing manual sessions with suggestions keep that option. Choosing Ask starts
+  with suggestions off. Preserve the model, prompt, Fit and automatic update preferences across mode changes.
+- Verify the three choices from the session page and Home, including the two manual modes without a model,
+  the optional suggestion in Ask, and the legacy combinations after reload.
 - **Rename dialog** (`SessionRenameDialog.vue`):
   - Save always goes through the PATCH, which writes `'user'` (even when the text is unchanged: the user confirmed it).
   - When `title_origin === 'auto'`, a short line states that the title is automatic and that saving validates it. It

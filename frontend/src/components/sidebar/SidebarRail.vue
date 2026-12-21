@@ -26,8 +26,9 @@ import AppTooltip, { onTooltipDismissal } from '../ui/AppTooltip.vue'
 import { createRailSessionLongPress } from '../../utils/railSessionLongPress.js'
 import { SHORTCUT } from '../../utils/shortcutRegistry.js'
 import { isShortcutEnabled } from '../../utils/shortcutGate.js'
+import NotificationPanel from '../app/NotificationPanel.vue'
 import SettingsPopover from '../app/SettingsPopover.vue'
-import WorktreesDialog from '../project/WorktreesDialog.vue'
+import { worktreeRepositories } from '../../utils/worktreeManagement.js'
 import PeerInboxBadge from '../peer/PeerInboxBadge.vue'
 import NewSessionProjectPicker from '../project/NewSessionProjectPicker.vue'
 import AndroidAppMenuAnchor from './AndroidAppMenuAnchor.vue'
@@ -35,7 +36,7 @@ import AndroidAppMenuAnchor from './AndroidAppMenuAnchor.vue'
 const { t } = useI18n()
 
 const props = defineProps({
-    mode: { type: String, required: true, validator: value => ['home', 'sessions', 'artifacts'].includes(value) },
+    mode: { type: String, required: true, validator: value => ['home', 'sessions', 'artifacts', 'worktrees'].includes(value) },
     sidebarOpen: { type: Boolean, default: false },
     peerConfigured: { type: Boolean, required: true },
     inboxCount: { type: Number, required: true },
@@ -51,8 +52,6 @@ const { recentProjects, recentWorkspaces } = useRailRecentProjects(store, worksp
 const route = useRoute()
 const router = useRouter()
 const currentSessionId = computed(() => props.mode === 'sessions' ? route.params.sessionId || null : null)
-const worktreesOpen = ref(false)
-const worktreesProjectId = computed(() => store.getSession(currentSessionId.value)?.project_id ?? route.params.projectId ?? null)
 const treeExpansion = useSessionTreeExpansionStore()
 const RAIL_PREVIEW_MAX_DESCENDANTS = 5
 const isTreeMode = computed(() => settingsStore.isShowSessionsAsTree)
@@ -206,7 +205,12 @@ const bottom = computed(() => items.value.filter(item => item.group === 'bottom'
 
 function activate(item) {
     if (item.id === 'sessions' || item.id === 'artifacts') emit('select-mode', item.id)
-    else if (item.id === 'worktrees') worktreesOpen.value = true
+    else if (item.id === 'worktrees') {
+        if (props.mode === 'worktrees') return
+        const projectId = store.getSession(currentSessionId.value)?.project_id ?? route.params.projectId
+        const project = worktreeRepositories(store.projects, projectId).preferredId
+        router.push({ name: 'worktrees', query: project ? { project } : {} })
+    }
     else if (item.id === 'timeline') {
         const pageId = speech.activePageId
         if (!pageId || pageId === ALL_PROJECTS_ID) return navigateTimelineScope('all-projects')
@@ -239,7 +243,7 @@ async function stopSpeech() {
                 <button
                     :id="`sidebar-rail-${item.id}`" type="button" class="rail-button"
                     :aria-label="item.label" :aria-pressed="item.active" :disabled="item.disabled"
-                    :aria-haspopup="item.id === 'worktrees' ? 'dialog' : undefined"
+                    :aria-current="item.id === 'worktrees' && item.active ? 'page' : undefined"
                     @click="activate(item)"
                 >
                     <wa-icon :name="item.icon" />
@@ -389,6 +393,7 @@ async function stopSpeech() {
                     </NewSessionProjectPicker>
                     <AppTooltip for="sidebar-rail-new-session" placement="right">{{ item.label }}</AppTooltip>
                 </template>
+                <NotificationPanel v-else-if="item.id === 'notifications'" />
                 <template v-else>
                     <button
                         :id="`sidebar-rail-${item.id}`" type="button" class="rail-button"
@@ -414,7 +419,6 @@ async function stopSpeech() {
                 </template>
             </template>
         </div>
-        <WorktreesDialog v-if="worktreesOpen" :project-id="worktreesProjectId" @closed="worktreesOpen = false" />
     </nav>
 </template>
 
@@ -719,7 +723,7 @@ async function stopSpeech() {
     }
 }
 
-@container rail (height < 33rem) {
+@container rail (height < 36rem) {
     /* Keep controls reachable and bound the independently scrolling central groups. */
     .panel-card {
         overflow-x: hidden;

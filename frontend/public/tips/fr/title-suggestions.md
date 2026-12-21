@@ -2,4 +2,4 @@ Dans **Paramètres → Suggestion de titre**, choisissez un modèle et modifiez 
 
 Gardez **{text}** dans le prompt : TwiCC le remplace par le contenu de la session.
 
-Désactivez **Appliquer et actualiser les titres automatiquement** pour arrêter le nommage et les mises à jour automatiques.
+Choisissez **Demander** pour nommer chaque session ou **Utiliser le début du message** pour garder le début du premier message comme titre.

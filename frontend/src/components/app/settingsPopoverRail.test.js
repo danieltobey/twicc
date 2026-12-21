@@ -87,6 +87,10 @@ test('whole Settings body shrinks the scrolling panels without losing footer acc
     }
 })
 
+test('focusing a title option cannot scroll the sliding mobile settings track', () => {
+    assert.match(style, /@media \(width < 640px\)\s*\{\s*\.settings-layout\s*\{[^}]*overflow: clip;/)
+})
+
 test('anchor waits, reads latest props, defers while open, restores, and guards unmount', async () => {
     let ready
     const oldAnchor = {}

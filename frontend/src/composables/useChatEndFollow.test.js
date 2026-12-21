@@ -3,17 +3,15 @@ import assert from 'node:assert/strict'
 import { effectScope, nextTick, reactive, ref, shallowRef } from 'vue'
 import { useChatEndFollow } from './useChatEndFollow.js'
 
-function fixture(t, { scrollTop = 400, tail = 0, sendOwnsScroll = false } = {}) {
+function fixture(t, { scrollTop = 400, sendOwnsScroll = false } = {}) {
     let revision = 0
-    const state = { scrollTop, scrollHeight: 800 + tail, clientHeight: 400 }
+    const state = { scrollTop, scrollHeight: 800, clientHeight: 400 }
     const writes = []
-    const tailHeight = ref(0)
     const active = ref(false)
     const scroller = reactive({
         totalHeight: 800,
         observedClientHeight: 400,
         getScrollState: () => ({ ...state }),
-        getTailHeight: () => tail,
         getScrollRevision: () => revision,
         setScrollTop(top) {
             revision++
@@ -25,7 +23,7 @@ function fixture(t, { scrollTop = 400, tail = 0, sendOwnsScroll = false } = {}) 
     t.after(() => scope.stop())
     const sessionId = ref('s')
     const follow = scope.run(() => useChatEndFollow({
-        scrollerRef: shallowRef(scroller), active, sessionId, tailHeight,
+        scrollerRef: shallowRef(scroller), active, sessionId,
         canPlace: () => true,
         canCaptureScroll: () => !sendOwnsScroll,
         onFollow: () => { sendOwnsScroll = false },
@@ -90,6 +88,21 @@ test('a scrollbar move without an input notification stops following', async t =
     follow.layout()
     await settle()
     assert.deepEqual(writes, [])
+})
+
+test('touch movement towards the end preserves following even when the scrollport cannot move', async t => {
+    const { state, scroller, writes, follow, navigate } = fixture(t)
+    await settle()
+    navigate()
+    follow.onInput({ type: 'touchstart', touches: [{ clientY: 100 }] })
+    navigate()
+    follow.onInput({ type: 'touchmove', touches: [{ clientY: 45 }] })
+    assert.equal(follow.isFollowing(), true)
+
+    state.clientHeight = 320
+    scroller.observedClientHeight = 320
+    await settle()
+    assert.deepEqual(writes, [480])
 })
 
 test('a temporarily collapsed viewport keeps its end follow on resume', async t => {
@@ -197,8 +210,8 @@ test('a pending send takes precedence over restoring the remembered end', async 
     assert.equal(follow.isFollowing(), false)
 })
 
-test('a send stays placed until an arrival and the follow stops at the end of content above its tail', async t => {
-    const { state, scroller, writes, follow } = fixture(t, { scrollTop: 450, tail: 100, sendOwnsScroll: true })
+test('a send stays placed until an arrival and the follow stops at the natural end', async t => {
+    const { state, scroller, writes, follow } = fixture(t, { sendOwnsScroll: true })
     await settle()
     follow.onScroll()
     assert.equal(follow.isFollowing(), false)

@@ -17,6 +17,7 @@ const { t } = useI18n()
 
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import AppTooltip from '../../../../ui/AppTooltip.vue'
+import QuestionMarkdown from '../../../../message/QuestionMarkdown.vue'
 import { canStealFocus } from '../../../../../utils/focusGuard'
 import { toast } from '../../../../../composables/useToast'
 import { usePendingRequestSubmitShortcut } from '../../../../../composables/usePendingRequestSubmitShortcut'
@@ -95,9 +96,7 @@ usePendingRequestSubmitShortcut((e) => {
                 <span class="elicit-summary-label">{{ $t('session.elicitation.url.title') }}</span>
                 <wa-badge variant="neutral">{{ serverName }}</wa-badge>
             </div>
-            <div v-if="message" class="elicit-reason">
-                <span>{{ message }}</span>
-            </div>
+            <QuestionMarkdown v-if="message" class="elicit-reason" :source="message" />
 
             <div v-if="url" class="elicitation-url-row">
                 <code
@@ -218,9 +217,6 @@ usePendingRequestSubmitShortcut((e) => {
 }
 
 .elicit-reason {
-    display: flex;
-    align-items: center;
-    gap: var(--wa-space-xs);
     color: var(--wa-color-text);
     font-size: var(--wa-font-size-m);
 }

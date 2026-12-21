@@ -6,4 +6,4 @@ In **Settings → Title suggestion**, choose a model and edit the prompt to set 
 
 Keep **{text}** in the prompt: TwiCC replaces it with the session content.
 
-Turn off **Apply and update titles automatically** to stop automatic naming and updates.
+Choose **Ask** to name each new session yourself or **Use start of message** to keep the beginning of your first message as the title.

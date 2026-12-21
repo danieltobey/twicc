@@ -20,6 +20,7 @@ import { COLOR_SCHEME, PROCESS_STATE } from './constants'
 import { useFavicon } from './composables/useFavicon'
 import { useTipScheduler } from './composables/useTipScheduler'
 import { toast } from './composables/useToast'
+import { notificationHistory } from './composables/notificationHistory.js'
 import ProviderAuthToastContent from './components/app/ProviderAuthToastContent.vue'
 import { getRegisteredProviders, getProviderHelpers } from './providers'
 import { reconcileProviderStatusToasts } from './providers/serviceStatusToast'
@@ -103,6 +104,7 @@ if (isAppReady.value) {
 
 // Load initial data and connect WebSocket when authenticated
 const dataStore = useDataStore()
+notificationHistory.connect(route, dataStore)
 const settingsStore = useSettingsStore()
 const timelineSpeech = useTimelineSpeechStore()
 const textToSpeech = useTextToSpeechStore()
@@ -1309,13 +1311,6 @@ wa-split-panel {
        while keeping its height — Notivue applies the same protection on
        .Notivue__icon but forgot it here. */
     flex-shrink: 0;
-}
-
-/* Add separator line below title in notifications */
-body .Notivue__content-title {
-    border-bottom: 1px solid var(--nv-accent, var(--nv-global-accent));
-    padding-bottom: var(--nv-spacing);
-    margin-bottom: var(--nv-spacing);
 }
 
 /* Floating drag-hover indicator (spring-loaded folder pattern) */

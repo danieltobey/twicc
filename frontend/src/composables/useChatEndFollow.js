@@ -6,13 +6,14 @@ import { contentEndVisible } from '../utils/endVisibility.js'
  * The scroll position can briefly be above the end while rows are measuring.
  * Keep ownership across that gap until a scroll or navigation takes over.
  */
-export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, canPlace, canCaptureScroll, onFollow }) {
+export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, canCaptureScroll, onFollow }) {
     // A cached chat keeps the reader's choice when its scroller detaches.
     // The owner and its queued write belong to one visible scrollport.
     let stickToEnd = null
     let owner = null
     let lastScroll = null
     let inputScroll = null
+    let touchY = null
     let resumePending = false
     let paused = false
     let pausedTop = null
@@ -22,6 +23,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
         owner = null
         lastScroll = null
         inputScroll = null
+        touchY = null
         resumePending = false
         paused = false
         pausedTop = null
@@ -66,7 +68,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
         // A layout clamp or virtualizer compensation keeps the existing owner.
         return state.scrollTop < before.scrollTop && state.clientHeight === before.clientHeight
             && state.scrollHeight === before.scrollHeight && scroller.anchorCorrectionSeq === owner.correction
-            && !contentEndVisible(state, scroller.getTailHeight())
+            && !contentEndVisible(state)
     }
 
     function recordScroll(scroller, state) {
@@ -105,7 +107,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
             recordScroll(scroller, state)
             return false
         }
-        if (!state.clientHeight || !contentEndVisible(state, scroller.getTailHeight())) return false
+        if (!state.clientHeight || !contentEndVisible(state)) return false
         // A remembered reader can re-arm by scrolling down, or with Go Bottom.
         // A restored or clamped position at the end is just layout.
         if (stickToEnd === false && !explicit && !reachedEndByScrolling(scroller, state)) return false
@@ -146,14 +148,21 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
         const downwardKey = event.type === 'keydown'
             && (['ArrowDown', 'PageDown', 'End'].includes(event.key) || (event.key === ' ' && !event.shiftKey))
         const downwardWheel = event.type === 'wheel' && event.deltaY > 0
+        const touchMove = event.type === 'touchmove'
+        const currentTouchY = event.touches?.length === 1 ? event.touches[0].clientY : null
+        // The finger moves up to scroll towards the transcript end.
+        const touchTowardsEnd = touchMove && currentTouchY !== null && touchY !== null && currentTouchY < touchY
+        const unchangedTouch = touchMove && currentTouchY === touchY
+        if (touchMove || event.type === 'touchstart') touchY = currentTouchY
         if (event.type === 'touchstart' || event.type === 'pointerdown' || downwardKey
-            || downwardWheel || (event.type === 'wheel' && state.scrollTop <= 0)) {
+            || downwardWheel || touchTowardsEnd || unchangedTouch || state.scrollTop <= 0) {
             // The virtualizer counts clicks and touch starts before it knows
             // whether they pan. Keep following through a click or a tap.
             if (owner && owner.scroller === scroller && owner.revision === revision - 1) {
                 owner.revision = revision
             }
-            if (downwardWheel || downwardKey || (event.type === 'pointerdown' && event.target === scroller.$el)) {
+            if (downwardWheel || downwardKey || touchTowardsEnd
+                || (event.type === 'pointerdown' && event.target === scroller.$el)) {
                 inputScroll = { top: previousTop, revision, at: performance.now() }
                 if (!owner && canCaptureScroll() && state.scrollTop > previousTop) capture(scroller, state)
             }
@@ -161,7 +170,8 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
             return
         }
         pause(previousTop)
-        if (event.type === 'touchmove') {
+        if (touchMove) {
+            touchY = currentTouchY
             inputScroll = { top: previousTop, revision, at: performance.now() }
         }
         recordScroll(scroller, state)
@@ -179,7 +189,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
             if (owner !== requested || !isFollowing(scroller)) return
             const state = scroller.getScrollState()
             if (!state.clientHeight) return
-            const target = Math.max(0, state.scrollHeight - state.clientHeight - scroller.getTailHeight())
+            const target = Math.max(0, state.scrollHeight - state.clientHeight)
             if (Math.abs(state.scrollTop - target) > 1) {
                 scroller.setScrollTop(target)
                 state.scrollTop = scroller.getScrollState().scrollTop
@@ -198,21 +208,18 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
 
     function resume(scroller = scrollerRef.value) {
         resumePending = false
-        if (paused || !canCaptureScroll()) return false
-        if (!ready(scroller)) return stickToEnd === true
+        if (paused || !canCaptureScroll() || !ready(scroller)) return
         if (!isFollowing(scroller)) {
             const state = scroller.getScrollState()
             if (!state.clientHeight) {
                 resumePending = stickToEnd === true
-                return resumePending
+                return
             }
             if (stickToEnd === true) takeOwnership(scroller, state)
             else if (stickToEnd === null) capture(scroller, state)
             recordScroll(scroller, state)
         }
-        if (!isFollowing(scroller)) return false
         layout()
-        return true
     }
 
     watch([active, sessionId, scrollerRef, () => unref(scrollerRef.value?.suspended)],
@@ -223,7 +230,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, tailHeight, c
     }, { flush: 'post' })
 
     watch(() => active.value
-        ? [scrollerRef.value?.totalHeight, scrollerRef.value?.observedClientHeight, tailHeight.value]
+        ? [scrollerRef.value?.totalHeight, scrollerRef.value?.observedClientHeight]
         : null, () => {
         if (resumePending) resume()
         else layout()

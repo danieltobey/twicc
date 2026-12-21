@@ -108,7 +108,7 @@ test('the menu entries run the same archive and unarchive actions', () => {
     ])
 })
 
-test('the button is a sibling of the row link, not nested in it, and stops its mousedown', () => {
+test('the archive button is a sibling of the row link and receives native Enter activation', () => {
     const template = descriptor.template.content
     const linkEnd = template.indexOf('</wa-button>')
     const button = template.indexOf('class="session-archive-button"')
@@ -116,6 +116,7 @@ test('the button is a sibling of the row link, not nested in it, and stops its m
     assert.ok(linkEnd > 0 && linkEnd < button && button < menu)
     const tag = template.slice(template.lastIndexOf('<button', button), template.indexOf('>', button))
     assert.match(tag, /@click="handleArchiveButtonClick"/)
+    assert.match(tag, /@keydown\.enter\.stop(?:\s|$)/)
     assert.match(tag, /@mousedown\.stop/)
     assert.match(tag, /:aria-label="archiveButtonLabel"/)
     assert.match(template, /<AppTooltip\b[^>]*:for="rowId\('archive-button'\)"[^>]*>{{ archiveButtonLabel }}<\/AppTooltip>/)

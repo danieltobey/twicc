@@ -34,6 +34,7 @@
 
 import { markRaw, defineAsyncComponent } from 'vue'
 import { push } from 'notivue'
+import { notificationHistory } from './notificationHistory.js'
 import { resolveUiMessage } from '../i18n/uiMessages.js'
 
 // Lazy import to avoid circular dependency
@@ -65,6 +66,7 @@ function success(message, options = {}) {
     }
     // Only set duration if explicitly provided, otherwise use Notivue's default
     setDismissTimeout(pushOptions, options.duration ?? 5000)
+    pushOptions.props.notificationId = notificationHistory.record('success', pushOptions.props)
     return push.success(pushOptions)
 }
 
@@ -84,6 +86,7 @@ function error(message, options = {}) {
     }
     // Only set duration if explicitly provided, otherwise use Notivue's default
     setDismissTimeout(pushOptions, options.duration ?? 20000)
+    pushOptions.props.notificationId = notificationHistory.record('error', pushOptions.props)
     return push.error(pushOptions)
 }
 
@@ -103,6 +106,7 @@ function warning(message, options = {}) {
     }
     // Only set duration if explicitly provided, otherwise use Notivue's default
     setDismissTimeout(pushOptions, options.duration ?? 15000)
+    pushOptions.props.notificationId = notificationHistory.record('warning', pushOptions.props)
     return push.warning(pushOptions)
 }
 
@@ -122,6 +126,7 @@ function info(message, options = {}) {
     }
     // Only set duration if explicitly provided, otherwise use Notivue's default
     setDismissTimeout(pushOptions, options.duration ?? 5000)
+    pushOptions.props.notificationId = notificationHistory.record('info', pushOptions.props)
     return push.info(pushOptions)
 }
 
@@ -188,6 +193,7 @@ function custom(componentOrOptions, options = {}) {
     pushOptions.props.dismissAfter = opts.duration ?? defaults[type] ?? Infinity
     pushOptions.duration = Infinity
 
+    pushOptions.props.notificationId = notificationHistory.record(type, pushOptions.props)
     return pushFn(pushOptions)
 }
 

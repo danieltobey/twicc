@@ -6,7 +6,9 @@ import { useDataStore } from '../../../../../stores/data'
 import { useDetailsClosing } from '../../../../../composables/useDetailsClosing'
 import { isBlankMarkdown } from '../../../../../utils/markdown.js'
 import { extractThinkingTitle } from '../../../../../utils/thinkingTitle.js'
+import { useTranscriptEntryControls } from '../../../../../composables/useTranscriptEntryControls.js'
 import MarkdownContent from '../../../../ui/MarkdownContent.vue'
+import MessageHoverControls from '../MessageHoverControls.vue'
 
 const dataStore = useDataStore()
 
@@ -26,10 +28,13 @@ const props = defineProps({
     streaming: {
         type: Boolean,
         default: false
-    }
+    },
+    timestamp: { type: String, default: null },
+    insideThinkingGroup: Boolean,
 })
 
 const detailsRef = ref(null)
+const controls = useTranscriptEntryControls(() => props.insideThinkingGroup, () => props.timestamp)
 
 // Empty thinking (nothing, whitespace, or only HTML comments — which the
 // renderer hides) has nothing to show; we surface a placeholder instead of an
@@ -93,6 +98,8 @@ function onAfterHide(event) {
             <div v-if="streaming" class="items-details-summary-right">
                 <wa-spinner></wa-spinner>
             </div>
+            <MessageHoverControls v-if="controls.enabled.value" :anchor="detailsRef" :timestamp="controls.timestamp.value"
+                :show-raw="controls.showRaw.value" :toggle-raw="controls.toggleRaw.value" :copy-source="controls.copySource.value" entry />
         </div>
         <div v-if="isOpen || isClosing()" class="thinking-body">
             <MarkdownContent v-if="streaming || hasContent" :source="thinking" />

@@ -27,6 +27,7 @@ const routes = [
         component: LoginView, // never rendered, redirect happens in beforeEnter
     },
     { path: '/', name: 'home', component: HomeView },
+    { path: '/worktrees', name: 'worktrees', component: () => import('./views/WorktreesView.vue') },
     { path: '/json-test', name: 'json-test', component: JsonTestView, meta: { public: true } },
     { path: '/git-log-test', name: 'git-log-test', component: GitLogTestView, meta: { public: true } },
     {

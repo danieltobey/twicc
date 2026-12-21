@@ -8,6 +8,7 @@ import { SYNCED_SETTINGS_KEYS } from '../constants.js'
 
 const source = readFileSync(new URL('./settings.js', import.meta.url), 'utf8')
 const composer = readFileSync(new URL('../components/message/MessageInput.vue', import.meta.url), 'utf8')
+const popover = readFileSync(new URL('../components/app/SettingsPopover.vue', import.meta.url), 'utf8')
 
 for (const key of ['sendWithEnterKeyboard', 'sendWithEnterTouch']) {
     test(`${key} is a synced boolean, off until the backend default applies`, () => {
@@ -32,8 +33,12 @@ test('the composer shares the effective Enter setting and picker state between s
     assert.match(composer, /filePickerRef\.value\?\.isOpen \|\| commandPickerRef\.value\?\.isOpen \|\| historyPickerRef\.value\?\.isOpen/)
 })
 
-test('both composer editors receive the touch Enter key hint', () => {
-    assert.match(composer, /composerEnterKeyHint\(\s+settingsStore\.isTouchDevice && settingsStore\.isSendWithEnterActive,/)
+test('both composer editors advertise Send only with the touch Enter setting and Send shortcut enabled', () => {
+    assert.match(composer, /composerEnterKeyHint\(\s+settingsStore\.isTouchDevice && settingsStore\.isSendWithEnterActive && isShortcutEnabled\(SHORTCUT\.SEND\),/)
     assert.match(composer, /:enterkeyhint="enterKeyHint"/)
     assert.match(composer, /:enter-key-hint="enterKeyHint"/)
+})
+
+test('the keyboard switch describes its own shortcut hint before the touch switch', () => {
+    assert.match(popover, /<wa-switch\s+:checked="sendWithEnterKeyboard"\s+:hint="\$t\('settings\.sessions\.sendWithEnter\.hint'\)"[^>]+>[^<]+<\/wa-switch>\s+<wa-switch\s+:checked="sendWithEnterTouch"/)
 })

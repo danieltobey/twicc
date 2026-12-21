@@ -58,6 +58,7 @@ async def environment(tmp_path, monkeypatch):
     monkeypatch.setattr(db_writer, "_db_writer_stop_event", asyncio.Event())
     manager_registry = registry.AgentManagerRegistry()
     monkeypatch.setattr(registry, "_registry", manager_registry)
+    real_tmux_pids = worktree_management._tmux_pids
     monkeypatch.setattr(worktree_management, "_tmux_pids", lambda: ((), False))
     monkeypatch.setattr(terminal, "raw_terminal_pids", lambda: (), raising=False)
 
@@ -74,7 +75,7 @@ async def environment(tmp_path, monkeypatch):
     await SessionItem.objects.acreate(session=visible, line_num=1, content='{"fixture":"retained"}', kind="user_message")
     return SimpleNamespace(repo=repo, target=target, external=external, root=root, linked=linked,
                            visible=visible, hidden=hidden, registry=manager_registry, service=worktree_management,
-                           terminal=terminal, first=AsyncClient(), other=AsyncClient())
+                           terminal=terminal, first=AsyncClient(), other=AsyncClient(), real_tmux_pids=real_tmux_pids)
 
 
 async def snapshot(client, project_id):
@@ -190,6 +191,107 @@ async def test_inventory_from_linked_archive_private_activity_and_schedule(envir
     monkeypatch.delitem(manager._agents, e.hidden.pk)
     monkeypatch.setattr(e.service, "get_data_dir", lambda: e.target / "known-data")
     assert "service_data" in find(await snapshot(e.first, e.root.pk), e.target)["blockers"]
+
+
+async def test_inventory_archived_and_latest_visible_chat_only(environment, monkeypatch):
+    from twicc.core.models import Session
+
+    e = environment
+    visible_time = timezone.now() - timedelta(days=2)
+    latest_message = visible_time + timedelta(hours=2)
+    e.visible.last_updated_at = visible_time
+    e.visible.latest_message_at = latest_message
+    await e.visible.asave(update_fields=['last_updated_at', 'latest_message_at'])
+    e.hidden.last_updated_at = timezone.now()
+    await e.hidden.asave(update_fields=['last_updated_at'])
+    await Session.objects.acreate(id='fixture-subagent', project=e.linked, provider='codex',
+                                  file_path='fixture/subagent.jsonl', type='subagent', last_updated_at=timezone.now())
+    response = await snapshot(e.first, e.root.pk)
+    row = find(response, e.target)
+    assert row['archived'] is True
+    assert row['last_visible_chat_activity_at'] == latest_message.isoformat()
+    assert row['runtime_diagnostics'] == []
+    external = find(response, e.external)
+    assert external['archived'] is None and external['last_visible_chat_activity_at'] is None
+    assert e.hidden.pk.encode() not in response.content
+    assert e.hidden.last_updated_at.isoformat().encode() not in response.content
+
+    monkeypatch.setattr(e.service, '_tmux_pids', lambda: ((), True))
+    row = find(await snapshot(e.first, e.root.pk), e.target)
+    assert 'unknown_safety' in row['blockers']
+    assert row['runtime_diagnostics'] == ['terminal_inventory_unavailable']
+
+
+async def test_duplicate_project_registrations_for_one_checkout_are_ambiguous(environment):
+    from twicc.core.models import Project
+
+    e = environment
+    await Project.objects.acreate(id='duplicate-project-fixture', directory=str(e.target), name='Other registration')
+    row = find(await snapshot(e.first, e.root.pk), e.target)
+    assert row['project_id'] is None and row['archived'] is None
+    assert 'ambiguous_path' in row['blockers'] and 'ambiguous_project' in row['runtime_diagnostics']
+    assert not row['removable']
+
+
+async def test_runtime_diagnostics_distinguish_agent_and_removed_marker(environment):
+    from twicc.agent.states import AgentState
+    from twicc.core.enums import Provider
+    from twicc.core.models import RemovedWorktreeRoot
+
+    e = environment
+
+    def unavailable_pid():
+        raise OSError('fixture unavailable')
+
+    agent = SimpleNamespace(session_id=e.hidden.pk, state=AgentState.ASSISTANT_TURN,
+                            cwd=str(e.repo), _work_dirs=(), get_pid=unavailable_pid)
+    manager = e.registry.get(Provider.CLAUDE_CODE)
+    manager._agents[e.hidden.pk] = agent
+    await RemovedWorktreeRoot.objects.acreate(path=str(e.target), removed_at=timezone.now())
+    response = await snapshot(e.first, e.root.pk)
+    row = find(response, e.target)
+    assert set(row['runtime_diagnostics']) == {'agent_process_unavailable', 'removed_checkout_marker'}
+    assert row['blockers'].count('unknown_safety') == 1
+    assert e.hidden.pk.encode() not in response.content
+
+
+async def test_tmux_timeout_is_diagnosed_separately(environment, monkeypatch, tmp_path):
+    e = environment
+    socket_dir = tmp_path / f'tmux-{os.getuid()}'
+    socket_dir.mkdir()
+    (socket_dir / e.service.TMUX_SOCKET_NAME).touch()
+    monkeypatch.setenv('TMUX_TMPDIR', str(tmp_path))
+    monkeypatch.setattr(e.service, '_tmux_pids', e.real_tmux_pids)
+    monkeypatch.setattr(e.service, 'get_tmux_path', lambda: '/fixture/tmux')
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired('tmux', 5)
+
+    monkeypatch.setattr(e.service.subprocess, 'run', timeout)
+    assert e.service._terminal_paths(()) == ([], True, ['terminal_inventory_timeout'])
+
+
+async def test_inventory_exposes_bounded_relative_git_diagnostics(environment):
+    e = environment
+    (e.target / 'keep.txt').write_text('modified fixture')
+    (e.target / 'untracked.txt').write_text('untracked fixture')
+    (e.target / 'scratch.local').write_text('ignored fixture')
+    response = await snapshot(e.first, e.root.pk)
+    row = find(response, e.target)
+    assert set(row['blockers']) >= {'tracked_changes', 'untracked_files', 'ignored_files'}
+    changes = row['diagnostics']['changes']
+    assert {change['kind'] for change in changes} == {'tracked', 'untracked', 'ignored'}
+    assert {change['path'] for change in changes} == {'keep.txt', 'untracked.txt', 'scratch.local'}
+    assert all(not os.path.isabs(change['path']) for change in changes)
+    assert row['diagnostics']['inspection_error'] is None
+
+
+async def test_inventory_explains_git_filter_inspection_refusal(environment):
+    e = environment
+    await sync_to_async(git)(e.repo, 'config', 'filter.fixture.clean', 'cat')
+    row = find(await snapshot(e.first, e.root.pk), e.target)
+    assert 'unknown_safety' in row['blockers'] and not row['removable']
+    assert row['diagnostics']['inspection_error'] == {'stage': 'config', 'code': 'configured_filter'}
 
 
 async def test_confirm_file_and_branch_changes_remove_preserve_and_refresh(environment):

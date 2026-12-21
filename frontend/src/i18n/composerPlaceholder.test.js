@@ -163,23 +163,23 @@ test('the working hint names the mode the send keys use', () => {
     const working = { state: 'assistant_turn', provider: 'Codex' }
     assert.equal(
         placeholder('en', { ...working, sendMode: 'queue', sendWithEnter: true }),
-        'Enter queues a message, Ctrl+Enter interrupts the agent first.',
+        'Enter sends at the next step, Ctrl+Enter interrupts and sends.',
     )
     assert.equal(
         placeholder('en', { ...working, sendMode: 'interrupt', sendWithEnter: true }),
-        'Enter interrupts the agent first, Ctrl+Enter queues a message.',
+        'Enter interrupts and sends, Ctrl+Enter sends at the next step.',
     )
     assert.equal(
         placeholder('en', { ...working, sendMode: 'queue', isMac: true }),
-        '⌘+Enter queues a message.',
+        '⌘+Enter sends at the next step.',
     )
     assert.equal(
         placeholder('en', { ...working, sendMode: 'interrupt' }),
-        'Ctrl+Enter interrupts the agent first.',
+        'Ctrl+Enter interrupts and sends.',
     )
     assert.equal(
         placeholder('en', { ...working, sendMode: 'queue', sendWithEnter: true, endKeyJump: true }),
-        'Enter queues a message, Ctrl+Enter interrupts the agent first. End, End to scroll to latest message.',
+        'Enter sends at the next step, Ctrl+Enter interrupts and sends. End, End to scroll to latest message.',
     )
     // No keys to name (touch, send shortcut off) or no mode given: the plain hint.
     const plain = placeholder('en', working)

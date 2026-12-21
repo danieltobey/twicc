@@ -2,4 +2,4 @@ En **Configuración → Sugerencia de título**, elige un modelo y edita el prom
 
 Conserva **{text}** en el prompt: TwiCC lo sustituye por el contenido de la sesión.
 
-Desactiva **Aplicar y actualizar títulos automáticamente** para dejar de asignar y actualizar títulos automáticamente.
+Elige **Preguntar** para nombrar cada sesión o **Usar inicio del mensaje** para conservar el inicio del primer mensaje como título.

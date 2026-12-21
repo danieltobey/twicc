@@ -185,6 +185,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
         const showThinkingOnly = !group.expanded && output?.thinking && !output.thinkingOnly
         if (isHead || group.expanded || output?.thinking) return makeVisualItem(item, {
             externallyGrouped: true,
+            ...(group.expanded ? { insideThinkingGroup: true } : {}),
             groupHead: group.head,
             groupTail: group.tail,
             ...(item.segmentRange ? { segmentRange: null } : {}),
@@ -404,12 +405,13 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
                     groupHead: head,
                     isGroupHead: true,
                     isExpanded: isExpanded,
+                    ...(isExpanded ? { insideThinkingGroup: true } : {}),
                     ...(toolGroups.has(head) ? { hasToolGroup: true } : {}),
                     groupSize: toolCounts.get(head) || groupSize,
                     ...(output && !isExpanded ? { outputOnly: true } : {}),
                 }))
             } else if (isExpanded) {
-                result.push(makeVisualItem(item))
+                result.push(makeVisualItem(item, { insideThinkingGroup: true }))
             } else if (output) {
                 result.push(makeVisualItem(item, { outputOnly: true }))
             }

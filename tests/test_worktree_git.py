@@ -1,6 +1,8 @@
+import os
 import subprocess
 from pathlib import Path
 
+import orjson
 import pytest
 
 from twicc.core.services import worktree_git
@@ -71,13 +73,66 @@ def test_checks_local_files_again_after_inventory(repo, filename, blocker):
     assert (path / filename).read_text() == "private local changes"
 
 
+def test_samples_relative_change_paths_and_reserves_space_for_dev_data(repo):
+    root, path = repo
+    inventory = _inventory(root)
+    clean = inventory.worktrees[1]
+    excludes = Path(inventory.common_dir) / "info" / "exclude"
+    excludes.write_text("node_modules/\n*.pyc\n.env\n/db/\nodd-ignored\n")
+    (path / "a" / "node_modules").mkdir(parents=True)
+    (path / "a" / "node_modules" / "dependency").write_text("installed")
+    generated_only = _inventory(root).worktrees[1]
+    assert generated_only.diagnostics["changes"] == [
+        {"kind": "ignored", "path": "a/node_modules/", "category": "generated"},
+    ]
+    with pytest.raises(worktree_git.WorktreeGitError) as error:
+        _remove(root, clean, inventory.common_dir)
+    assert (error.value.code, error.value.blockers) == ("blocked", ("ignored_files",))
+
+    for i in range(12):
+        (path / f"cache-{i:02d}.pyc").touch()
+    (path / ".env").write_text("PRIVATE_CONTENT")
+    (path / "db").mkdir()
+    (path / "db" / "data.sqlite").touch()
+    (path / "odd-ignored").touch()
+    (path / "tracked").write_text("modified")
+    unusual = 'tracked addition\tÉ\nwith "quotes"'
+    (path / unusual).touch()
+    _git(path, "add", "--", unusual)
+    (path / "untracked").touch()
+    (path / os.fsdecode(b"untracked-\xff")).touch()
+
+    child = _inventory(root).worktrees[1]
+    assert child.blockers == ("ignored_files", "tracked_changes", "untracked_files")
+    assert child.identity == clean.identity
+    report = child.diagnostics
+    assert report["has_more_changes"] is True
+    assert report["inspection_error"] is None
+    assert report["operation_markers"] == []
+    samples = report["changes"]
+    assert [(sample["path"], sample["kind"]) for sample in samples if sample["category"] == "local_dev_data"] == [
+        (".env", "ignored"), ("db/", "ignored"),
+    ]
+    unknown = {(sample["path"], sample["kind"]) for sample in samples if sample["category"] == "unknown"}
+    assert unknown == {
+        ("tracked", "tracked"), (unusual, "tracked"), ("odd-ignored", "ignored"),
+        ("untracked", "untracked"), (r"untracked-\xff", "untracked"),
+    }
+    assert len([sample for sample in samples if sample["category"] == "generated"]) == 3
+    assert samples[0]["category"] == "local_dev_data"
+    assert b"PRIVATE_CONTENT" not in orjson.dumps(report)
+    assert os.fsencode(path) not in orjson.dumps(report)
+
+
 @pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
 def test_git_index_flags_block_when_status_hides_local_changes(repo, flag):
     root, path = repo
     _git(path, "update-index", flag, "tracked")
     (path / "tracked").write_text("unreported")
     assert _git(path, "status", "--porcelain", "--ignored") == ""
-    assert _inventory(root).worktrees[1].blockers == ("unknown_safety",)
+    row = _inventory(root).worktrees[1]
+    assert row.blockers == ("unknown_safety",)
+    assert row.diagnostics["inspection_error"] == {"stage": "index", "code": "index_flags"}
 
 
 def test_blocks_locked_detached_and_operation_in_progress(repo):
@@ -93,10 +148,19 @@ def test_blocks_locked_detached_and_operation_in_progress(repo):
     marker = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD")
     operation = Path(marker)
     operation.write_text(locked.commit)
-    assert _inventory(root).worktrees[1].blockers == ("operation_in_progress",)
+    merging = _inventory(root).worktrees[1]
+    assert merging.blockers == ("operation_in_progress",)
+    assert merging.diagnostics["operation_markers"] == ["MERGE_HEAD"]
     operation.unlink()
     _git(path, "switch", "--detach")
     assert _inventory(root).worktrees[1].blockers == ("detached",)
+    operation.with_name("REBASE_HEAD").write_text(locked.commit)
+    operation.with_name("rebase-merge").mkdir()
+    rebasing = _inventory(root).worktrees[1]
+    assert rebasing.blockers == ("detached", "operation_in_progress")
+    assert rebasing.diagnostics["operation_markers"] == ["REBASE_HEAD", "rebase-merge"]
+    assert rebasing.diagnostics["inspection_error"] is None
+    assert rebasing.identity == identity
 
 
 @pytest.mark.parametrize(("scope", "driver"), [("--local", "clean"), ("--worktree", "process")])
@@ -112,7 +176,9 @@ def test_configured_filters_are_blocked_before_git_can_run_them(repo, scope, dri
     unrelated_config.touch()
     monkeypatch.setenv("GIT_CONFIG", str(unrelated_config))
 
-    assert _inventory(root).worktrees[1].blockers == ("unknown_safety",)
+    row = _inventory(root).worktrees[1]
+    assert row.blockers == ("unknown_safety",)
+    assert row.diagnostics["inspection_error"] == {"stage": "config", "code": "configured_filter"}
     with pytest.raises(worktree_git.WorktreeGitError) as error:
         _remove(root, child, inventory.common_dir)
     assert (error.value.code, error.value.blockers) == ("blocked", ("unknown_safety",))
@@ -201,6 +267,7 @@ def test_checks_stop_once_the_inventory_time_budget_is_spent(repo, monkeypatch):
     monkeypatch.setattr(worktree_git.subprocess, "run", run_with_clock)
     child = _inventory(root).worktrees[1]
     assert child.blockers == ("unknown_safety",)
+    assert child.diagnostics["inspection_error"] == {"stage": "index", "code": "budget_exhausted"}
     assert not any("status" in args or "ls-files" in args for args in inspection_commands)
 
 
@@ -224,9 +291,45 @@ def test_read_warning_fails_closed_even_on_success(repo, monkeypatch):
         return result
 
     monkeypatch.setattr(worktree_git.subprocess, "run", warn_in_status)
-    assert _inventory(root).worktrees[1].blockers == ("unknown_safety",)
+    row = _inventory(root).worktrees[1]
+    assert row.blockers == ("unknown_safety",)
+    assert row.diagnostics["inspection_error"] == {"stage": "status", "code": "permission_denied"}
+    assert row.identity == inventory.worktrees[1].identity
     with pytest.raises(worktree_git.WorktreeGitError, match="blocked"):
         _remove(root, inventory.worktrees[1], inventory.common_dir)
+
+
+@pytest.mark.parametrize("reason", ["timeout", "git_failed", "git_warning", "invalid_output"])
+def test_reports_status_probe_failure_without_exposing_git_output(repo, monkeypatch, reason):
+    root, _ = repo
+    preview = _inventory(root)
+    run = subprocess.run
+    failures = {
+        "timeout": subprocess.TimeoutExpired([], 10),
+        "git_failed": subprocess.CompletedProcess([], 1, b"", b"private error detail"),
+        "git_warning": subprocess.CompletedProcess([], 0, b"", b"private warning detail"),
+        "invalid_output": subprocess.CompletedProcess([], 0, b"private unsupported output", b""),
+    }
+
+    def failed_status(args, **options):
+        if "status" not in args:
+            return run(args, **options)
+        failure = failures[reason]
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    monkeypatch.setattr(worktree_git.subprocess, "run", failed_status)
+    child = _inventory(root).worktrees[1]
+    assert "unknown_safety" in child.blockers
+    assert child.identity == preview.worktrees[1].identity
+    assert child.diagnostics == {
+        "changes": [], "has_more_changes": False, "operation_markers": [],
+        "inspection_error": {"stage": "status", "code": reason},
+    }
+    with pytest.raises(worktree_git.WorktreeGitError, match="blocked") as error:
+        _remove(root, preview.worktrees[1], preview.common_dir)
+    assert error.value.diagnostics == child.diagnostics
 
 
 def test_final_status_catches_ignored_file_created_during_registration_check(repo, monkeypatch):

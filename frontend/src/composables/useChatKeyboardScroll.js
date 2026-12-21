@@ -1,25 +1,13 @@
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { shallowRef, watch } from 'vue'
 
 // A mobile viewport resize can clamp the DOM scrollTop before ResizeObserver
 // runs. Keep the last reading position from the previous viewport.
 export function useChatKeyboardScroll({
     scrollerRef, active, sessionId, sendAnchor, followsBottom, followContentEnd = () => false, onSettled,
 }) {
-    const retainedTop = ref(null)
     const readingRow = shallowRef(null)
     let restoring = false
-    const tailContentBelow = computed(() => {
-        const below = sendAnchor.tailContentBelow.value
-        if (retainedTop.value === null || !scrollerRef.value) return below
-        return Math.min(below ?? Infinity, scrollerRef.value.totalHeight - retainedTop.value)
-    })
-    const tailHeight = computed(() => {
-        const height = sendAnchor.tailHeight.value
-        if (retainedTop.value === null || !scrollerRef.value) return height
-        return Math.max(height, scrollerRef.value.observedClientHeight - tailContentBelow.value)
-    })
     watch(sessionId, () => {
-        retainedTop.value = null
         readingRow.value = null
     }, { flush: 'sync' })
 
@@ -44,10 +32,6 @@ export function useChatKeyboardScroll({
             if (pending || scroller.suspended || !el.clientHeight || viewHeight() !== height || win.innerWidth !== width
                 || (viewport && (viewport.scale !== 1 || pan !== viewport.offsetTop))) return
             const top = el.scrollTop
-            if (retainedTop.value !== null) {
-                if (scroller.totalHeight - top >= el.clientHeight) retainedTop.value = null
-                else retainedTop.value = Math.min(retainedTop.value, top)
-            }
             const anchor = scroller.getScrollAnchor(top + clippedTop())
             if (anchor?.key !== readingRow.value?.key) readingRow.value = null
             // scrollTop is fractional. The DOM rounds scrollHeight and clientHeight.
@@ -70,20 +54,14 @@ export function useChatKeyboardScroll({
                 return
             }
             if (!el.clientHeight) return
-            let target = el.scrollHeight - el.clientHeight
+            const end = Math.max(0, el.scrollHeight - el.clientHeight)
+            let target = end
             if (!pending.bottom) {
                 const anchor = pending.anchor
                 const row = scroller.positions[anchor.index]
                 const current = row?.key === anchor.key ? row : scroller.positions.find(pos => pos.key === anchor.key)
                 if (!current) return finish()
-                target = current.top + anchor.offset - clippedTop()
-                if (target > el.scrollHeight - el.clientHeight + 0.5 && retainedTop.value !== target) {
-                    // The newly visible space can extend beyond the end of the
-                    // transcript. Make the old first line reachable before paint.
-                    retainedTop.value = target
-                    nextTick(restore)
-                    return
-                }
+                target = Math.max(0, Math.min(end, current.top + anchor.offset - clippedTop()))
             }
             scroller.setScrollTop(target)
             pending.revision = scroller.getScrollRevision()
@@ -119,7 +97,6 @@ export function useChatKeyboardScroll({
             }
             if (followContentEnd()) {
                 readingRow.value = null
-                retainedTop.value = null
                 finish()
                 return
             }
@@ -148,8 +125,6 @@ export function useChatKeyboardScroll({
                     restoring = true
                     if (pending.bottom) {
                         readingRow.value = null
-                        retainedTop.value = null
-                        sendAnchor.releaseRestingPosition()
                     } else if (pending.anchor.offset > 0 && !readingRow.value) {
                         // Shrinking a collapsed bubble can hide the line at its saved offset.
                         readingRow.value = { key: pending.anchor.key, clientHeight: pending.clientHeight }
@@ -180,5 +155,5 @@ export function useChatKeyboardScroll({
         })
     }, { immediate: true, flush: 'post' })
 
-    return { tailHeight, tailContentBelow, readingRow, isRestoring: () => restoring }
+    return { readingRow, isRestoring: () => restoring }
 }

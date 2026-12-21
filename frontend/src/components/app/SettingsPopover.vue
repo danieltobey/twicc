@@ -485,9 +485,13 @@ const approvalTimeoutSecondsOptions = computed(() =>
 const allowAgentSessionShares = computed(() => store.isAllowAgentSessionShares)
 const allowAgentArtifactShares = computed(() => store.isAllowAgentArtifactShares)
 const titleGenerationEnabled = computed(() => store.isTitleGenerationEnabled)
-const titleAutoApply = computed(() => store.isTitleAutoApply)
 const titleAutoUpdate = computed(() => store.isTitleAutoUpdate)
-const titleAskAfterFirstMessage = computed(() => store.isTitleAskAfterFirstMessage)
+const titleMode = computed(() => store.getTitleMode)
+const titleModeOptions = computed(() => [
+    { value: 'generate', label: t('settings.titles.mode.generate') },
+    { value: 'ask', label: t('settings.titles.mode.ask') },
+    { value: 'message', label: t('settings.titles.mode.message') },
+])
 // The radio shows the EFFECTIVE model, not the stored one: a forced choice
 // whose provider is disabled, or an OpenRouter choice without its key,
 // displays as the model that will really run. The stored value is left
@@ -526,7 +530,7 @@ const titleModelOptions = computed(() => [
             ? { disabled: true, title: `${TITLE_SUGGESTION_MODEL_LABELS[model]}: ${disabledTitleSuggestionModels.value[model]}` }
             : {}),
     })),
-].map(option => titleGenerationEnabled.value ? option : { ...option, disabled: true }))
+])
 
 // The user's stored choice is not the one running: a disabled provider, or a
 // missing OpenRouter key, moved the selection. Gates the sentence promising
@@ -1095,38 +1099,10 @@ function onAllowAgentArtifactSharesChange(event) {
 }
 
 /**
- * Toggle title generation.
- */
-function onTitleGenerationChange(event) {
-    store.setTitleGenerationEnabled(event.target.checked)
-}
-
-/**
- * Toggle title auto-apply.
- */
-function onTitleAutoApplyChange(event) {
-    store.setTitleAutoApply(event.target.checked)
-}
-
-/**
  * Toggle the updates of automatic titles.
  */
 function onTitleAutoUpdateChange(event) {
     store.setTitleAutoUpdate(event.target.checked)
-}
-
-/**
- * Toggle the rename dialog opened after the first message of a new session.
- */
-function onTitleAskAfterFirstMessageChange(event) {
-    store.setTitleAskAfterFirstMessage(event.target.checked)
-}
-
-/**
- * Select the model used for title suggestions.
- */
-function onTitleSuggestionModelChange(event) {
-    store.setTitleSuggestionModel(event.target.value)
 }
 
 /**
@@ -2053,6 +2029,7 @@ function onChangelogClose() {
                             <label class="setting-group-label">{{ $t('settings.sessions.sendWithEnter.label') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
                             <wa-switch
                                 :checked="sendWithEnterKeyboard"
+                                :hint="$t('settings.sessions.sendWithEnter.hint')"
                                 @change="onSendWithEnterKeyboardChange"
                                 size="small"
                                 class="setting-after-label"
@@ -2063,7 +2040,6 @@ function onChangelogClose() {
                                 size="small"
                                 class="setting-after-label"
                             >{{ $t('settings.sessions.sendWithEnter.touch') }}</wa-switch>
-                            <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.sendWithEnter.hint') }}</span>
                         </div>
                         <div class="setting-group">
                             <label class="setting-group-label">{{ $t('settings.sessions.endKeyJump.label') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></label>
@@ -2203,51 +2179,42 @@ function onChangelogClose() {
                     <section v-if="activeSection === 'title'" class="settings-section">
                         <h3 class="settings-section-title">{{ $t('settings.sections.titleSuggestion') }} <wa-icon name="cloud" class="synced-icon"></wa-icon></h3>
                         <div class="setting-group">
+                            <SegmentedControl
+                                fit
+                                class="title-mode"
+                                :label="$t('settings.sections.titleSuggestion')"
+                                :model-value="titleMode"
+                                :options="titleModeOptions"
+                                @update:model-value="store.setTitleMode($event)"
+                            />
+                            <span v-if="titleMode === 'generate'" class="setting-group-hint">{{ $t('settings.titles.automaticTitlesHint') }}</span>
+                            <span v-else-if="titleMode === 'ask'" class="setting-group-hint">{{ $t('settings.titles.mode.askHint') }}</span>
+                            <span v-else class="setting-group-hint">{{ $t('settings.titles.mode.messageHint') }}</span>
                             <wa-switch
+                                v-if="titleMode === 'ask'"
                                 :checked="titleGenerationEnabled"
-                                @change="onTitleGenerationChange"
-                                aria-describedby="title-generation-hint"
+                                @change="store.setTitleMode('ask', $event.target.checked)"
                                 size="small"
                             >{{ $t('settings.titles.generation.label') }}</wa-switch>
-                            <span id="title-generation-hint" class="setting-group-hint">
-                                {{ $t('settings.titles.generation.hint') }}
-                            </span>
                             <wa-switch
-                                v-if="titleGenerationEnabled"
-                                :checked="titleAutoApply"
-                                @change="onTitleAutoApplyChange"
-                                aria-describedby="title-auto-apply-hint"
-                                size="small"
-                            >{{ $t('settings.titles.automaticTitles') }}</wa-switch>
-                            <span v-if="titleGenerationEnabled" id="title-auto-apply-hint" class="setting-group-hint">
-                                {{ $t('settings.titles.automaticTitlesHint') }}
-                            </span>
-                            <wa-switch
-                                v-if="titleGenerationEnabled && titleAutoApply"
+                                v-if="titleMode === 'generate'"
                                 :checked="titleAutoUpdate"
                                 @change="onTitleAutoUpdateChange"
                                 aria-describedby="title-auto-update-hint"
                                 size="small"
                             >{{ $t('settings.titles.automaticUpdates') }}</wa-switch>
-                            <span v-if="titleGenerationEnabled && titleAutoApply" id="title-auto-update-hint" class="setting-group-hint">
+                            <span v-if="titleMode === 'generate'" id="title-auto-update-hint" class="setting-group-hint">
                                 {{ $t('settings.titles.automaticUpdatesHint') }}
                             </span>
                             <wa-switch
-                                v-if="titleGenerationEnabled && titleAutoApply"
+                                v-if="titleMode === 'generate'"
                                 id="title-fit-to-list"
                                 :checked="store.isTitleFitToList"
                                 size="small"
                                 @change="store.setTitleFitToList($event.target.checked)"
                             >{{ $t('settings.titles.fitToList') }}</wa-switch>
-                            <wa-switch
-                                :checked="titleAskAfterFirstMessage"
-                                @change="onTitleAskAfterFirstMessageChange"
-                                aria-describedby="title-ask-after-first-message-hint"
-                                size="small"
-                            >{{ $t('settings.titles.askAfterFirstMessage') }}</wa-switch>
-                            <span id="title-ask-after-first-message-hint" class="setting-group-hint">
-                                {{ $t('settings.titles.askAfterFirstMessageHint') }}
-                            </span>
+                        </div>
+                        <div v-if="titleGenerationEnabled && titleMode !== 'message'" class="setting-group">
                             <label class="setting-group-label">{{ $t('common.labels.model') }}</label>
                             <SegmentedControl
                                 fit
@@ -2266,7 +2233,7 @@ function onChangelogClose() {
                                 class="setting-group-hint setting-after-label"
                             >{{ $t('settings.titles.model.unavailable', { model: TITLE_SUGGESTION_MODEL_LABELS[model], reason }) }}</span>
                             <HelpFeatureLink help-key="openrouter" :label="$t('help.openrouter')" class="setting-after-label" />
-                            <span v-if="titleGenerationEnabled" class="setting-group-hint setting-after-label">
+                            <span class="setting-group-hint setting-after-label">
                                 {{ $t('settings.titles.model.fallbackHint') }}
                                 <template v-if="titleSuggestionModelIsDisplaced">
                                     <template v-if="displacedTitleModelIsOpenRouter">
@@ -2277,7 +2244,7 @@ function onChangelogClose() {
                                     </template>
                                 </template>
                             </span>
-                            <div v-if="titleGenerationEnabled" class="title-prompt-section setting-after-label">
+                            <div class="title-prompt-section setting-after-label">
                                 <label class="setting-group-label">{{ $t('settings.titles.systemPrompt.label') }}</label>
                                 <wa-textarea
                                     :value.prop="titleSystemPromptInput"
@@ -2963,6 +2930,9 @@ function onChangelogClose() {
 @media (width < 640px) {
     .settings-layout {
         width: auto;
+        /* A radio focused during the slide must not scroll the two-panel track.
+           The navigation and detail panels each own their vertical scroll. */
+        overflow: clip;
     }
 
     .settings-layout-inner {
@@ -3063,6 +3033,10 @@ function onChangelogClose() {
 }
 
 /* -- Section content styles -- */
+
+.title-mode {
+    align-self: flex-start;
+}
 
 .title-prompt-section {
     display: flex;

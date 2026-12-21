@@ -1,8 +1,9 @@
 <script setup>
 import { MESSAGE_SUMMARY_CONTEXT } from '../../../../composables/useMessageSummary.js'
-import { computed, inject, onBeforeUnmount, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import MarkdownContent from '../../../ui/MarkdownContent.vue'
-import MessageTimestamp from './MessageTimestamp.vue'
+import MessageHoverControls from './MessageHoverControls.vue'
+import { TRANSCRIPT_ENTRY_MARKDOWN } from '../../../../composables/useTranscriptEntryControls.js'
 import { displayInlineText } from '../../../../inline-artifacts/rendering.js'
 import { LEADING_SLASH_COMMAND_RE } from '../../../../utils/markdown'
 
@@ -28,69 +29,10 @@ const props = defineProps({
 const summary = inject(MESSAGE_SUMMARY_CONTEXT, null)
 const summaryContext = computed(() => props.role === 'assistant' ? summary : null)
 const transcriptControls = inject('transcriptMessageControls', null)
-const useMessageControls = computed(() => transcriptControls?.enabled.value && ['user', 'assistant'].includes(props.role))
-const overlayRef = ref(null)
-let scrollContainer = null
-let anchorText = null
-let anchorRow = null
-
-function hideOverlay() {
-    if (overlayRef.value?.matches(':popover-open')) overlayRef.value.hidePopover()
-    scrollContainer?.removeEventListener('scroll', positionOverlay)
-    anchorRow?.removeEventListener('pointerleave', onRowLeave)
-    scrollContainer = null
-    anchorText = null
-    anchorRow = null
-    globalThis.window?.removeEventListener('resize', positionOverlay)
-}
-onBeforeUnmount(hideOverlay)
-
-function positionOverlay() {
-    const overlay = overlayRef.value
-    if (!overlay || !anchorText || !scrollContainer) return
-    const bounds = scrollContainer.getBoundingClientRect()
-    const line = anchorText.getBoundingClientRect()
-    if (line.bottom <= bounds.top || line.top >= bounds.bottom) {
-        hideOverlay()
-        return
-    }
-    overlay.style.maxWidth = `${Math.min(bounds.width, 144)}px`
-    const rowRight = anchorRow?.getBoundingClientRect().right ?? line.right
-    // Overlap the row edge so the overlay covers the resize handle at this height
-    // and remains reachable while crossing from the message into the controls.
-    overlay.style.left = `${Math.max(bounds.left, Math.min(rowRight - 22, bounds.right - overlay.offsetWidth))}px`
-    overlay.style.top = `${Math.max(bounds.top, Math.min(line.top, bounds.bottom - overlay.offsetHeight))}px`
-}
-
-function showOverlay(event) {
-    const overlay = overlayRef.value
-    if (!overlay || event.pointerType === 'touch' || overlay.matches(':popover-open')) return
-    const text = event.currentTarget
-    const scroller = text.closest('.virtual-scroller')
-    if (!scroller) return
-    anchorText = text
-    anchorRow = text.closest('.virtual-scroller-item')
-    scrollContainer = scroller
-    // Use the top layer so a long, clamped bubble cannot clip its own overlay.
-    overlay.showPopover()
-    scroller.addEventListener('scroll', positionOverlay, { passive: true })
-    anchorRow?.addEventListener('pointerleave', onRowLeave)
-    window.addEventListener('resize', positionOverlay, { passive: true })
-    positionOverlay()
-}
-
-function onPointerLeave(event) {
-    if (!anchorRow?.contains(event.relatedTarget) && !overlayRef.value?.contains(event.relatedTarget)
-        && !event.currentTarget.matches(':focus-within')) hideOverlay()
-}
-
-function onRowLeave(event) {
-    if (!overlayRef.value?.contains(event.relatedTarget) && !anchorText?.matches(':focus-within')) hideOverlay()
-}
-
-function onFocusOut(event) {
-    if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(':hover')) hideOverlay()
-}
+const entry = inject(TRANSCRIPT_ENTRY_MARKDOWN, null)
+const useMessageControls = computed(() => transcriptControls?.enabled.value && !entry?.enabled.value
+    && ['user', 'assistant'].includes(props.role))
+const textRef = ref(null)
 
 const display = computed(() => displayInlineText(props.text, props.inlineContext))
 const displayText = computed(() => display.value.source)
@@ -104,25 +46,13 @@ const tagSlashCommand = computed(() =>
 </script>
 
 <template>
-    <div class="text-content" :class="{ 'assistant-presentation': transcriptControls?.assistantPresentation?.value, 'text-content--commentary': commentary }"
-        :role="role" :tabindex="useMessageControls ? 0 : undefined"
-        @pointerenter="showOverlay" @pointerleave="onPointerLeave" @focusin="showOverlay" @focusout="onFocusOut">
+    <div ref="textRef" class="text-content" :class="{ 'assistant-presentation': transcriptControls?.assistantPresentation?.value, 'text-content--commentary': commentary }"
+        :role="role" :tabindex="useMessageControls ? 0 : undefined">
         <MarkdownContent :source="displayText" :summary-context="summaryContext" :summary-active="summaryActive" :speakable="role === 'assistant'" :inline-context="display.inlineContext" :tag-slash-command="tagSlashCommand"
             :spawned-session-report="transcriptControls?.assistantPresentation?.value">
             <template v-if="useMessageControls" #message-controls="{ showRaw, toggleRaw, copySource }">
-                <div ref="overlayRef" class="message-hover-controls" popover="manual" @pointerleave="onPointerLeave">
-                    <MessageTimestamp :timestamp="transcriptControls.timestamp.value" inline />
-                    <wa-button appearance="plain" size="small"
-                        :title="$t(showRaw ? 'markdown.tools.showRenderedMessage' : 'markdown.tools.showMarkdownMessage')"
-                        :aria-label="$t(showRaw ? 'markdown.tools.showRenderedMessage' : 'markdown.tools.showMarkdownMessage')"
-                        @click="toggleRaw">
-                        <wa-icon :name="showRaw ? 'eye' : 'code'"></wa-icon>
-                    </wa-button>
-                    <wa-button appearance="plain" size="small" :title="$t('markdown.tools.copyRaw')"
-                        :aria-label="$t('markdown.tools.copyRaw')" @click="copySource">
-                        <wa-icon name="copy"></wa-icon>
-                    </wa-button>
-                </div>
+                <MessageHoverControls :anchor="textRef" :timestamp="transcriptControls.timestamp.value"
+                    :show-raw="showRaw" :toggle-raw="toggleRaw" :copy-source="copySource" />
             </template>
         </MarkdownContent>
     </div>
@@ -140,23 +70,6 @@ const tagSlashCommand = computed(() =>
 
 .text-content--commentary :deep(.markdown-raw) {
     color: color-mix(in oklab, var(--wa-color-text-normal) 72%, var(--wa-color-text-quiet));
-}
-
-.message-hover-controls:popover-open {
-    position: fixed;
-    inset: auto;
-    margin: 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-start;
-    gap: var(--wa-space-2xs);
-    width: max-content;
-    padding: var(--wa-space-3xs) var(--wa-space-2xs);
-    border: 0;
-    background: transparent;
-    color: var(--wa-color-text-normal);
-    font-size: var(--wa-font-size-xs);
 }
 
 /* In user messages, code blocks should wrap instead of scrolling horizontally,

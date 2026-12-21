@@ -4,6 +4,7 @@ import hashlib
 import os
 import stat
 import subprocess
+import sys
 from collections import Counter
 from time import monotonic
 from typing import NamedTuple
@@ -23,6 +24,27 @@ _OPERATION_MARKERS = (
     "rebase-apply", "rebase-merge", "sequencer", "BISECT_START",
     "index.lock", "HEAD.lock",
 )
+_SAMPLE_CATEGORIES = ("local_dev_data", "unknown", "generated")
+_CHANGE_BLOCKERS = {"tracked": "tracked_changes", "untracked": "untracked_files", "ignored": "ignored_files"}
+_TRACKED_STATUS_FIELDS = {b"1 ": 8, b"u ": 10}
+_SAMPLES_PER_GROUP = 3
+_SAMPLE_PATH_LIMIT = 320
+_GENERATED_DIRS = frozenset({
+    b"node_modules", b".venv", b"venv", b"__pycache__", b".cache", b".pytest_cache",
+    b".mypy_cache", b".ruff_cache", b".vite", b".next", b".nuxt", b".svelte-kit",
+    b".turbo", b".gradle", b".tox", b".nox", b"dist", b"build", b"_build", b"target", b"coverage",
+})
+_DEV_DATA_DIRS = frozenset({
+    b".devctl", b".twicc", b".claude", b".codex", b".worktrees-env", b"artifacts", b"scratch",
+    b"db", b"logs", b"search-index", b"backups", b"project-icons", b"provider-homes",
+    b"drop-requests", b"mcp-configs",
+})
+_DEV_DATA_FILES = frozenset({
+    b"settings.json", b"workspaces.json", b"layouts.json", b"homes.json", b"auth.json",
+    b"terminal-config.json", b"message-snippets.json", b"tts.json", b"seen-tips.json", b"seen-help.json",
+    b"providers-status.json", b"api-tokens.json", b"telemetry.json", b"secret-key", b"twicc.heartbeat",
+    b"twicc.lock", b"twicc.info.json", b"local_settings.py",
+})
 
 
 class GitWorktree(NamedTuple):
@@ -38,6 +60,7 @@ class GitWorktree(NamedTuple):
     prunable_reason: str
     blockers: tuple[str, ...]
     identity: str | None = None
+    diagnostics: dict | None = None
 
 
 class GitWorktreeInventory(NamedTuple):
@@ -47,26 +70,45 @@ class GitWorktreeInventory(NamedTuple):
 
 
 class WorktreeGitError(Exception):
-    def __init__(self, code: str, detail: str = "", blockers: tuple[str, ...] = ()):
+    def __init__(
+        self, code: str, detail: str = "", blockers: tuple[str, ...] = (), *, diagnostics: dict | None = None,
+    ):
         super().__init__(detail or code)
         self.code = code
         self.detail = detail
         self.blockers = blockers
+        self.diagnostics = diagnostics
 
 
-def _run_git(directory: str, args: list[str], *, remove: bool = False, deadline: float | None = None) -> bytes:
+def _diagnostics(*, changes=(), has_more_changes=False, markers=(), failure=None) -> dict | None:
+    if not (changes or has_more_changes or markers or failure):
+        return None
+    return {
+        "changes": list(changes),
+        "has_more_changes": has_more_changes,
+        "operation_markers": list(markers),
+        "inspection_error": {"stage": failure[0], "code": failure[1]} if failure else None,
+    }
+
+
+def _run_git(
+    directory: str, args: list[str], *, remove: bool = False, deadline: float | None = None,
+    stage: str = "registration",
+) -> bytes:
     env = read_only_git_env()
     for key in _REPOSITORY_ENV:
         env.pop(key, None)
     env["GIT_NO_LAZY_FETCH"] = "1"
     if remove:
         env.pop("GIT_OPTIONAL_LOCKS", None)
+    else:
+        env["LC_ALL"] = "C"
     error = "remove_failed" if remove else "inventory_failed"
     timeout = _REMOVE_TIMEOUT if remove else _READ_TIMEOUT
     if deadline is not None:
         timeout = min(timeout, deadline - monotonic())
         if timeout <= 0:
-            raise WorktreeGitError(error)
+            raise WorktreeGitError(error, diagnostics=_diagnostics(failure=(stage, "budget_exhausted")))
     try:
         result = subprocess.run(
             [
@@ -77,12 +119,24 @@ def _run_git(directory: str, args: list[str], *, remove: bool = False, deadline:
             capture_output=True, env=env, timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
-        raise WorktreeGitError("remove_timeout" if remove else error) from exc
+        raise WorktreeGitError(
+            "remove_timeout" if remove else error,
+            diagnostics=None if remove else _diagnostics(failure=(stage, "timeout")),
+        ) from exc
     except OSError as exc:
-        raise WorktreeGitError(error, str(exc)) from exc
+        reason = "permission_denied" if isinstance(exc, PermissionError) else "filesystem_error"
+        raise WorktreeGitError(
+            error, str(exc), diagnostics=None if remove else _diagnostics(failure=(stage, reason)),
+        ) from exc
     # A successful status can still warn that it could not inspect a path.
     if result.returncode != 0 or not remove and result.stderr.strip():
-        raise WorktreeGitError(error, result.stderr[:2048].decode(errors="replace").strip())
+        detail = result.stderr[:2048].decode(errors="replace").strip()
+        reason = "git_failed" if result.returncode else "git_warning"
+        if any(line.endswith(("Permission denied", "Operation not permitted")) for line in detail.splitlines()):
+            reason = "permission_denied"
+        raise WorktreeGitError(
+            error, detail, diagnostics=None if remove else _diagnostics(failure=(stage, reason)),
+        )
     return result.stdout
 
 
@@ -180,17 +234,104 @@ def _identity(row: GitWorktree, inventory: GitWorktreeInventory, git_dir: str) -
     return hashlib.sha256("|".join(identifiers).encode()).hexdigest()
 
 
-def _operation_in_progress(git_dir: str) -> bool:
-    return any(_existing_path(os.path.join(git_dir, name)) for name in _OPERATION_MARKERS)
+def _operation_markers(git_dir: str) -> tuple[str, ...]:
+    try:
+        return tuple(name for name in _OPERATION_MARKERS if _existing_path(os.path.join(git_dir, name)))
+    except OSError as exc:
+        reason = "permission_denied" if isinstance(exc, PermissionError) else "filesystem_error"
+        raise WorktreeGitError("inventory_failed", diagnostics=_diagnostics(failure=("operation", reason))) from exc
 
 
-def _file_blockers(row: GitWorktree, git_dir: str, *, deadline: float | None = None) -> tuple[str, ...]:
-    if _operation_in_progress(git_dir):
-        return ("operation_in_progress",)
+def _sample_category(parts: list[bytes]) -> str:
+    name = parts[-1]
+    if (
+        parts[0] in _DEV_DATA_DIRS or name in _DEV_DATA_FILES
+        or name == b".env" or name.startswith(b".env.") and name.rsplit(b".", 1)[-1] not in (
+            b"example", b"sample", b"template", b"defaults",
+        )
+        or name.endswith((
+            b".db", b".sqlite", b".sqlite3", b".sqlite-wal", b".sqlite-shm",
+            b".sqlite3-wal", b".sqlite3-shm", b".log", b"-settings-presets.json",
+        ))
+    ):
+        return "local_dev_data"
+    if any(part in _GENERATED_DIRS or part.endswith(b".egg-info") for part in parts) or name.endswith(
+        (b".pyc", b".pyo"),
+    ):
+        return "generated"
+    return "unknown"
+
+
+def _status_blockers(row: GitWorktree, git_dir: str, status: bytes) -> tuple[tuple[str, ...], dict | None]:
+    blockers = set()
+    samples = {}
+    has_more = False
+    failure = None if status.endswith(b"\0") else ("status", "invalid_output")
+    branch = commit = None
+    for record in status.split(b"\0"):
+        if record.startswith(b"# branch.oid "):
+            commit = os.fsdecode(record[len(b"# branch.oid "):])
+        elif record.startswith(b"# branch.head "):
+            branch = os.fsdecode(record[len(b"# branch.head "):])
+        elif not record or record.startswith(b"# "):
+            continue
+        else:
+            prefix = record[:2]
+            if prefix in (b"? ", b"! "):
+                kind = "untracked" if prefix == b"? " else "ignored"
+                path = record[2:]
+            else:
+                kind = "tracked"
+                # Porcelain v2 has ordinary and unmerged tracked records. The
+                # probe disables renames so there is no second NUL-delimited path.
+                field_count = _TRACKED_STATUS_FIELDS.get(prefix)
+                fields = record.split(b" ", field_count) if field_count else ()
+                path = fields[-1] if field_count and len(fields) == field_count + 1 else b""
+            blockers.add(_CHANGE_BLOCKERS[kind])
+            parts = path.rstrip(b"/").split(b"/")
+            if any(part in (b"", b".", b"..") for part in parts):
+                failure = ("status", "invalid_output")
+                continue
+            category = _sample_category(parts)
+            group = samples.setdefault((category, kind), [])
+            if len(group) == _SAMPLES_PER_GROUP or len(path) > _SAMPLE_PATH_LIMIT:
+                has_more = True
+                continue
+            display_path = path.decode(sys.getfilesystemencoding(), errors="backslashreplace")
+            if len(display_path) > _SAMPLE_PATH_LIMIT:
+                has_more = True
+                continue
+            group.append({"kind": kind, "path": display_path, "category": category})
+    if commit is None or branch is None:
+        failure = ("status", "invalid_output")
+    elif not failure and (branch != row.branch or commit != row.commit):
+        failure = ("status", "checkout_changed")
+    if failure:
+        blockers.add("unknown_safety")
+    markers = _operation_markers(git_dir)
+    if markers:
+        blockers.add("operation_in_progress")
+    changes = [
+        sample for category in _SAMPLE_CATEGORIES for kind in _CHANGE_BLOCKERS
+        for sample in samples.get((category, kind), ())
+    ]
+    return tuple(sorted(blockers)), _diagnostics(
+        changes=changes, has_more_changes=has_more, markers=markers, failure=failure,
+    )
+
+
+def _file_blockers(
+    row: GitWorktree, git_dir: str, *, deadline: float | None = None,
+) -> tuple[tuple[str, ...], dict | None]:
+    markers = _operation_markers(git_dir)
+    if markers:
+        return (*row.blockers, "operation_in_progress"), _diagnostics(markers=markers)
+    if row.blockers:
+        return row.blockers, None
 
     # Ordinary status can hide changes behind assume-unchanged or skip-worktree.
     # Git also requires force for submodules, even if their contents are clean.
-    index = _run_git(row.path, ["ls-files", "--stage", "-v", "-z"], deadline=deadline)
+    index = _run_git(row.path, ["ls-files", "--stage", "-v", "-z"], deadline=deadline, stage="index")
     blockers = set()
     for entry in index.split(b"\0"):
         if entry[2:9] == b"160000 ":
@@ -198,44 +339,34 @@ def _file_blockers(row: GitWorktree, git_dir: str, *, deadline: float | None = N
         if entry[:1].islower() or entry.startswith(b"S "):
             blockers.add("unknown_safety")
     if blockers:
-        return tuple(sorted(blockers))
+        failure = ("index", "index_flags") if "unknown_safety" in blockers else None
+        return tuple(sorted(blockers)), _diagnostics(failure=failure)
 
     # Status may run a configured clean/process filter while rehashing a file.
     # Include conditional and per-worktree Git config before trusting the probe.
-    keys = _run_git(row.path, ["config", "--includes", "--null", "--name-only", "--list"], deadline=deadline)
+    keys = _run_git(
+        row.path, ["config", "--includes", "--null", "--name-only", "--list"], deadline=deadline, stage="config",
+    )
     if any(key.startswith(b"filter.") and key.endswith((b".clean", b".process")) for key in keys.split(b"\0")):
-        return ("unknown_safety",)
+        return ("unknown_safety",), _diagnostics(failure=("config", "configured_filter"))
 
     # Keep status last: it verifies branch, HEAD and local files in one probe
     # immediately before a removal, including ignored files Git would discard.
     status = _run_git(row.path, [
         "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal", "--ignored=matching",
         "--ignore-submodules=none", "--no-renames",
-    ], deadline=deadline)
-    branch = commit = None
-    for record in status.split(b"\0"):
-        if record.startswith(b"# branch.oid "):
-            commit = os.fsdecode(record[len(b"# branch.oid "):])
-        elif record.startswith(b"# branch.head "):
-            branch = os.fsdecode(record[len(b"# branch.head "):])
-        elif record.startswith(b"? "):
-            blockers.add("untracked_files")
-        elif record.startswith(b"! "):
-            blockers.add("ignored_files")
-        elif record and not record.startswith(b"# "):
-            blockers.add("tracked_changes")
-    if branch != row.branch or commit != row.commit:
-        blockers.add("unknown_safety")
-    if _operation_in_progress(git_dir):
-        blockers.add("operation_in_progress")
-    return tuple(sorted(blockers))
+    ], deadline=deadline, stage="status")
+    return _status_blockers(row, git_dir, status)
 
 
 def _inspect(
     row: GitWorktree, inventory: GitWorktreeInventory, *, check_files: bool, deadline: float | None = None,
 ) -> GitWorktree:
     if deadline is not None and monotonic() >= deadline:
-        return row if row.blockers else row._replace(blockers=("unknown_safety",))
+        return row._replace(
+            blockers=row.blockers or ("unknown_safety",),
+            diagnostics=_diagnostics(failure=("registration", "budget_exhausted")),
+        )
     try:
         mode = os.lstat(row.path).st_mode
         if not stat.S_ISDIR(mode):
@@ -245,15 +376,33 @@ def _inspect(
         git_dir = _registered_git_dir(row, inventory.common_dir, deadline=deadline)
         identity = _identity(row, inventory, git_dir) if git_dir else None
         if identity is None:
-            return row._replace(blockers=("ambiguous_path",))
-        blockers = _file_blockers(row, git_dir, deadline=deadline) if check_files and not row.blockers else row.blockers
+            return row._replace(
+                blockers=("ambiguous_path",), diagnostics=_diagnostics(failure=("registration", "checkout_changed")),
+            )
+        blockers, diagnostics = row.blockers, None
+        if check_files:
+            try:
+                blockers, diagnostics = _file_blockers(row, git_dir, deadline=deadline)
+            except WorktreeGitError as exc:
+                blockers = tuple(dict.fromkeys((*row.blockers, "unknown_safety")))
+                diagnostics = exc.diagnostics
         if _identity(row, inventory, git_dir) != identity:
-            return row._replace(blockers=("ambiguous_path",))
-        return row._replace(blockers=blockers, identity=identity)
+            return row._replace(
+                blockers=("ambiguous_path",), diagnostics=_diagnostics(failure=("filesystem", "checkout_changed")),
+            )
+        return row._replace(blockers=blockers, diagnostics=diagnostics, identity=identity)
     except (FileNotFoundError, NotADirectoryError):
         return row._replace(blockers=tuple(dict.fromkeys((*row.blockers, "missing"))))
-    except (OSError, WorktreeGitError):
-        return row._replace(blockers=tuple(dict.fromkeys((*row.blockers, "unknown_safety"))))
+    except OSError as exc:
+        reason = "permission_denied" if isinstance(exc, PermissionError) else "filesystem_error"
+        return row._replace(
+            blockers=tuple(dict.fromkeys((*row.blockers, "unknown_safety"))),
+            diagnostics=_diagnostics(failure=("filesystem", reason)),
+        )
+    except WorktreeGitError as exc:
+        return row._replace(
+            blockers=tuple(dict.fromkeys((*row.blockers, "unknown_safety"))), diagnostics=exc.diagnostics,
+        )
 
 
 def list_git_worktrees(repo_root: str, *, check_files: bool = True) -> GitWorktreeInventory:
@@ -283,6 +432,8 @@ def remove_git_worktree(
     if verified.identity is not None and verified.identity != identity:
         raise WorktreeGitError("worktree_changed")
     if verified.blockers or verified.identity is None:
-        raise WorktreeGitError("blocked", blockers=verified.blockers or ("unknown_safety",))
+        raise WorktreeGitError(
+            "blocked", blockers=verified.blockers or ("unknown_safety",), diagnostics=verified.diagnostics,
+        )
     _run_git(inventory.main_path, ["worktree", "remove", "--", path], remove=True)
     return verified

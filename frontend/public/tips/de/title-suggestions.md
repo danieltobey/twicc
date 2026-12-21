@@ -2,4 +2,4 @@ Wähle unter **Einstellungen → Titelvorschlag** ein Modell und bearbeite den P
 
 Behalte **{text}** im Prompt: TwiCC ersetzt es durch den Sitzungsinhalt.
 
-Schalte **Titel automatisch übernehmen und aktualisieren** aus, um die automatische Benennung und Aktualisierung zu stoppen.
+Wähle **Nachfragen**, um jede Sitzung selbst zu benennen, oder **Nachrichtenanfang verwenden**, um den Anfang der ersten Nachricht als Titel zu übernehmen.

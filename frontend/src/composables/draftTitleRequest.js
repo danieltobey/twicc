@@ -1,23 +1,14 @@
-// The title of a draft sent without one (the composer's `needs-title`): with
-// automatic titles on, the backend titles the new session; else open the
-// rename dialog, unless the user turned that prompt off (the session then
-// keeps its title from the first message). Shared by the session page and the home composer module,
-// which leaves for the session right after the send: it asks the session page
-// to open the dialog once shown.
+// Home and the session page share the first-message title choice. Home navigates
+// after sending, so the session page opens any requested dialog once it appears.
 
 import { useSettingsStore } from '../stores/settings'
 
 /**
- * Handle `needs-title`: open the rename dialog unless automatic titles are on
- * or the user turned the prompt off.
- * @param {() => void} openRenameDialog - Opens the rename dialog (manual titles).
+ * Generate and Use start of message leave the title to the backend.
+ * @param {() => void} openRenameDialog - Opens the rename dialog in Ask mode.
  */
 export function handleDraftNeedsTitle(openRenameDialog) {
-    const settingsStore = useSettingsStore()
-    if (settingsStore.isTitleAutoApply && settingsStore.isTitleGenerationEnabled) return
-    // Only an explicit false skips it: null (settings not loaded yet) keeps the default.
-    if (settingsStore.isTitleAskAfterFirstMessage === false) return
-    openRenameDialog()
+    if (useSettingsStore().getTitleMode === 'ask') openRenameDialog()
 }
 
 // Sessions whose page opens the rename dialog when it shows them: the home

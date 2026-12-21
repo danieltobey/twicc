@@ -1,17 +1,3 @@
-// Pure geometry of the send anchor (docs/plans/2026-12-04-anchor-sent-message-design.md §B3-§B5).
-// The `useSendAnchor` composable feeds these functions with DOM values (see each function).
-
-/**
- * Content remaining below the furthest scroll position to preserve. This can
- * be negative after a content shrink. Null means no position needs a tail.
- */
-export function contentBelowReadingPosition({ contentHeight, anchorTop, restingTop }) {
-    // The top is already reachable. Filling a short transcript to preserve
-    // scrollTop zero would make its bottom padding scroll the first row away.
-    if (anchorTop == null && !(restingTop > 0)) return null
-    return contentHeight - Math.max(anchorTop ?? 0, restingTop ?? 0)
-}
-
 /**
  * A user message gets half the visible message list height. CSS applies the
  * first-line minimum.
@@ -20,28 +6,4 @@ export function contentBelowReadingPosition({ contentHeight, anchorTop, restingT
  */
 export function anchoredClampPx(viewportHeight) {
     return Math.floor(viewportHeight / 2)
-}
-
-/**
- * Tell a browser clamp from any other scroll event. The browser clamps `scrollTop` at
- * layout when the content shrinks or the viewport grows; the ResizeObserver then grows
- * the tail in the same Vue flush, and only then is the scroll event dispatched.
- * All inputs are DOM values; the `previousTop` / `last*` values are those seen at the
- * previous scroll event.
- * @returns {'rest'|'clamp'}
- */
-export function classifyScroll({ previousTop, top, currentMax, revisionChanged, compensated, totalHeight, lastTotal,
-    clientHeight, lastClientHeight, tailHeight, lastTail }) {
-    // Not a user or explicit scroll, nor the scroller's own height compensation.
-    if (revisionChanged || compensated) return 'rest'
-    // The view went up.
-    if (!(top < previousTop - 0.5)) return 'rest'
-    // The geometry shrank since the previous event (without it, every event of a
-    // continuous upward scroll would look like a clamp).
-    if (!(totalHeight < lastTotal - 0.5 || clientHeight > lastClientHeight + 0.5)) return 'rest'
-    // `top` sits at the transient max the browser had before the tail grew again.
-    if (!(top <= currentMax - (tailHeight - lastTail) + 1)) return 'rest'
-    // The previous position is reachable again.
-    if (!(previousTop <= currentMax + 1)) return 'rest'
-    return 'clamp'
 }

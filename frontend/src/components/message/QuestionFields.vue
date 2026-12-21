@@ -3,6 +3,7 @@
 // Questions have stable index/title fields and {label, description} options.
 import { nextTick, onMounted, ref, useId } from 'vue'
 import { canStealFocus } from '../../utils/focusGuard'
+import QuestionMarkdown from './QuestionMarkdown.vue'
 
 const props = defineProps({
     questions: { type: Array, required: true },
@@ -93,7 +94,7 @@ function handleOptionKeydown(event, index, option) {
             :aria-labelledby="questionTextId(question.index)"
         >
             <div v-if="question.header" class="question-header">{{ question.header }}</div>
-            <div :id="questionTextId(question.index)" class="question-text">{{ question.title }}</div>
+            <QuestionMarkdown :id="questionTextId(question.index)" class="question-text" :source="question.title" />
             <div v-if="hasOptions(question)" class="question-select-hint">{{ $t('session.questions.selectOne') }}</div>
 
             <!-- Options as selectable cards. -->

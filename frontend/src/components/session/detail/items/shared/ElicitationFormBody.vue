@@ -20,6 +20,7 @@ const { t } = useI18n()
 
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import AppTooltip from '../../../../ui/AppTooltip.vue'
+import QuestionMarkdown from '../../../../message/QuestionMarkdown.vue'
 import { canStealFocus } from '../../../../../utils/focusGuard'
 import { usePendingRequestSubmitShortcut } from '../../../../../composables/usePendingRequestSubmitShortcut'
 import { usePendingRequestDraft } from '../../../../../composables/usePendingRequestDraft'
@@ -306,9 +307,7 @@ usePendingRequestDraft({
                 <span class="elicit-summary-label">{{ $t('session.elicitation.form.title') }}</span>
                 <wa-badge variant="neutral">{{ serverName }}</wa-badge>
             </div>
-            <div v-if="message" class="elicit-reason">
-                <span>{{ message }}</span>
-            </div>
+            <QuestionMarkdown v-if="message" class="elicit-reason" :source="message" />
         </div>
 
         <div v-if="fields.length" class="elicit-fields">
@@ -481,9 +480,6 @@ usePendingRequestDraft({
 }
 
 .elicit-reason {
-    display: flex;
-    align-items: center;
-    gap: var(--wa-space-xs);
     color: var(--wa-color-text);
     font-size: var(--wa-font-size-m);
 }

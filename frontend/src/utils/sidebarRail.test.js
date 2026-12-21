@@ -42,27 +42,22 @@ test('resolves the shipped items with the specified icons, labels and groups', (
         { id: 'new-session', icon: 'plus', label: 'New session', group: 'bottom' },
         { id: 'palette', icon: 'bars-staggered', label: 'Open command palette (Ctrl+K)', group: 'bottom' },
         { id: 'inbox', icon: 'envelope', label: 'Peer inbox', group: 'bottom' },
+        { id: 'notifications', icon: 'bell', label: 'Notifications', group: 'bottom' },
         { id: 'settings', icon: 'gear', label: 'Settings', group: 'bottom' },
         { id: 'toggle', icon: 'angles-left', label: 'Close sidebar (Alt+Shift+B)', group: 'bottom' },
     ])
-    assert.deepEqual(items.map(item => item.id), ['home', 'sessions', 'artifacts', 'worktrees', 'search', 'timeline', 'new-session', 'palette', 'inbox', 'settings', 'toggle'])
+    assert.deepEqual(items.map(item => item.id), ['home', 'sessions', 'artifacts', 'worktrees', 'search', 'timeline', 'new-session', 'palette', 'inbox', 'notifications', 'settings', 'toggle'])
     assert.ok(items.every(item => item.visibleWhen === 'always' && item.disabled === false))
     assert.equal(items.find(item => item.id === 'inbox').badge, 3)
     assert.ok(items.filter(item => item.id !== 'inbox').every(item => !Object.hasOwn(item, 'badge')))
     assert.deepEqual(resolveRailItems(state, RAIL_ITEM_DEFINITIONS), items)
 })
 
-test('sets boolean active states only on the three mode items', () => {
-    for (const [mode, homeActive, sessionsActive, artifactsActive] of [
-        ['home', true, false, false],
-        ['sessions', false, true, false],
-        ['artifacts', false, false, true],
-    ]) {
+test('sets boolean active states only on the mode items', () => {
+    const modes = ['home', 'sessions', 'artifacts', 'worktrees']
+    for (const mode of modes) {
         const items = resolveRailItems({ ...state, mode })
-        assert.equal(items.find(item => item.id === 'home').active, homeActive)
-        assert.equal(items.find(item => item.id === 'sessions').active, sessionsActive)
-        assert.equal(items.find(item => item.id === 'artifacts').active, artifactsActive)
-        assert.ok(items.filter(item => !['home', 'sessions', 'artifacts'].includes(item.id)).every(item => item.active === undefined))
+        for (const item of items) assert.equal(item.active, modes.includes(item.id) ? item.id === mode : undefined)
     }
 })
 
@@ -128,7 +123,7 @@ test('orders top items before bottom items and keeps toggle last', () => {
 })
 
 test('session search is visible only in Sessions, with either sidebar state', () => {
-    for (const mode of ['home', 'sessions', 'artifacts']) for (const sidebarOpen of [false, true]) {
+    for (const mode of ['home', 'sessions', 'artifacts', 'worktrees']) for (const sidebarOpen of [false, true]) {
         const items = resolveRailItems({ ...state, mode, sidebarOpen })
         assert.equal(items.some(item => item.id === 'search'), mode === 'sessions')
         assert.equal(items.some(item => item.id === 'timeline'), true)
@@ -136,12 +131,19 @@ test('session search is visible only in Sessions, with either sidebar state', ()
     }
 })
 
+test('Worktrees keeps global navigation without a sidebar toggle', () => {
+    const items = resolveRailItems({ ...state, mode: 'worktrees' })
+    assert.equal(items.find(item => item.id === 'worktrees').active, true)
+    assert.equal(items.some(item => item.id === 'toggle'), false)
+    assert.equal(items.findIndex(item => item.id === 'worktrees'), items.findIndex(item => item.id === 'artifacts') + 1)
+})
+
 test('Home preserves navigation and global actions without sidebar controls', () => {
     for (const peerConfigured of [false, true]) {
         const items = resolveRailItems({ mode: 'home', peerConfigured, inboxCount: 3, isMac: false })
         assert.deepEqual(items.map(item => item.id), peerConfigured
-            ? ['home', 'sessions', 'artifacts', 'worktrees', 'timeline', 'new-session', 'palette', 'inbox', 'settings']
-            : ['home', 'sessions', 'artifacts', 'worktrees', 'timeline', 'new-session', 'palette', 'settings'])
+            ? ['home', 'sessions', 'artifacts', 'worktrees', 'timeline', 'new-session', 'palette', 'inbox', 'notifications', 'settings']
+            : ['home', 'sessions', 'artifacts', 'worktrees', 'timeline', 'new-session', 'palette', 'notifications', 'settings'])
         assert.equal(items.find(item => item.id === 'home').label, 'Home')
         if (peerConfigured) assert.equal(items.find(item => item.id === 'inbox').badge, 3)
     }
@@ -170,7 +172,7 @@ test('shows the speech indicator first in the bottom group only while busy', () 
     for (const [speechStatus, label] of [['loading', 'Cancel the text-to-speech request'], ['playing', 'Stop reading aloud']]) {
         const items = resolveRailItems({ ...state, speechStatus })
         const bottom = items.filter(item => item.group === 'bottom').map(item => item.id)
-        assert.deepEqual(bottom, ['speech', 'new-session', 'palette', 'inbox', 'settings', 'toggle'])
+        assert.deepEqual(bottom, ['speech', 'new-session', 'palette', 'inbox', 'notifications', 'settings', 'toggle'])
         assert.equal(items.find(item => item.id === 'speech').label, label)
     }
 })

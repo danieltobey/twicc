@@ -36,6 +36,9 @@ test('simplified visual items identify every externally grouped item', () => {
         [[1, true], [2, true], [3, false]],
     )
     assert.equal(visualItems[0].isGroupHead, true)
+    assert.deepEqual(visualItems.filter(item => item.insideThinkingGroup).map(item => item.lineNum), [1, 2])
+    assert.equal(computeVisualItems(items, DISPLAY_MODE.SIMPLIFIED, []).some(item => item.insideThinkingGroup), false)
+    assert.equal(computeVisualItems(items, DISPLAY_MODE.NORMAL, [1]).some(item => item.insideThinkingGroup), false)
 })
 
 test('background work status item: none without lines', () => {

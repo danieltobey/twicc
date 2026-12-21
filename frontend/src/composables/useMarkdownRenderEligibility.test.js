@@ -78,14 +78,19 @@ test('actual Markdown view provider allows hidden reveal measurement', () => {
         return result
     }
     const markdown = expression('MARKDOWN_RENDER_VIEW_CONTEXT'), streaming = expression('STREAMING_VIEW_CONTEXT')
+    const footer = expression('FOOTER_MARKDOWN_VIEW_CONTEXT')
     assert.equal(markdown.value, true); assert.equal(streaming.value, false)
-    props.viewActive = false; assert.equal(markdown.value, false)
+    assert.equal(footer.value, true)
+    props.viewActive = false; assert.equal(markdown.value, false); assert.equal(footer.value, false)
     props.viewActive = true
     sessionActive.value = false; assert.equal(markdown.value, false)
+    assert.equal(footer.value, false)
     sessionActive.value = true
     isLoading.value = true; assert.equal(markdown.value, false)
+    assert.equal(footer.value, true)
     isLoading.value = false
     showVirtualScroller.value = false; assert.equal(markdown.value, false)
+    assert.equal(footer.value, true)
 })
 
 test('actual eligibility holds one active operation and resumes only latest work', async () => {

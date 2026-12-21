@@ -31,3 +31,12 @@ test('a reply labels and quotes exactly the selected message without changing th
         'Thank you.',
     ].join('\n'))
 })
+
+test('a reply quotes the original Markdown syntax and spacing', () => {
+    const text = ['**Choose** an option', '', '| Option | Notes |', '| --- | --- |', '| A | `literal` |', '',
+        '~~~js', '  const option = "A"', '~~~'].join('\n')
+    const outgoing = formatAsyncMessageReply({ id: 'call_markdown', text }, '_A_, please.')
+    const [, quoted, response] = outgoing.split('\n\n')
+    assert.equal(quoted.split('\n').map(line => line.slice(2)).join('\n'), text)
+    assert.equal(response, '_A_, please.')
+})

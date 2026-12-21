@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { h } from 'vue'
+import { createNotificationHistory } from './notificationHistory.js'
 import { renderToString } from '@vue/server-renderer'
 import { i18n, loadLocaleMessages } from '../i18n/index.js'
 import { localUiMessage, resolveUiMessage } from '../i18n/uiMessages.js'
@@ -13,14 +14,15 @@ const toastSource = readFileSync(new URL('./useToast.js', import.meta.url), 'utf
 const appSource = readFileSync(new URL('../App.vue', import.meta.url), 'utf8')
 function harness(dataStore = { getSession: () => null, processStates: {} }) {
     let payload
+    const history = createNotificationHistory()
     const push = Object.fromEntries(['info', 'error', 'success', 'warning'].map(type => [type, options => { payload = options }]))
-    const toast = new Function('push', 'markRaw', 'defineAsyncComponent', 'resolveUiMessage',
+    const toast = new Function('notificationHistory', 'push', 'markRaw', 'defineAsyncComponent', 'resolveUiMessage',
         toastSource.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '; return toast')(
-        push, value => value, () => ({ setup() {} }), resolveUiMessage)
+        history, push, value => value, () => ({ setup() {} }), resolveUiMessage)
     const source = appSource.slice(appSource.indexOf('function notificationTitle('), appSource.indexOf('// Notivue theme:'))
     const display = new Function('resolveUiMessage', 't', 'ProviderAuthToastContent', 'dataStore', source + '; return {notificationTitle,notificationItem}')(
         resolveUiMessage, i18n.global.t, {}, dataStore)
-    return { toast, display, get payload() { return payload } }
+    return { toast, history, display, get payload() { return payload } }
 }
 
 test('normal and custom retained notifications preserve string payloads and resolve local metadata', context => {
@@ -83,4 +85,24 @@ test('extra usage content renders locale-aware numbers and text without interpre
     assert.match(pt, /&lt;Provider&gt;/)
     assert.notEqual(pt, en)
     assert.equal(props.extra.used_credits, 1234.5)
+})
+
+test('history keeps localized session events distinct without copying private content or tips', () => {
+    const { toast, history } = harness()
+    for (const action of ['finished', 'approval', 'question', 'terminated']) {
+        toast.session('s', {
+            title: localUiMessage('session.notifications.' + action, { provider: 'Codex' }),
+            errorMessage: 'private details',
+        })
+    }
+    toast.custom({ setup() {} }, { props: { isTipToast: true } })
+    assert.deepEqual(history.entries.value.map(entry => entry.summary.key), [
+        'session.notifications.terminated', 'session.notifications.question',
+        'session.notifications.approval', 'session.notifications.finished',
+    ])
+    toast.warning('private text', { title: 'private title' })
+    toast.custom({ type: 'error', html: '<b>private HTML</b>' })
+    toast.error(localUiMessage('files.upload.failedTitle', { filename: 'private path' }))
+    assert.equal(history.unread.value, 7)
+    assert.doesNotMatch(JSON.stringify(history.entries.value), /private/)
 })

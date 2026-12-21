@@ -43,32 +43,34 @@ def _tmux_pids():
     try:
         os.stat(socket)
     except FileNotFoundError:
-        return (), False
+        return (), False, None
     except OSError:
-        return (), True
+        return (), True, 'terminal_inventory_unavailable'
     if not tmux:
-        return (), True
+        return (), True, 'terminal_inventory_unavailable'
     try:
         result = subprocess.run([tmux, '-L', TMUX_SOCKET_NAME, 'list-panes', '-a', '-F', '#{pane_pid}'],
                                 capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        return (), True
+    except subprocess.TimeoutExpired:
+        return (), True, 'terminal_inventory_timeout'
+    except OSError:
+        return (), True, 'terminal_inventory_unavailable'
     if result.returncode:
         # A server can exit between stat and query. Other errors are unknown.
         try:
             os.stat(socket)
         except FileNotFoundError:
-            return (), False
+            return (), False, None
         except OSError:
             pass
-        return (), True
+        return (), True, 'terminal_inventory_unavailable'
     try:
         pids = tuple(int(line) for line in result.stdout.splitlines())
         if any(pid <= 0 for pid in pids):
             raise ValueError
     except ValueError:
-        return (), True
-    return pids, False
+        return (), True, 'terminal_inventory_unavailable'
+    return pids, False, None
 
 
 def _process_paths(pids):
@@ -94,9 +96,15 @@ def _process_paths(pids):
 
 
 def _terminal_paths(raw_pids):
-    pids, unknown = _tmux_pids()
+    result = _tmux_pids()
+    pids, unknown = result[:2]
     paths, process_unknown = _process_paths((*pids, *raw_pids))
-    return paths, unknown or process_unknown
+    diagnostics = []
+    if unknown:
+        diagnostics.append(result[2] if len(result) > 2 else 'terminal_inventory_unavailable')
+    if process_unknown:
+        diagnostics.append('terminal_process_unavailable')
+    return paths, unknown or process_unknown, diagnostics
 
 
 def _service_data_roots():
@@ -106,11 +114,12 @@ def _service_data_roots():
 
 
 def _database_snapshot(inventory):
-    projects = list(Project.objects.exclude(directory__isnull=True).only(
-        'id', 'directory', 'name', 'worktree_created_at', 'worktree_created_by', 'worktree_removed_at'))
+    projects = list(Project.objects.exclude(directory__isnull=True).order_by().only(
+        'id', 'directory', 'name', 'archived', 'worktree_created_at', 'worktree_created_by', 'worktree_removed_at'))
     resolved = [(p, os.path.realpath(p.directory)) for p in projects if p.directory]
     roots = {wt.canonical_path: i for i, wt in enumerate(inventory.worktrees) if not wt.main}
     project_rows = [None] * len(inventory.worktrees)
+    ambiguous_projects = set()
     project_scopes = {}
     marked = set()
     for project, path in resolved:
@@ -120,7 +129,11 @@ def _database_snapshot(inventory):
             if project.worktree_removed_at:
                 marked.update(matches)
         if path in roots:
-            project_rows[roots[path]] = project
+            index = roots[path]
+            if project_rows[index] is not None:
+                ambiguous_projects.add(index)
+            else:
+                project_rows[index] = project
 
     sessions_by_root = [[] for _ in inventory.worktrees]
     scopes_by_session = {}
@@ -133,9 +146,10 @@ def _database_snapshot(inventory):
             query |= (Q(git_directory=root) | Q(git_directory__startswith=root + os.sep)
                       | Q(cwd=root) | Q(cwd__startswith=root + os.sep))
     if roots:
-        for sid, project_id, directory, cwd, hidden, kind, auto_resume in (
+        for sid, project_id, directory, cwd, hidden, kind, auto_resume, last_updated, latest_message in (
             Session.objects.filter(query).order_by().values_list(
-                'id', 'project_id', 'git_directory', 'cwd', 'hidden', 'type', 'auto_resume'
+                'id', 'project_id', 'git_directory', 'cwd', 'hidden', 'type', 'auto_resume',
+                'last_updated_at', 'latest_message_at',
             ).iterator(chunk_size=2000)
         ):
             scopes = set(project_scopes.get(project_id, ()))
@@ -154,7 +168,7 @@ def _database_snapshot(inventory):
                 continue
             scopes_by_session[sid] = scopes
             for index in scopes:
-                sessions_by_root[index].append((sid, hidden, kind, auto_resume))
+                sessions_by_root[index].append((sid, hidden, kind, auto_resume, last_updated, latest_message))
 
     scheduled = {index for index, sessions in enumerate(sessions_by_root)
                  if any(row[3] is not None for row in sessions)}
@@ -177,7 +191,8 @@ def _database_snapshot(inventory):
     if ancestors:
         for path in RemovedWorktreeRoot.objects.filter(pk__in=ancestors).values_list('pk', flat=True):
             marked.update(ancestors[path])
-    return [(project_rows[i], sessions, i in scheduled, i in marked)
+    return [(None if i in ambiguous_projects else project_rows[i], sessions,
+             i in scheduled, i in marked, i in ambiguous_projects)
             for i, sessions in enumerate(sessions_by_root)]
 
 
@@ -210,10 +225,11 @@ def _build_rows(inventory, db_rows, agents, terminal_status):
         resolved_agents.append((sid, tuple(os.path.realpath(p) for p in (*paths, *child_paths) if p)))
     terminal_paths = tuple(os.path.realpath(path) for path in terminal_status[0])
     service_roots = _service_data_roots()
-    for wt, (project, sessions, scheduled, marked) in zip(inventory.worktrees, db_rows, strict=True):
+    for wt, (project, sessions, scheduled, marked, ambiguous) in zip(inventory.worktrees, db_rows, strict=True):
         if wt.main:
             continue
         blockers = list(wt.blockers)
+        runtime_diagnostics = list(terminal_status[2])
         active = [sid for sid, paths in resolved_agents if any(p and _inside(p, wt.canonical_path) for p in paths)]
         if active:
             blockers.append('active_agents')
@@ -221,19 +237,32 @@ def _build_rows(inventory, db_rows, agents, terminal_status):
             blockers.append('active_terminals')
         if terminal_status[1] or agent_unknown:
             blockers.append('unknown_safety')
+        if agent_unknown:
+            runtime_diagnostics.append('agent_process_unavailable')
         if marked:
             blockers.append('unknown_safety')
+            runtime_diagnostics.append('removed_checkout_marker')
+        if ambiguous:
+            blockers.append('ambiguous_path')
+            runtime_diagnostics.append('ambiguous_project')
         if scheduled:
             blockers.append('scheduled_work')
         if any(_inside(path, wt.canonical_path) for path in service_roots):
             blockers.append('service_data')
-        visible = {sid for sid, hidden, kind, _ in sessions if not hidden and kind == SessionType.SESSION}
+        visible = {sid for sid, hidden, kind, _, _, _ in sessions if not hidden and kind == SessionType.SESSION}
+        activity_times = [value for _, hidden, kind, _, updated, latest in sessions
+                          if not hidden and kind == SessionType.SESSION
+                          for value in (updated, latest) if value is not None]
         result.append({
             'path': wt.path, 'branch': wt.branch, 'commit': wt.commit, 'identity': wt.identity,
             'is_main': wt.main, 'detached': wt.detached, 'locked': wt.locked,
             'removable': not blockers, 'blockers': list(dict.fromkeys(blockers)),
             'project_id': project.id if project else None, 'project_name': project.name if project else None,
             'visible_chat_count': len(visible), 'activity_count': len(visible.intersection(active)),
+            'archived': project.archived if project else None,
+            'last_visible_chat_activity_at': max(activity_times).isoformat() if activity_times else None,
+            'runtime_diagnostics': runtime_diagnostics,
+            'diagnostics': getattr(wt, 'diagnostics', None),
             'created_at': project.worktree_created_at.isoformat() if project and project.worktree_created_at else None,
             'created_by': project.worktree_created_by if project else None,
         })

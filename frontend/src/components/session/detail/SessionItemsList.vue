@@ -4,7 +4,7 @@ import { resolveUiMessage } from '../../../i18n/uiMessages.js'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 import { INLINE_ARTIFACT_CONTEXT, INLINE_ARTIFACT_NAVIGATION, revealInlinePublication } from '../../../inline-artifacts/context.js'
-import { MARKDOWN_RENDER_VIEW_CONTEXT, STREAMING_VIEW_CONTEXT } from '../../../composables/streamPublicationKeys.js'
+import { FOOTER_MARKDOWN_VIEW_CONTEXT, MARKDOWN_RENDER_VIEW_CONTEXT, STREAMING_VIEW_CONTEXT } from '../../../composables/streamPublicationKeys.js'
 import { createMessageSummaryVisit, MESSAGE_SUMMARY_VISIT } from '../../../composables/useMessageSummary.js'
 import { computed, watch, ref, reactive, shallowReactive, provide, nextTick, inject, onMounted, onBeforeUnmount, onActivated, onDeactivated, toRef, unref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -244,7 +244,6 @@ const isMainChat = computed(() => !props.parentSessionId)
 const followsBottom = () => !isMainChat.value
 const sendAnchor = useSendAnchor({ sessionId: toRef(props, 'sessionId'), enabled: isMainChat, scrollerRef, store })
 // F23: the store asks whether the end of the chat is visible BEFORE a send changes the layout.
-// The empty tail kept after the content (send anchor room) is not content.
 watch(() => [isMainChat.value, props.sessionId], ([main, id], _old, onCleanup) => {
     if (!main) return
     onCleanup(registerEndProbe(id, () => {
@@ -252,7 +251,7 @@ watch(() => [isMainChat.value, props.sessionId], ([main, id], _old, onCleanup) =
         if (!scroller || unref(scroller.suspended)) return null
         const state = scroller.getScrollState()
         if (!state || state.clientHeight === 0) return null
-        return mainChatEndFollow.isFollowing(scroller) || contentEndVisible(state, scroller.getTailHeight())
+        return mainChatEndFollow.isFollowing(scroller) || contentEndVisible(state)
     }))
 }, { immediate: true })
 const keyboardScroll = useChatKeyboardScroll({
@@ -643,6 +642,7 @@ provide(STREAMING_VIEW_CONTEXT, computed(() => props.viewActive && sessionActive
 // Markdown must render before the initial reveal can measure its content.
 provide(MARKDOWN_RENDER_VIEW_CONTEXT, computed(() => props.viewActive && sessionActive.value &&
     !isLoading.value && showVirtualScroller.value))
+provide(FOOTER_MARKDOWN_VIEW_CONTEXT, computed(() => props.viewActive && sessionActive.value))
 
 const isRevealed = () => sessionActive.value && !isLoading.value && !reveal.hidden.value && showVirtualScroller.value
 const entrance = useChatEntrance({ items: visualItems, getKey: item => item.lineNum, isRevealed })
@@ -665,13 +665,9 @@ const mainChatEndFollow = useChatEndFollow({
     scrollerRef,
     active: computed(() => followMainChat.value && isRevealed() && props.viewActive),
     sessionId: toRef(props, 'sessionId'),
-    tailHeight: keyboardScroll.tailHeight,
     canPlace: () => !sendAnchor.isApplying() && !keyboardScroll.isRestoring(),
     canCaptureScroll: () => !sendAnchor.anchor.value || (sendAnchor.isApplied() && sendAnchor.scrolledSinceApply()),
-    onFollow() {
-        sendAnchor.releasePlacement()
-        sendAnchor.releaseRestingPosition()
-    },
+    onFollow: sendAnchor.releasePlacement,
 })
 const latestStream = computed(() => {
     if (!followMainChat.value) return null
@@ -999,9 +995,7 @@ function handlePostResume() {
     const scroller = scrollerRef.value
     if (!scroller || unref(scroller.suspended)) return
 
-    // A pinned chat can resume after new rows were published while it was
-    // hidden. Keep the send anchor from saving the old reading position.
-    if (!followMainChat.value || !mainChatEndFollow.resume(scroller)) sendAnchor.onResume()
+    if (followMainChat.value) mainChatEndFollow.resume(scroller)
 
     if (
         followsBottom()
@@ -1605,9 +1599,21 @@ async function placeAtBottomOrAnchor(options = {}) {
             isInitialScrolling.value = false
             return
         }
+        const intent = scrollIntent
         const result = await sendAnchor.apply()
         if (result === true) {
             isInitialScrolling.value = false
+            // A short send lands at the end. Give follow ownership back before
+            // the acknowledgement or activity dock changes the viewport.
+            if (followMainChat.value && intent === scrollIntent && sendAnchor.anchor.value?.seq === anchor.seq
+                && !sendAnchor.scrolledSinceApply()) {
+                const scroller = scrollerRef.value
+                const state = scroller?.getScrollState()
+                if (state?.clientHeight > 0 && contentEndVisible(state)) {
+                    sendAnchor.releasePlacement()
+                    mainChatEndFollow.reachedEnd(scroller)
+                }
+            }
             // Text can arrive before a hidden chat applies its send anchor.
             assistantTextFollow.onLayout()
             return
@@ -1894,7 +1900,6 @@ function onScrollerUpdate({ visibleStartIndex, visibleEndIndex }) {
 // A real scroll can retry an unchanged gap after failure without geometry churn.
 function onGapScroll() {
     mainChatEndFollow.onScroll()
-    if (!keyboardScroll.isRestoring() && !mainChatEndFollow.isFollowing()) sendAnchor.onScroll()
     assistantTextFollow.onScroll()
     inlineContext.value?.runtime.geometry.schedule()
     gapMeasurementRevision.value++
@@ -2453,7 +2458,7 @@ function updateBottomShadow() {
         return
     }
     // Measure the card inside the row. The row can keep a stream's old height,
-    // and the scroller adds padding and an empty tail after all rows.
+    // and the scroller adds padding after the rows.
     const card = el.querySelector(`:scope > [data-item-key="${key}"] > :last-child`)
     lastContent.value = card
     if (!card) {
@@ -2805,8 +2810,6 @@ defineExpose({
                     :buffer="5000"
                     :unload-buffer="10000"
                     :prevent-auto-scroll-to-bottom="!!parentSessionId"
-                    :tail-height="keyboardScroll.tailHeight"
-                    :tail-content-below="keyboardScroll.tailContentBelow"
                     :follow-bottom="!isMainChat"
                     :item-class="rowClass"
                     :item-style="rowStyle"
@@ -2866,6 +2869,8 @@ defineExpose({
                                 :session-id="sessionId"
                                 :parent-session-id="parentSessionId"
                                 :line-num="item.lineNum"
+                                :timestamp="item.timestamp"
+                                :inside-thinking-group="item.insideThinkingGroup || false"
                                 :externally-grouped="item.externallyGrouped || false"
                                 :commentary="item.commentary || false"
                                 :agent-message="item.agentMessage || false"
@@ -2897,6 +2902,8 @@ defineExpose({
                             :session-id="sessionId"
                             :parent-session-id="parentSessionId"
                             :line-num="item.lineNum"
+                            :timestamp="item.timestamp"
+                            :inside-thinking-group="item.insideThinkingGroup || false"
                             :externally-grouped="item.externallyGrouped || false"
                             :commentary="item.commentary || false"
                             :agent-message="item.agentMessage || false"

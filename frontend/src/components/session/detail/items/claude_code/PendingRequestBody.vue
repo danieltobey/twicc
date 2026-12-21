@@ -23,6 +23,7 @@ const { t, locale } = useI18n()
 import { ref, computed, reactive, watch, nextTick, onMounted, onBeforeUnmount, useId } from 'vue'
 import JsonHumanView from '../../../../json/JsonHumanView.vue'
 import AppTooltip from '../../../../ui/AppTooltip.vue'
+import QuestionMarkdown from '../../../../message/QuestionMarkdown.vue'
 import PermissionExplanation from '../shared/PermissionExplanation.vue'
 import { permissionSummaryText } from '../../../../../utils/permissionExplanation'
 import ElicitationFormBody from '../shared/ElicitationFormBody.vue'
@@ -1191,7 +1192,7 @@ usePendingRequestDraft({
             >
                 <!-- Question header and text -->
                 <div v-if="question.header" class="question-header">{{ question.header }}</div>
-                <div class="question-text">{{ question.question }}</div>
+                <QuestionMarkdown class="question-text" :source="question.question" />
                 <div class="question-select-hint">{{ question.multiSelect ? $t('session.questions.selectMultiple') : $t('session.questions.selectOne') }}</div>
 
                 <!-- Options as selectable cards -->

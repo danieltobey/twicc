@@ -241,7 +241,8 @@ test('Codex before/plan/after segments consume one row context and create no add
     const Markdown = { props: ['source', 'summaryContext'], setup: p => () => Vue.h('markdown', { source: p.source, context: p.summaryContext, hidden: p.summaryContext?.hidden }) }
     const Text = compileComponent(new URL('./items/TextContent.vue', import.meta.url), {
         '../../../../composables/useMessageSummary.js': module, '../../../ui/MarkdownContent.vue': Markdown,
-        './MessageTimestamp.vue': { render: () => null },
+        './MessageHoverControls.vue': { render: () => null },
+        '../../../../composables/useTranscriptEntryControls.js': await import('../../../composables/useTranscriptEntryControls.js'),
         '../../../../inline-artifacts/rendering.js': rendering, '../../../../utils/markdown': markdown,
     })
     const Assistant = compileComponent(new URL('./items/codex/AssistantMessage.vue', import.meta.url), {
@@ -349,7 +350,7 @@ test('the actual Markdown toolbar disables new generation and preserves saved-su
     const render = new Function('Vue', `${code}; return render`)(Vue)
     const { renderer, root } = makeRenderer(140, node => { node.style = {} })
     const app = renderer.createApp({ render, setup: () => ({ summaryContext: bindings[0], showToolbar: true, toolbarOpen: false,
-        SUMMARY_ICON_SRC: 'summary-icon-fixture.svg', showTocDetails: false, showRaw: false, speakable: false, summaryActive: false, summaryHidden: false,
+        SUMMARY_ICON_SRC: 'summary-icon-fixture.svg', showTocDetails: false, showRaw: false, speakable: false, summaryActive: false, summaryHidden: false, entryOwnsToolbar: false,
         showSummaryButton: true, summaryButtonTitle: Vue.computed(() => bindings[0].toggleTitle), source: 'Original block', blocks: [], highlightTerms: [],
         toggleToolbar() {}, toggleRaw() {}, copySource() {}, handleLinkClick() {},
     }) })

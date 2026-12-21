@@ -141,6 +141,7 @@ defineExpose({ requestDecision })
 
 .dialog-footer {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--wa-space-s);
     justify-content: flex-end;
     width: 100%;

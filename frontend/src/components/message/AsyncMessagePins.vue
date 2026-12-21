@@ -1,4 +1,6 @@
 <script setup>
+import QuestionMarkdown from './QuestionMarkdown.vue'
+
 defineProps({
     messages: { type: Array, required: true },
 })
@@ -10,7 +12,7 @@ defineEmits(['reply', 'dismiss'])
     <section class="async-message-pins" :aria-label="$t('session.asyncMessagePins.label')">
         <ul class="async-message-pin-list" tabindex="0" :aria-label="$t('session.asyncMessagePins.label')">
             <li v-for="message in messages" :key="message.id" class="async-message-pin" :data-message-id="message.id">
-                <div class="async-message-pin-text">{{ message.text }}</div>
+                <QuestionMarkdown class="async-message-pin-text" :source="message.text" />
                 <div class="async-message-pin-actions">
                     <wa-button size="small" appearance="outlined" @click="$emit('reply', message.id)">
                         {{ $t('session.asyncMessagePins.reply') }}
@@ -34,6 +36,7 @@ defineEmits(['reply', 'dismiss'])
 
 .async-message-pin-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--wa-space-xs);
     width: 100%;
     max-height: min(32dvh, 14rem);
@@ -49,11 +52,6 @@ defineEmits(['reply', 'dismiss'])
     border: 1px solid var(--wa-color-surface-border);
     border-radius: var(--wa-border-radius-m);
     background: var(--wa-color-surface-raised);
-}
-
-.async-message-pin-text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
 }
 
 .async-message-pin-actions {
