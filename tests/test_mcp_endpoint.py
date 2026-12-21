@@ -423,3 +423,74 @@ def test_batch_matches_separate_commands_with_local_timings():
             for name, values in timings.items()
         })
     asyncio.run(scenario())
+
+
+def test_codex_async_pin_tools_use_only_the_authenticated_chat(monkeypatch):
+    from datetime import UTC, datetime
+
+    from twicc.core.enums import Provider
+    from twicc.core.models import Project, Session
+    from twicc.mcp import server
+    from twicc.providers.helpers import get_provider_helpers
+
+    session = Session.objects.create(id="canonical", project=Project.objects.create(id="pins"), provider=Provider.CODEX)
+    for line, identifier in enumerate(("call_a", "call_b"), 1):
+        session.items.create(
+            line_num=line, async_message_id=identifier, async_message_source="call",
+            timestamp=datetime(2100, 1, 1, tzinfo=UTC),
+            content=orjson.dumps({"type": "response_item", "payload": {
+                "type": "function_call", "name": "send_message_to_user_async", "call_id": identifier,
+                "arguments": '{"message":"Same question?"}',
+            }}).decode(),
+        )
+
+    listing, resolve = "list_open_async_messages", "resolve_async_message"
+    monkeypatch.setattr(identity, "_draft_aliases", {"draft": session.id})
+    monkeypatch.setattr("twicc.providers.db_writer._db_write_lock", asyncio.Lock())
+    monkeypatch.setattr("twicc.providers.db_writer._db_writer_stop_event", asyncio.Event())
+    monkeypatch.setattr(server, "execute_prepared", lambda *a, **kw: pytest.fail("ordinary command dispatched"))
+
+    async def scenario():
+        async with _client() as client:
+            async def invoke(name, caller="draft", **arguments):
+                response = await client.post(
+                    "/mcp", headers=_session_headers(caller),
+                    json=_rpc("tools/call", {"name": name, "arguments": arguments}),
+                )
+                return response.json()["result"]
+
+            headers = _session_headers("draft")
+            init = await client.post("/mcp", json=INIT, headers=headers)
+            instructions = init.json()["result"]["instructions"]
+            for name in (listing, resolve):
+                assert name in instructions[:100]
+                assert name in get_provider_helpers(Provider.CODEX).SYSTEM_PROMPT_STATIC_ADDENDUM
+            response = await client.post("/mcp", json=_rpc("tools/list"), headers=headers)
+            tools = {tool["name"]: tool for tool in response.json()["result"]["tools"]}
+            assert tools[listing]["annotations"]["readOnlyHint"] is True
+            assert tools[resolve]["inputSchema"]["required"] == ["call_id"]
+
+            async def ids():
+                result = (await invoke(listing))["structuredContent"]["result"]
+                return [m["id"] for m in result["messages"]]
+
+            assert await ids() == ["call_a", "call_b"]
+            for arguments in (
+                {}, {"call_id": " "}, {"call_id": "call_a\n"}, {"call_id": 2},
+                {"call_id": "call_a", "session_id": "other"},
+            ):
+                assert (await invoke(resolve, **arguments))["isError"]
+            assert (await invoke(listing, session_id="other"))["isError"]
+            assert (await invoke(resolve, "other", call_id="call_a"))["structuredContent"]["exit_code"] == 3
+            assert await ids() == ["call_a", "call_b"]
+            for changed in (True, False):
+                result = (await invoke(resolve, call_id="call_b"))["structuredContent"]
+                assert result["result"] == {"resolved": True, "changed": changed, "id": "call_b"}
+            assert await ids() == ["call_a"]
+            for batch, name in (("batch", resolve), ("batch_read", listing)):
+                arguments = {"call_id": "call_a"} if name == resolve else {}
+                result = await invoke(batch, calls=[{"id": "x", "name": name, "arguments": arguments}])
+                assert result["structuredContent"]["errors"][0]["code"] == "unknown_tool"
+
+    asyncio.run(scenario())
+    assert session.items.count() == 2

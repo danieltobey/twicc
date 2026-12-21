@@ -35,3 +35,21 @@ def test_render_failure_does_not_mark_started(monkeypatch):
     with pytest.raises(RuntimeError, match="render failed"):
         asyncio.run(server.execute_prepared(prepared, session_id=None, on_start=lambda: started.append(True)))
     assert started == []
+
+
+@pytest.mark.asyncio
+async def test_pin_tools_are_unavailable_without_a_session_or_from_external_mcp():
+    from twicc.mcp.identity import ExternalCaller, external_caller
+
+    ctx = SimpleNamespace(request=None)
+    internal = await server._list_tools(ctx, None)
+    external = await server._external_list(ctx, None)
+    for name in ("list_open_async_messages", "resolve_async_message"):
+        assert all(tool.name != name for tool in [*internal.tools, *external.tools])
+        params = mcp_types.CallToolRequestParams(name=name, arguments={})
+        assert (await server._call_tool(ctx, params)).is_error
+        token = external_caller.set(ExternalCaller("test", "client"))
+        try:
+            assert (await server._call_tool_in_origin(ctx, params, "forged")).is_error
+        finally:
+            external_caller.reset(token)

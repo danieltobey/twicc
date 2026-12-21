@@ -8,6 +8,8 @@ import { i18n } from '../i18n/index.js'
 import { hasContent, getParsedContent, clearParsedContent, setParsedContent } from '../utils/parsedContent.js'
 import { DISPLAY_LEVEL, INITIAL_ITEMS_COUNT, SYNTHETIC_ITEM } from '../constants.js'
 import { userMessageText, userMessageAttachmentCount } from '../providers/codex/canonical.js'
+import { EMPTY_ASYNC_MESSAGES, mergeCodexAsyncMessages, mergeCodexAsyncPinEvidence, openCodexAsyncMessagePins, readCodexAsyncMessage } from '../providers/codex/asyncMessages.js'
+import { asyncMessagePins } from '../utils/asyncMessagePins.js'
 import { attachmentMatchKey, attachmentCountForMessage, matchableUserMessage } from '../utils/attachmentStrip.js'
 import { sweepLoadedSessions } from '../composables/reconcileSweep.js'
 import { createStatisticsRefresh } from '../composables/statisticsRefresh.js'
@@ -59,17 +61,24 @@ function fixture({ fetched = false, lastLine = 2, stallMs = 30000, logger = quie
         getProviderHelpers: () => ({ extractUserMessageText: userMessageText, extractUserMessageAttachmentCount: userMessageAttachmentCount }),
         attachmentMatchKey, attachmentCountForMessage, matchableUserMessage,
         applyUnavailableRefusal, captureRefusalTarget, getSessionUnavailableReason,
+        codexAsyncMessagesInFlight: new Map(), mergeCodexAsyncMessages, mergeCodexAsyncPinEvidence, readCodexAsyncMessage, asyncMessagePins,
     }
     const names = ['async loadSessionHistory', 'async ensureSessionItemsCoverage', 'async loadSessionItemsRanges',
         'async loadSessionMetadata', 'initSessionItemsFromMetadata', 'updateSessionItemsContent', 'clearOptimisticMessageIfMatched',
-        'mergeSessionItemsMetadata']
+        'mergeSessionItemsMetadata', 'noteCodexAsyncMessageResolved']
     const actions = new Function(...Object.keys(deps), `${source.slice(matchStart, matchEnd)}\n${source.slice(optimisticStart, optimisticEnd)}\n${source.slice(itemHelpersStart, itemHelpersEnd)}
         return { ${names.map(action).join('')} }`)(...Object.values(deps))
     const useFixture = defineStore('session-history-reconciliation', {
         state: () => ({ sessions: { s: { id: 's', project_id: 'p', provider: 'codex', draft: false,
             last_line: lastLine, compute_version_up_to_date: true } }, sessionItems: { s: [] },
-            localState: { sessions: { s: { itemsFetched: fetched } }, optimisticMessages: {} } }),
+            localState: { sessions: { s: { itemsFetched: fetched } }, optimisticMessages: {}, codexAsyncMessages: {},
+                codexAsyncPinEvidence: {} } }),
         actions: { ...actions, getSession(id) { return this.sessions[id] }, recomputeVisualItems() {},
+            areSessionItemsFetched(id) { return !!this.localState.sessions[id]?.itemsFetched },
+            getCodexAsyncMessages(id) { return this.localState.codexAsyncMessages[id] || EMPTY_ASYNC_MESSAGES },
+            getCodexAsyncMessagePins(id) {
+                return openCodexAsyncMessagePins(this.getCodexAsyncMessages(id), this.localState.codexAsyncPinEvidence[id])
+            },
             resolveInflightSends() {}, resolveMidTurnMessages() {}, _followSendAnchor() {}, _retireStreamingBlocks() {}, auditInflightSends() {},
             loadAsyncQuestions: async () => {},
             addSessionItems(id, items) {
@@ -568,6 +577,69 @@ test('onResyncKept runs the sweep, the tool states and the marks, not the full r
     // Every root row not read since the pass started is read again; the sweep read comes after.
     assert.equal(rereads.length, 1)
     assert.ok(rereads[0] <= readsAt[0])
+})
+
+const reconciliationPin = { id: 'call_test', text: 'Choose an option', line_num: 2, source: 'call', pin_eligible: true, resolved: false }
+const asyncMessagesUrl = '/api/projects/p/sessions/s/async-messages/'
+
+test('reconnect recovers a lost agent resolution without waiting for pin hydration or additional transcript lines', async () => {
+    const { store, respond, requests, reconciliation } = fixture({ fetched: true })
+    store.sessionItems.s = copy(transcript)
+    store.mergeCodexAsyncMessageRecords('s', [reconciliationPin])
+    store.noteCodexAsyncPinEvidence('s', [reconciliationPin])
+    const gate = deferred()
+    respond(async url => {
+        assert.equal(url, asyncMessagesUrl)
+        return gate.promise
+    })
+    let hydration
+    const refresh = store.refreshLoadedCodexAsyncMessagePins
+    store.refreshLoadedCodexAsyncMessagePins = () => { hydration = refresh(); return hydration }
+
+    await reconciliation.onReconnected('p', 's', true)
+    assert.deepEqual(requests, [asyncMessagesUrl])
+    assert.deepEqual(store.getCodexAsyncMessagePins('s'), [reconciliationPin])
+    gate.resolve({ ok: true, json: async () => ({ messages: [{ ...reconciliationPin, resolved: true }] }) })
+    await hydration
+    assert.deepEqual(store.getCodexAsyncMessagePins('s'), [])
+    assert.deepEqual(store.sessionItems.s, transcript)
+
+    await reconciliation.onReconnected('p', 's', true)
+    await hydration
+    assert.deepEqual(requests, [asyncMessagesUrl], 'resolved pins need no reconnect read')
+})
+
+test('reconnect requests another snapshot when the first sparse hydration began before reconnect', async () => {
+    const { store, respond, requests, reconciliation } = fixture({ fetched: true })
+    store.sessionItems.s = copy(transcript)
+    const stale = deferred()
+    const published = []
+    const note = store.noteCodexAsyncPinEvidence
+    store.noteCodexAsyncPinEvidence = (...args) => {
+        note(...args)
+        published.push(args[1])
+    }
+    respond(async url => {
+        assert.equal(url, asyncMessagesUrl)
+        if (requests.length === 1) return stale.promise
+        return { ok: true, json: async () => ({ messages: [{ ...reconciliationPin, resolved: true }] }) }
+    })
+    const initial = store.loadCodexAsyncMessages('/api/projects/p/sessions/s', 's', [
+        { line_num: 2, async_message_id: reconciliationPin.id, async_message_source: 'call' },
+    ])
+    await reconciliation.onReconnected('p', 's', true)
+    assert.equal(store.localState.codexAsyncMessages.s, undefined)
+    stale.resolve({ ok: true, json: async () => ({ messages: [reconciliationPin] }) })
+    await initial
+    assert.deepEqual(store.getCodexAsyncMessagePins('s'), [])
+    assert.deepEqual(requests, [asyncMessagesUrl, asyncMessagesUrl])
+    assert.deepEqual(published, [[{ ...reconciliationPin, resolved: true }]])
+})
+
+test('an explicit live resolution keeps no in-memory record for an unopened chat', () => {
+    const { store } = fixture()
+    store.noteCodexAsyncMessageResolved('s', reconciliationPin.id)
+    assert.equal(store.localState.codexAsyncPinEvidence.s, undefined)
 })
 
 test('a burst of onResyncKept calls runs one pass in flight and one trailing pass', async () => {

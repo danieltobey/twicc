@@ -53,8 +53,8 @@ export function mergeCodexAsyncMessages(previous, incoming) {
     return changed ? [...byId.values()].sort((a, b) => a.line_num - b.line_num) : previous
 }
 
-/** Merge only server evidence. An older HTTP result cannot reopen a reply we observed live. */
-export function mergeCodexAsyncPinEvidence(previous, messages = [], replyItems = []) {
+/** Merge only server evidence. An older HTTP result cannot undo a live resolution. */
+export function mergeCodexAsyncPinEvidence(previous, messages = [], replyItems = [], resolvedCallId = null) {
     let next = previous
     function update(id, evidence) {
         if (next === previous) next = new Map(previous)
@@ -78,6 +78,10 @@ export function mergeCodexAsyncPinEvidence(previous, messages = [], replyItems =
         if (typeof id !== 'string' || !id || !Number.isSafeInteger(item.line_num) || item.line_num < 1) continue
         const before = next?.get(id)
         if (item.line_num > (before?.replyLine ?? 0)) update(id, { ...before, replyLine: item.line_num })
+    }
+    if (typeof resolvedCallId === 'string' && resolvedCallId.trim()) {
+        const before = next?.get(resolvedCallId)
+        if (!before?.resolved) update(resolvedCallId, { ...before, resolved: true })
     }
     return next
 }

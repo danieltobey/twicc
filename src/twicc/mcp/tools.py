@@ -22,6 +22,7 @@ from mcp import types as mcp_types
 from typer.core import TyperCommand, TyperGroup
 
 from twicc.cli._local_only import LOCAL_ONLY_COMMANDS
+from twicc.mcp import async_messages
 from twicc.mcp.batch_contract import BATCH_INPUT_SCHEMAS, BATCH_OUTPUT_SCHEMA, BATCH_NAMES
 from twicc.mcp.descriptions import MCP_DESCRIPTIONS
 from twicc.rpc.generator import CommandSpec, build_registry
@@ -68,7 +69,10 @@ def build_mcp_registry() -> dict[str, CommandSpec]:
 
 @cache
 def tools_by_name() -> dict[str, CommandSpec]:
-    return {tool_name_for(p): spec for p, spec in build_mcp_registry().items()}
+    tools = {tool_name_for(p): spec for p, spec in build_mcp_registry().items()}
+    if tools.keys() & async_messages.TOOLS.keys():
+        raise RuntimeError("Generated MCP command collides with a session-only tool.")
+    return tools
 
 
 def _click_leaf(path: str) -> TyperCommand | TyperGroup:

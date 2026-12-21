@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 26. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F53 implemented.**
+Status: **revision 27. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F53 implemented.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -996,7 +996,7 @@ Raw uses the app's monospace code font. Formatted retains its styled typography.
 Both modes continue lists and exit or outdent empty items with Enter when it
 inserts a newline. When Enter sends, Shift+Enter handles list continuation.
 
-### F48. Pin asynchronous Codex questions and updates *(fork)* — approved 2026-12-20
+### F48. Pin asynchronous Codex questions and updates *(fork)* — implemented 2026-12-20
 
 Codex can send a question or update during a turn. TwiCC can hide the only
 visible copy inside a collapsed tool group, leaving the user unaware of it.
@@ -1020,15 +1020,38 @@ visible copy inside a collapsed tool group, leaving the user unaware of it.
    clearing pins. Restore this chat's pins on return or reload.
 4. Offer Reply and Dismiss for each pin. Reply targets the message in the
    composer. Clear that pin only after successful submission or explicit
-   dismissal. Dismiss sends nothing. Unrelated messages, failed sends and
+   dismissal, or when the agent explicitly resolves that question after
+   recognizing a normal chat answer. Dismiss sends nothing. Unrelated messages, failed sends and
    turn completion leave pins intact. Keep the original transcript bubble.
 5. Keep the composer available for a normal reply with the existing send
    controls. The agent can continue independent work. Receiving this message
    neither ends the turn nor creates a pending approval. A delivery receipt
    or silence never grants permission. Existing blocking requests and
    structured question widgets retain their behavior.
+6. Approved 2026-12-20. Give the running agent a way to list unresolved
+   asynchronous messages in its own chat and explicitly resolve an exact call
+   ID after a clear ordinary user answer. Ambiguous replies leave pins open.
+   Persist resolution across restart, recompute and browsers and update the
+   open chat immediately. Preserve all transcript entries and other pins.
+   This action never sends an answer, approves a tool or changes the turn.
+   Verify same-text distinct IDs, wrong chat, repeat calls, reload, and
+   desktop and mobile comparisons. Preserve local Dismiss semantics.
 
-No new settings or changes to agent instructions. Reply quotes the selected
+The session-only MCP tools are `list_open_async_messages` and
+`resolve_async_message(call_id)`. Their scope comes from the connected
+session. The agent decides whether an ordinary answer clearly identifies
+one of the open messages. There is no automatic matching by question
+number or by the next user message. An agent that misses an answer can
+leave a pin open. Explicit resolutions are stored separately from
+transcript rows. A reconnect refreshes loaded open pins even if the
+transcript length stayed the same.
+
+Verified with isolated MCP requests and desktop and mobile Chromium
+fixtures on 2026-12-20. Resolving one of two identical messages left the
+other open. Stale responses, repeated events, reconnect in a second
+browser, reload and recompute preserved the resolution.
+
+No new settings. Reply quotes the selected
 message and includes its call ID with the outgoing text. A successful
 targeted reply resolves the matching pin for that chat across browsers.
 Dismissal stays local to the current browser and origin. Ordinary final

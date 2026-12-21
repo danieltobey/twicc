@@ -3374,9 +3374,17 @@ export const useDataStore = defineStore('data', {
             this.noteCodexAsyncPinEvidence(sessionId, [], items)
         },
 
-        noteCodexAsyncPinEvidence(sessionId, messages, replies = []) {
+        noteCodexAsyncMessageResolved(sessionId, callId) {
+            if (typeof sessionId !== 'string' || !sessionId.trim()) return
+            // An unopened chat gets durable resolution state on its first read.
+            // Keep live evidence where a cached or in-flight snapshot can race.
+            if (!this.areSessionItemsFetched(sessionId) && !codexAsyncMessagesInFlight.has(sessionId)) return
+            this.noteCodexAsyncPinEvidence(sessionId, [], [], callId)
+        },
+
+        noteCodexAsyncPinEvidence(sessionId, messages, replies = [], resolvedCallId = null) {
             const previous = this.localState.codexAsyncPinEvidence[sessionId]
-            const next = mergeCodexAsyncPinEvidence(previous, messages, replies)
+            const next = mergeCodexAsyncPinEvidence(previous, messages, replies, resolvedCallId)
             if (next !== previous) this.localState.codexAsyncPinEvidence[sessionId] = next
         },
 
@@ -3388,57 +3396,78 @@ export const useDataStore = defineStore('data', {
             return true
         },
 
-        loadCodexAsyncMessagesForItems(sessionId, items) {
-            if (!items.some(item => item.async_message_id)) return
+        loadCodexAsyncMessagesForItems(sessionId, items, { force = false } = {}) {
+            if (!force && !items.some(item => item.async_message_id)) return
             const session = this.getSession(sessionId)
             if (!session?.project_id) return
             const baseUrl = session.parent_session_id
                 ? `/api/projects/${session.project_id}/sessions/${session.parent_session_id}/subagent/${sessionId}`
                 : `/api/projects/${session.project_id}/sessions/${sessionId}`
-            this.loadCodexAsyncMessages(baseUrl, sessionId, items)
+            return this.loadCodexAsyncMessages(baseUrl, sessionId, items, { force })
+        },
+
+        async refreshLoadedCodexAsyncMessagePins() {
+            const requests = []
+            const sessions = new Set([...Object.keys(this.localState.codexAsyncMessages), ...codexAsyncMessagesInFlight.keys()])
+            for (const sessionId of sessions) {
+                if (!this.areSessionItemsFetched(sessionId) || this.getSession(sessionId)?.parent_session_id) continue
+                const pins = this.getCodexAsyncMessagePins(sessionId)
+                // A decision can be made without appending a transcript line.
+                // Refresh only where that decision could change a loaded panel.
+                if (asyncMessagePins.visible(sessionId, pins).length || codexAsyncMessagesInFlight.has(sessionId)) {
+                    requests.push(this.loadCodexAsyncMessagesForItems(sessionId, [], { force: true }))
+                }
+            }
+            await Promise.all(requests)
         },
 
         // Fetch sparse history when either an async body or its pin eligibility is
         // unknown. A live record may be the second half of a pre-install message.
-        async loadCodexAsyncMessages(baseUrl, sessionId, metadata) {
-            const known = new Map(this.getCodexAsyncMessages(sessionId).map(message => [message.id, message]))
-            const evidence = this.localState.codexAsyncPinEvidence[sessionId]
+        async loadCodexAsyncMessages(baseUrl, sessionId, metadata, { force = false } = {}) {
             let requiredThrough = 0
-            for (const item of metadata) {
-                if (!item.async_message_id) continue
-                const message = known.get(item.async_message_id)
-                const cutoffLine = evidence?.get(item.async_message_id)?.line
-                if (cutoffLine == null || cutoffLine > item.line_num || !message || message.line_num > item.line_num
-                    || (item.async_message_source === 'delivery' && message.source !== 'delivery')) {
-                    requiredThrough = Math.max(requiredThrough, item.line_num)
+            if (metadata.length) {
+                const known = new Map(this.getCodexAsyncMessages(sessionId).map(message => [message.id, message]))
+                const evidence = this.localState.codexAsyncPinEvidence[sessionId]
+                for (const item of metadata) {
+                    if (!item.async_message_id) continue
+                    const message = known.get(item.async_message_id)
+                    const cutoffLine = evidence?.get(item.async_message_id)?.line
+                    if (cutoffLine == null || cutoffLine > item.line_num || !message || message.line_num > item.line_num
+                        || (item.async_message_source === 'delivery' && message.source !== 'delivery')) {
+                        requiredThrough = Math.max(requiredThrough, item.line_num)
+                    }
                 }
             }
-            if (!requiredThrough) return
+            if (!requiredThrough && !force) return
             const pending = codexAsyncMessagesInFlight.get(sessionId)
             if (pending) {
                 pending.requiredThrough = Math.max(pending.requiredThrough, requiredThrough)
+                pending.refresh ||= force
                 return pending.promise
             }
             const controller = new AbortController()
-            const entry = { controller, requiredThrough }
+            const entry = { controller, requiredThrough, refresh: false }
             entry.promise = Promise.resolve().then(async () => {
                 try {
-                    // A marked line broadcast after a request began may be missing
-                    // from its snapshot. One coalesced follow-up covers the new tail.
+                    // Coalesce evidence received during the request. Reconnect
+                    // needs a fresh read even if the transcript did not advance.
                     let requestedThrough
                     do {
                         requestedThrough = entry.requiredThrough
-                        const res = await apiFetch(`${baseUrl}/async-messages/`, {
-                            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-                        })
-                        if (!res.ok) return
-                        const { messages } = await res.json()
-                        if (controller.signal.aborted || !Array.isArray(messages)) return
-                        this.noteCodexAsyncPinEvidence(sessionId, messages)
-                        if (this.mergeCodexAsyncMessageRecords(sessionId, messages)) this.recomputeVisualItems(sessionId)
-                    } while (entry.requiredThrough > requestedThrough)
-                } catch (error) {
-                    if (!controller.signal.aborted) console.warn('Failed to load Codex async messages:', error)
+                        entry.refresh = false
+                        try {
+                            const res = await apiFetch(`${baseUrl}/async-messages/`, {
+                                signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+                            })
+                            if (!res.ok) continue
+                            const { messages } = await res.json()
+                            if (controller.signal.aborted || entry.refresh || !Array.isArray(messages)) continue
+                            this.noteCodexAsyncPinEvidence(sessionId, messages)
+                            if (this.mergeCodexAsyncMessageRecords(sessionId, messages)) this.recomputeVisualItems(sessionId)
+                        } catch (error) {
+                            if (!controller.signal.aborted) console.warn('Failed to load Codex async messages:', error)
+                        }
+                    } while (!controller.signal.aborted && (entry.refresh || entry.requiredThrough > requestedThrough))
                 } finally {
                     if (codexAsyncMessagesInFlight.get(sessionId) === entry) codexAsyncMessagesInFlight.delete(sessionId)
                 }

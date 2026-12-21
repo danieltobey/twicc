@@ -51,3 +51,14 @@ test('only a later canonical reply or a positive server resolution clears the ma
     assert.deepEqual(openCodexAsyncMessagePins(messages, resolved), [])
     assert.strictEqual(mergeCodexAsyncPinEvidence(resolved, messages), resolved)
 })
+
+test('an explicit agent resolution applies once to one ID and survives stale hydration', () => {
+    const first = { id: 'call_a', text: 'same', line_num: 4, source: 'call', pin_eligible: true, resolved: false }
+    const second = { ...first, id: 'call_b', line_num: 8 }
+    const messages = [first, second]
+    const live = mergeCodexAsyncPinEvidence(undefined, [], [], first.id)
+    assert.strictEqual(mergeCodexAsyncPinEvidence(live, [], [], first.id), live)
+    const stale = mergeCodexAsyncPinEvidence(live, messages)
+    assert.deepEqual(openCodexAsyncMessagePins(messages, stale), [second])
+    assert.strictEqual(mergeCodexAsyncPinEvidence(stale, messages), stale)
+})

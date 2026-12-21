@@ -35,6 +35,7 @@ from twicc.cli._drop_request import transport
 from twicc.cli._drop_request.whoami import forced_session_id
 from twicc.core.services.attachments.inline import INLINE_MAX_REQUEST_BYTES
 from twicc.log_redaction import redact_for_log
+from twicc.mcp import async_messages
 from twicc.mcp.identity import resolve_session_token, external_caller, batch_correlation, TOKEN_ID_SCOPE_KEY
 from twicc.mcp.batch import BatchRuntime
 from twicc.mcp.batch_contract import BATCH_NAMES, validate_batch, fit_result, rejected_batch
@@ -52,18 +53,14 @@ logger = logging.getLogger(__name__)
 
 
 INSTRUCTIONS = """\
-Ordinary tools are the TwiCC CLI (`twicc <command>`), one tool per command; the
-`twicc-*` skills document the same surface in depth. Results are the CLI's
-JSON wrapped in {"exit_code", "result", "error"} — exit_code 0 is success,
-non-zero maps to the exit codes the skills document (3 rejected, 4 failed,
-5 timeout, ...).
+For Codex pins use list_open_async_messages, then resolve_async_message(call_id)
+only for a clear ordinary user answer in your own chat. Leave ambiguous pins open.
+Resolution never approves anything. These two tools are MCP-only.
 
-You are reading this because the TwiCC MCP server is connected, so its whole
-tool set is available to you — but most schemas are deferred (all of them on
-Codex, all but a handful on Claude Code). A tool missing from your visible tool
-list is therefore not a missing tool: search your full tool list for the one you
-need (`ToolSearch` on Claude Code, `ALL_TOOLS` on Codex) instead of falling back
-to the `twicc` shell CLI.
+Ordinary tools mirror TwiCC CLI commands. See twicc-* skills. Results wrap
+CLI JSON in {"exit_code", "result", "error"} (0 success, 3 rejected, 4 failed,
+5 timeout). Most schemas are deferred. Search with ToolSearch on Claude Code or
+ALL_TOOLS on Codex before falling back to the CLI.
 
 Conventions:
 - Session-targeting parameters accept `self` (your own session) and/or
@@ -81,6 +78,8 @@ Conventions:
 
 async def dispatch_tool(name: str, arguments: dict, *, session_id: str | None) -> dict:
     """Execute one tool call in-process; returns the RPC-style envelope."""
+    if name in async_messages.TOOLS:
+        return await async_messages.dispatch(name, arguments, session_id)
     spec = tools_by_name().get(name)
     if spec is None:
         raise UnknownToolError(name)
@@ -159,7 +158,10 @@ async def _list_tools(
     ctx: ServerRequestContext,
     params: mcp_types.PaginatedRequestParams | None,
 ) -> mcp_types.ListToolsResult:
-    return mcp_types.ListToolsResult(tools=iter_mcp_tools())
+    tools = iter_mcp_tools()
+    if external_caller.get() is None and _session_id_from_request(ctx):
+        tools = [*tools, *async_messages.TOOLS.values()]
+    return mcp_types.ListToolsResult(tools=tools)
 
 
 _batch_runtime: BatchRuntime | None = None
@@ -245,6 +247,8 @@ async def _call_tool_in_origin(
         return await _call_batch(ctx, params, session_id)
     try:
         try:
+            if name in async_messages.TOOLS:
+                return _envelope_result(await async_messages.dispatch(name, arguments, session_id))
             prepared = prepare_tool(name, arguments, registry=tools_by_name(), external=external_caller.get() is not None)
         except jsonschema.ValidationError as exc:
             return mcp_types.CallToolResult(

@@ -132,6 +132,16 @@ ATTACHMENT_POLICY = AttachmentPolicy(
 
 
 _SYSTEM_PROMPT_STATIC_ADDENDUM = """\
+## Asynchronous messages
+
+When an ordinary user reply may answer a question you sent with
+`send_message_to_user_async`, look up `mcp__twicc__list_open_async_messages`
+in `ALL_TOOLS` if connected. For each clear answer, call
+`mcp__twicc__resolve_async_message` with the exact matching `id` as `call_id`.
+Leave ambiguous or unrelated messages open, even if two pins have the same
+text. Silence and delivery receipts are never answers. Resolving a pin sends
+nothing and grants no permission.
+
 ## Permission explanations
 
 When a tool accepts an approval justification, write it in at most two short

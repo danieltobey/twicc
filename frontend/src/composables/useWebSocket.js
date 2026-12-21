@@ -2159,6 +2159,9 @@ export function useWebSocket() {
             case 'async_question_dismissed':
                 store.handleAsyncQuestionDismissed(msg).catch(error => console.warn('Failed to persist async question dismissal:', error))
                 break
+            case 'codex_async_message_resolved':
+                store.noteCodexAsyncMessageResolved(msg.session_id, msg.call_id)
+                break
             default: {
                 // Provider-prefixed message? ``<provider>:<action>`` is delegated
                 // to the provider's WS handler. Generic dispatcher is unaware of

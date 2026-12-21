@@ -1058,6 +1058,17 @@ class SessionItem(models.Model):
         return f"{self.session_id}:{self.line_num}"
 
 
+class CodexAsyncMessageResolution(models.Model):
+    """An explicit agent resolution, independent of replaceable transcript rows."""
+
+    session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name='codex_async_resolutions')
+    call_id = models.TextField()
+    resolved_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['session', 'call_id'], name='unique_codex_async_resolution')]
+
+
 class SessionHistoryFact(models.Model):
     """Compact historical evidence, keyed by its exact source occurrence."""
 
