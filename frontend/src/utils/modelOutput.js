@@ -78,13 +78,6 @@ export function modelOutputToolCount(item) {
     return countLegacyBlocks(item, block => block?.type === 'tool_use')
 }
 
-export function modelOutputCommentaryCount(item) {
-    const flags = item.model_output ?? 0
-    if (flags & COUNTS_KNOWN) return 1 + Math.floor(flags / TEXT_UNIT) % BLOCK_COUNT_BASE
-    if (item.syntheticKind === SYNTHETIC_ITEM.STREAMING_BLOCK.kind) return 1
-    return countLegacyBlocks(item, block => block?.type === 'text' && !!block.text)
-}
-
 // A loaded legacy Claude line supplies its own counts while the metadata
 // backfill runs. Unloaded legacy rows retain the single-entry flag estimate.
 function countLegacyBlocks(item, includes) {

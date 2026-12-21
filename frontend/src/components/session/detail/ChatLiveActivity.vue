@@ -20,9 +20,10 @@ const body = ref(null)
 const hoveredAgent = shallowRef(null)
 const activity = computed(() => props.readActivity())
 const counts = computed(() => {
-    const { agentCount, toolCount } = activity.value
+    const { mainAgentCount, subagentCount, toolCount } = activity.value
     return t('session.liveActivity.counts', {
-        agents: t('session.liveActivity.agentCount', { count: n(agentCount) }, agentCount),
+        agents: t('session.liveActivity.agentCount', { count: n(mainAgentCount) }, mainAgentCount),
+        subagents: t('session.background.subagentCount', { count: n(subagentCount) }, subagentCount),
         tools: t('session.liveActivity.toolCount', { count: n(toolCount) }, toolCount),
     })
 })
@@ -102,6 +103,7 @@ function hideActivity() {
         >
             <div v-if="rows" ref="body" class="chat-live-activity-body" role="region" tabindex="0"
                 :aria-label="$t('session.liveActivity.title')" @pointerdown.capture="onPointerDown">
+                <p class="activity-counts">{{ counts }}</p>
                 <p v-if="rows.detailsMissing" class="activity-unavailable">
                     {{ $t('session.liveActivity.detailsUnavailable') }}
                 </p>
@@ -210,6 +212,13 @@ function hideActivity() {
     margin: 0;
     padding: 0;
     list-style: none;
+}
+
+.activity-counts {
+    margin: 0;
+    padding-block: var(--wa-space-xs);
+    border-bottom: 1px solid var(--wa-color-surface-border);
+    font-weight: var(--wa-font-weight-semibold);
 }
 
 .activity-row {

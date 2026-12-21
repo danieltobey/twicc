@@ -8,7 +8,6 @@ import { isNativeStripMedia, nativeMediaStripItems } from '../../../../../utils/
 import { getInternalCollapsibleGroups, getPrefixSuffixBoundaries, isVisibleItem } from '../../../../../utils/contentVisibility'
 import GroupToggle from '../../GroupToggle.vue'
 import TextContent from '../TextContent.vue'
-import CommentaryContent from '../CommentaryContent.vue'
 import AttachmentStrip from '../../../../media/AttachmentStrip.vue'
 import ToolUseContent from '../ToolUseContent.vue'
 import ThinkingContent from './ThinkingContent.vue'
@@ -217,6 +216,12 @@ const visibleItems = computed(() => {
                     showToggleBefore = true
                     toggleType = 'internal'
                     groupSize = currentGroup.endIndex - currentGroup.startIndex + 1
+                    if (props.commentary) {
+                        const entries = props.items.slice(currentGroup.startIndex, currentGroup.endIndex + 1)
+                        groupSize = entries.filter(entry => entry.type === 'tool_use').length
+                            || entries.filter(entry => entry.type !== 'thinking').length
+                        showToggleBefore = groupSize > 0
+                    }
                 }
             }
         }
@@ -312,18 +317,12 @@ function controlCommentsCount(entry) {
 
         <!-- Content element -->
         <template v-if="entry.show && !hiddenIndexSet.has(entry.index)">
-            <CommentaryContent
-                v-if="commentary && entry.item.type === 'text'"
-                :session-id="sessionId"
-                :detail-key="`commentary:${lineNum}:${entry.index}`"
-            >
-                <TextContent :text="entry.item.text" :inline-context="textContexts[entry.index]" role="assistant" />
-            </CommentaryContent>
             <TextContent
-                v-else-if="entry.item.type === 'text'"
+                v-if="entry.item.type === 'text'"
                 :text="entry.item.text"
                 :inline-context="textContexts[entry.index]"
-                :role="role"
+                :commentary="commentary"
+                :role="commentary ? 'assistant' : role"
             />
             <!-- First image or document: render every one of them as one attachment strip -->
             <AttachmentStrip

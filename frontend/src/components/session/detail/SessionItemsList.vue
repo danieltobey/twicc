@@ -312,8 +312,8 @@ const liveActivity = computed(() => collectChatActivity(
 const readLiveActivity = () => liveActivity.value
 const showLiveActivity = computed(() => {
     if (!props.viewActive || !sessionActive.value || props.parentSessionId) return false
-    const { agentCount, toolCount } = liveActivity.value
-    return agentCount > 0 || toolCount > 0
+    const { mainAgentCount, subagentCount, toolCount } = liveActivity.value
+    return mainAgentCount > 0 || subagentCount > 0 || toolCount > 0
 })
 const thinkingSubagents = computed(() => showLiveActivity.value ? liveActivity.value.thinkingSubagents : 0)
 const dockedWorking = computed(() => dockedActivity.value?.syntheticKind === SYNTHETIC_ITEM.WORKING_ASSISTANT_MESSAGE.kind)
@@ -2296,10 +2296,10 @@ async function scrollToLineNum(lineNum, options = {}) {
     // Step 1: Check if the item is already in the visual items list
     let found = visItems.some(vi => vi.lineNum === lineNum)
     if (revealTarget && typeof lineNum === 'number') {
-        const commentaryGroup = visItems.find(item => (item.commentaryCount || item.agentMessageCount) && !item.isExpanded
-            && item.lineNum <= lineNum && lineNum <= item.groupTail)
-        if (commentaryGroup) {
-            store.expandGroup(props.sessionId, commentaryGroup.lineNum)
+        const group = visItems.find(item => item.isGroupHead && !item.isExpanded
+            && (item.lineNum === lineNum || (!found && item.lineNum < lineNum && lineNum <= item.groupTail)))
+        if (group) {
+            store.expandGroup(props.sessionId, group.lineNum)
             store.recomputeVisualItems(props.sessionId)
             await nextTick()
             found = visualItems.value.some(item => item.lineNum === lineNum)
@@ -2376,16 +2376,6 @@ async function scrollToLineNum(lineNum, options = {}) {
         const target = visualItems.value.find(item => item.lineNum === lineNum)
         if (target?.agentMessage && !target.externallyGrouped) {
             store.setDetailOpen(props.sessionId, `agent-message:${lineNum}`, true)
-        }
-        if (target?.commentary) {
-            const blocks = getParsedContent(target)?.message?.content
-            if (Array.isArray(blocks)) {
-                blocks.forEach((block, index) => {
-                    if (block.type === 'text') store.setDetailOpen(props.sessionId, `commentary:${lineNum}:${index}`, true)
-                })
-            } else {
-                store.setDetailOpen(props.sessionId, `commentary:${lineNum}:0`, true)
-            }
         }
     }
 
@@ -2849,7 +2839,7 @@ defineExpose({
 
                         <!-- Show group counts from metadata while the body loads. -->
                         <div
-                            v-else-if="!hasContent(item) && item.commentaryCount == null"
+                            v-else-if="!hasContent(item) && item.agentMessageCount == null"
                             :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd }"
                             :style="{ minHeight: MIN_ITEM_SIZE + 'px' }"
                         ></div>
@@ -2860,7 +2850,6 @@ defineExpose({
                                 :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded && !item.outputOnly && !item.thinkingOnly }"
                                 :expanded="item.isExpanded"
                                 :item-count="item.groupSize"
-                                :commentary-count="item.commentaryCount"
                                 :agent-message-count="item.agentMessageCount"
                                 :comments-count="groupCommentsCount(item.segmentRange?.head ?? item.lineNum, item.segmentRange?.tail ?? item.groupTail)"
                                 @toggle="toggleGroup(item.lineNum)"

@@ -81,6 +81,46 @@ def _stored(session):
 
 
 @pytest.mark.parametrize("provider", list(Provider))
+def test_routed_previews_use_the_body_and_sender_role_live_and_in_backfill(tmp_path, provider):
+    session, _ = run_slice(tmp_path, provider)
+    path = tmp_path / "search-session.jsonl"
+    compute = compute_for(provider)
+    child = ':: message from your spawned session `worker` ("**Research**")'
+    parent = ':: message from your parent session `parent`'
+    cases = [
+        ([child + '\r\n\r\n', 'Fixed **the** [bug](https://example.test).'], ('Fixed the bug.', 'subagent')),
+        ([parent + '\n\nPlease verify.'], ('Please verify.', 'agent')),
+        ([parent], ('parent', 'agent')),
+        (['> ' + child + '\n\nQuoted example'], (':: message from your spawned session worker ("Research") Quoted example', 'user')),
+        (['    ' + child], (':: message from your spawned session worker ("Research")', 'user')),
+        (['```text\n' + child + '\n```'], (':: message from your spawned session worker ("Research")', 'user')),
+        ([child], ('Research', 'subagent')),
+    ]
+    for index, (parts, expected) in enumerate(cases):
+        blocks = [{"type": "text", "text": text} for text in parts]
+        msg_id = f"route-{index}"
+        if provider == Provider.CLAUDE_CODE:
+            record = {"type": "user", "uuid": msg_id, "timestamp": TS,
+                      "message": {"role": "user", "content": blocks if index == 0 else parts[0]}}
+        else:
+            record = {"type": "event_msg", "timestamp": TS, "payload": {"type": "item_completed", "turn_id": msg_id,
+                      "item": {"type": "UserMessage", "id": msg_id, "content": blocks}}}
+        with path.open("ab") as stream:
+            stream.write(orjson.dumps(record) + b"\n")
+        compute.sync_session_slice(session.id, path, limits=LiveSyncLimits())
+        assert _stored(session) == expected
+        assert session.items.order_by("-line_num").first().kind == ItemKind.USER_MESSAGE
+
+    Session.objects.filter(pk=session.pk).update(latest_message_preview=None, latest_message_role=None)
+    done = Queue()
+    compute.compute_session_metadata(session.id, done, "latest-message-sender-test")
+    messages = [orjson.loads(done.get()) for _ in range(done.qsize())]
+    event = next(entry for entry in messages if entry["type"] == "session_complete")
+    assert compute.apply_session_complete(event).outcome == "applied"
+    assert _stored(session) == ('Research', 'subagent')
+
+
+@pytest.mark.parametrize("provider", list(Provider))
 def test_live_slice_stores_the_latest_message(tmp_path, provider):
     session, _ = run_slice(tmp_path, provider)
     assert _stored(session) == EXPECTED[provider]

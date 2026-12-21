@@ -14,6 +14,7 @@ import { useDeferredBody } from '../../composables/useDeferredBody'
 import { presetSummaryParts, bundleSummaryParts } from '../../utils/presetFormat'
 import { DEFAULT_SENTINEL } from '../../composables/useSessionAgentSettings'
 import { getProviderHelpers } from '../../providers'
+import { PROVIDER } from '../../constants'
 import { useDataStore } from '../../stores/data'
 import { isProjectlessSession } from '../../utils/projectless'
 import { useBenchmarkTaskStore } from '../../stores/benchmarkTask'
@@ -156,6 +157,8 @@ watch(
 // Permission stays a select below the model picker, context choices and switches.
 const SELECT_FIELDS = ['permission_mode']
 const SWITCH_FIELDS = SWITCH_FIELD_WIDGETS.filter(({ field }) => field !== 'context_max')
+const REREAD_SWITCH_FIELDS = new Set(['thinking_enabled', 'claude_in_chrome'])
+const warnAboutReread = computed(() => !props.isDraft && !isStarting.value)
 
 const defaults = computed(() => summaryState.value.defaults)
 
@@ -242,6 +245,19 @@ const switchRows = computed(() =>
         fields: SWITCH_FIELDS,
         fieldContext,
         valueFor: (field) => currentEffective.value[field],
+    }).map(row => {
+        if (!warnAboutReread.value || row.disabled || props.session?.provider !== PROVIDER.CLAUDE_CODE) return row
+        if (row.field === 'fast_mode' && row.notice) {
+            return { ...row, notice: { ...row.notice, text: t('agentSettings.usageWarning.fastToggle', { rate: row.notice.text }) } }
+        }
+        if (!REREAD_SWITCH_FIELDS.has(row.field)) return row
+        return {
+            ...row,
+            notice: {
+                text: t('agentSettings.usageWarning.reread', { setting: row.label }),
+                usageWarning: row.field,
+            },
+        }
     }),
 )
 
@@ -625,6 +641,7 @@ onBeforeUnmount(() => {
                     <AgentSettingsModelPicker
                         :blocks="matrixBlocks"
                         :effort-columns="matrixEffortColumns"
+                        :warn-about-reread="warnAboutReread"
                         @select="onMatrixSelect"
                     />
 

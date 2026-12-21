@@ -4,44 +4,42 @@ import { DISPLAY_LEVEL, DISPLAY_MODE, SYNTHETIC_ITEM } from '../constants.js'
 import { getParsedContent, setParsedContent } from './parsedContent.js'
 import { dayKeyOfTimestamp, formatDayKey, formatDaySeparatorLabel, refreshDayKeysTimeZone } from './date.js'
 import { isTextNavigationToolRow } from './chatBlocks.js'
-import { isUserMessageBoundary, modelOutputRows, modelOutputToolCount, modelOutputCommentaryCount } from './modelOutput.js'
+import { isUserMessageBoundary, modelOutputRows, modelOutputToolCount } from './modelOutput.js'
 import { asyncMessagePayload, readCodexAsyncMessage } from '../providers/codex/asyncMessages.js'
 
 // Conversation mode retains model output and hides tool rows until details open.
 function isVisibleInConversation(item, keptAssistantLineNums, output) {
-    if (output?.thinking || output?.liveFinal) return true
+    if (output?.commentary || output?.thinking || output?.liveFinal) return true
     if (item.line_num >= 0) return item.kind === 'assistant_message' && keptAssistantLineNums.has(item.line_num)
     return item.syntheticKind !== SYNTHETIC_ITEM.STREAMING_BLOCK.kind
 }
 
-// Provider groups stop at assistant text. In the compact views, commentary
-// joins the adjacent tool groups while final text and timeline events still
-// separate them. Thinking keeps its own disclosure in transcript order.
-function groupModelDetails(items, outputRows, asyncRows, expanded, detailedBlocks, eventBoundaries, includeOtherDetails) {
+// Join agent exchanges and tool calls in the compact views. Visible assistant
+// text ends a run. Tool-only runs keep their usual provider group behavior.
+function groupAgentExchanges(items, outputRows, asyncRows, expanded, detailedBlocks, eventBoundaries, includeOtherDetails) {
     const byLine = new Map()
     const cuts = new Set(eventBoundaries.map(boundary => boundary.beforeLine))
     let start = 0
     let head = null
     let tail = null
-    let commentaryCount = 0
     let agentMessageCount = 0
     let toolCount = 0
     let detailed = false
 
     function endRun(end) {
-        if (commentaryCount || agentMessageCount) {
-            const group = { head, tail, commentaryCount, agentMessageCount, toolCount, expanded: expanded.has(head) }
+        if (agentMessageCount) {
+            const group = { head, tail, agentMessageCount, toolCount, expanded: expanded.has(head) }
             for (let i = start; i < end; i++) {
                 const item = items[i]
                 const output = outputRows.get(item.line_num)
                 if (!item.async_message_id && item.display_level !== DISPLAY_LEVEL.DEBUG_ONLY && (includeOtherDetails
-                    || output?.agentMessage || output?.commentary || output?.thinkingOnly || modelOutputToolCount(item))) {
+                    || output?.agentMessage || output?.thinking || modelOutputToolCount(item))) {
                     byLine.set(item.line_num, group)
                 }
             }
         }
         head = tail = null
-        commentaryCount = agentMessageCount = toolCount = 0
+        agentMessageCount = toolCount = 0
         start = end + 1
     }
 
@@ -60,16 +58,15 @@ function groupModelDetails(items, outputRows, asyncRows, expanded, detailedBlock
         if (isUserMessageBoundary(item)) detailed = detailedBlocks.has(line)
         const output = outputRows.get(line)
         const tools = modelOutputToolCount(item)
-        if (detailed || output?.final || (!output?.agentMessage && !output?.commentary && !output?.thinkingOnly && !tools
+        if (detailed || output?.commentary || output?.final || (!output?.agentMessage && !output?.thinkingOnly && !tools
             && item.display_level !== DISPLAY_LEVEL.COLLAPSIBLE)) {
             endRun(i)
             continue
         }
         if (output?.thinkingOnly) continue
-        if (!includeOtherDetails && !tools && !output?.commentary && !output?.agentMessage) continue
+        if (!includeOtherDetails && !tools && !output?.agentMessage) continue
         head ??= line
         if (line >= 0) tail = line
-        if (output?.commentary) commentaryCount += modelOutputCommentaryCount(item)
         if (output?.agentMessage && !tools) agentMessageCount++
         toolCount += tools
     }
@@ -174,14 +171,14 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
     }
 
     const expandedSet = new Set(expandedGroups) // Convert to Set for O(1) lookup
-    const commentaryGroups = mode === DISPLAY_MODE.SIMPLIFIED || mode === DISPLAY_MODE.CONVERSATION
-        ? groupModelDetails(items, outputRows, asyncRows, expandedSet, mode === DISPLAY_MODE.CONVERSATION ? detailedBlocks : new Set(),
+    const agentGroups = mode === DISPLAY_MODE.SIMPLIFIED || mode === DISPLAY_MODE.CONVERSATION
+        ? groupAgentExchanges(items, outputRows, asyncRows, expandedSet, mode === DISPLAY_MODE.CONVERSATION ? detailedBlocks : new Set(),
             eventBoundaries, mode === DISPLAY_MODE.SIMPLIFIED)
         : null
 
     // undefined means an ordinary row. null means a hidden group member.
     function groupedVisualItem(item) {
-        const group = commentaryGroups?.get(item.line_num)
+        const group = agentGroups?.get(item.line_num)
         if (!group) return undefined
         const isHead = group.head === item.line_num
         const output = outputRows.get(item.line_num)
@@ -194,8 +191,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
             ...(showThinkingOnly ? { thinkingOnly: true } : {}),
             ...(isHead ? {
                 isGroupHead: true, isExpanded: group.expanded, hasToolGroup: group.toolCount > 0,
-                groupSize: group.toolCount, commentaryCount: group.commentaryCount,
-                ...(group.agentMessageCount ? { agentMessageCount: group.agentMessageCount } : {}),
+                groupSize: group.toolCount, agentMessageCount: group.agentMessageCount,
             } : {}),
         })
         return null
@@ -205,13 +201,21 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
     const groupSizes = new Map()
     const toolGroups = new Set()
     const toolCounts = new Map()
+    // A mixed commentary row gives the tool blocks within that row their own
+    // controls. Re-anchor any external suffix at its first separate tool row.
+    const commentarySuffixHeads = new Map()
     if (mode === DISPLAY_MODE.SIMPLIFIED) {
         for (const item of items) {
-            if (!item.async_message_id && item.group_head != null && item.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
-                groupSizes.set(item.group_head, (groupSizes.get(item.group_head) || 0) + 1)
+            if (!item.async_message_id && item.group_head != null && item.display_level === DISPLAY_LEVEL.COLLAPSIBLE
+                && !agentGroups?.has(item.line_num)) {
+                if (outputRows.get(item.group_head)?.commentary && !commentarySuffixHeads.has(item.group_head)) {
+                    commentarySuffixHeads.set(item.group_head, item.line_num)
+                }
+                const head = commentarySuffixHeads.get(item.group_head) ?? item.group_head
+                groupSizes.set(head, (groupSizes.get(head) || 0) + 1)
                 const count = modelOutputToolCount(item)
-                if (count) toolCounts.set(item.group_head, (toolCounts.get(item.group_head) || 0) + count)
-                if (count || isTextNavigationToolRow(item)) toolGroups.add(item.group_head)
+                if (count) toolCounts.set(head, (toolCounts.get(head) || 0) + count)
+                if (count || isTextNavigationToolRow(item)) toolGroups.add(head)
             }
         }
     }
@@ -303,7 +307,7 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
                 result.push(makeVisualItem(item, { groupHead: null, groupTail: null }))
             } else if (blockId == null) {
                 // A loaded page can start partway through a response.
-                if (output?.thinking || output?.liveFinal) {
+                if (output?.commentary || output?.thinking || output?.liveFinal) {
                     result.push(makeVisualItem(item, { groupHead: null, groupTail: null, outputOnly: !output.final }))
                 }
                 continue
@@ -357,16 +361,20 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
             continue
         }
 
-        // Simplified mode: groups are collapsible
-        if (item.display_level === DISPLAY_LEVEL.ALWAYS) {
+        // Mixed Claude commentary keeps its internal tool disclosures and
+        // stays independent of external groups on either side.
+        if (outputRows.get(item.line_num)?.commentary) {
+            result.push(makeVisualItem(item, { groupHead: null, groupTail: null, externallyGrouped: false }))
+        } else if (item.display_level === DISPLAY_LEVEL.ALWAYS) {
             // Level 1 (ALWAYS): always visible, but may have group participation
             const visualItem = makeVisualItem(item)
 
             // Check if this ALWAYS has a connected prefix (group_head points to previous item)
             if (item.group_head != null) {
-                visualItem.prefixGroupHead = item.group_head
-                visualItem.prefixExpanded = expandedSet.has(item.group_head)
-                if (toolGroups.has(item.group_head)) visualItem.hasToolPrefix = true
+                const head = commentarySuffixHeads.get(item.group_head) ?? item.group_head
+                visualItem.groupHead = visualItem.prefixGroupHead = head
+                visualItem.prefixExpanded = expandedSet.has(head)
+                if (toolGroups.has(head)) visualItem.hasToolPrefix = true
             }
 
             // Check if this ALWAYS starts a group with its suffix (group_tail points to following item)
@@ -382,20 +390,22 @@ export function computeVisualItems(items, mode, expandedGroups = [], isAssistant
             result.push(visualItem)
         } else if (item.display_level === DISPLAY_LEVEL.COLLAPSIBLE) {
             // Keep model output on screen even while its surrounding group is closed.
-            const isOwnGroupHead = item.line_num === item.group_head
-            const isExpanded = expandedSet.has(item.group_head)
+            const head = commentarySuffixHeads.get(item.group_head) ?? item.group_head
+            const isOwnGroupHead = item.line_num === head
+            const isExpanded = expandedSet.has(head)
             const output = outputRows.get(item.line_num)
-            const groupSize = groupSizes.get(item.group_head) || 0
+            const groupSize = groupSizes.get(head) || 0
 
             if (output?.thinkingOnly && isOwnGroupHead && groupSize === 1) {
                 result.push(makeVisualItem(item))
             } else if (isOwnGroupHead) {
                 // This COLLAPSIBLE starts a group (may end on ALWAYS prefix or be pure COLLAPSIBLE)
                 result.push(makeVisualItem(item, {
+                    groupHead: head,
                     isGroupHead: true,
                     isExpanded: isExpanded,
-                    ...(toolGroups.has(item.group_head) ? { hasToolGroup: true } : {}),
-                    groupSize: toolCounts.get(item.group_head) || groupSize,
+                    ...(toolGroups.has(head) ? { hasToolGroup: true } : {}),
+                    groupSize: toolCounts.get(head) || groupSize,
                     ...(output && !isExpanded ? { outputOnly: true } : {}),
                 }))
             } else if (isExpanded) {

@@ -15,6 +15,7 @@ import { useBenchmarkTaskStore } from '../../stores/benchmarkTask'
 import { useResizeObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { formatModelAge, formatModelDate, todayIsoDay } from '../../providers/baseHelpers'
+import { PROVIDER } from '../../constants'
 import {
     currentBlock, selectedRow, selectedEffort, sliderRows, enabledEfforts,
     effortForModel, providerStartSelection, sliderLabelsFit,
@@ -23,6 +24,7 @@ import SegmentedControl from '../ui/SegmentedControl.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 import AgentSettingsMatrix from './AgentSettingsMatrix.vue'
 import AgentSettingsBenchmarkTask from './AgentSettingsBenchmarkTask.vue'
+import AgentSettingNotice from './AgentSettingNotice.vue'
 
 const props = defineProps({
     // Same shapes as AgentSettingsMatrix.
@@ -30,6 +32,7 @@ const props = defineProps({
     effortColumns: { type: Array, default: () => [] },
     // Forwarded to AgentSettingsBenchmarkTask (matrix mode).
     showAutoSelect: { type: Boolean, default: true },
+    warnAboutReread: Boolean,
 })
 
 const emit = defineEmits(['select'])
@@ -110,6 +113,19 @@ const effortItems = computed(() => {
     return props.effortColumns.filter(c => supported.includes(c.effort))
 })
 const effortIndex = computed(() => Math.max(0, effortItems.value.findIndex(c => c.effort === effort.value)))
+const modelWarning = computed(() => {
+    if (!props.warnAboutReread) return ''
+    const alternative = block.value?.rows.some(candidate =>
+        candidate.model !== row.value?.model && candidate.cells.some(cell => cell.enabled),
+    )
+    return alternative ? t('agentSettings.usageWarning.reread', { setting: t('common.labels.model') }) : ''
+})
+const effortWarning = computed(() => props.warnAboutReread && block.value?.provider === PROVIDER.CLAUDE_CODE && effortItems.value.length > 1
+    ? t('agentSettings.usageWarning.reread', { setting: t('session.agentSettings.picker.effort') })
+    : '')
+const matrixWarning = computed(() => modelWarning.value && effortWarning.value
+    ? t('agentSettings.usageWarning.modelAndEffort')
+    : modelWarning.value || effortWarning.value)
 
 function pickEffort(next) {
     if (next === undefined || next === effort.value) return
@@ -207,6 +223,7 @@ watch(() => taskStore.pickerMode, (mode) => {
             :blocks="blocks"
             :today="today"
             :effort-columns="effortColumns"
+            :usage-warning="matrixWarning"
             @select="emit('select', $event)"
         />
         <AgentSettingsBenchmarkTask :provider-count="blocks.length" :show-auto-select="showAutoSelect" />
@@ -229,7 +246,10 @@ watch(() => taskStore.pickerMode, (mode) => {
             <div class="simple-gap"></div>
         </template>
 
-        <span class="simple-label">{{ $t('common.labels.model') }}</span>
+        <span class="simple-label">
+            {{ $t('common.labels.model') }}
+            <AgentSettingNotice v-if="modelWarning" :text="modelWarning" data-usage-warning="model" />
+        </span>
         <wa-select
             v-if="olderShown"
             size="small"
@@ -284,7 +304,10 @@ watch(() => taskStore.pickerMode, (mode) => {
         </div>
         <div class="simple-gap"></div>
 
-        <span class="simple-label">{{ $t('session.agentSettings.picker.effort') }}</span>
+        <span class="simple-label">
+            {{ $t('session.agentSettings.picker.effort') }}
+            <AgentSettingNotice v-if="effortWarning" :text="effortWarning" data-usage-warning="effort" />
+        </span>
         <wa-slider
             class="simple-slider"
             size="small"
@@ -350,6 +373,8 @@ watch(() => taskStore.pickerMode, (mode) => {
 }
 
 .simple-label {
+    display: flex;
+    align-items: center;
     font-size: var(--wa-font-size-s);
     color: var(--wa-color-text-normal);
     white-space: nowrap;

@@ -250,9 +250,8 @@ const showArchiveButton = computed(() =>
     settingsStore.isShowRowArchiveButton && props.showMenu && props.linkSource && !props.session.draft
 )
 
-/** The button's tooltip: the menu entry's label. */
 const archiveButtonLabel = computed(() =>
-    props.session.archived ? t('common.actions.unarchive') : archiveLabel.value
+    props.session.archived ? t('common.actions.unarchive') : t('common.actions.archive')
 )
 
 /** Project for this session — single lookup. */
@@ -339,6 +338,16 @@ const hasItemsAfterPinBlock = computed(() => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 const showCosts = computed(() => settingsStore.areCostsShown)
+const rateTooltipKey = computed(() => {
+    if (props.session.provider === 'codex') return 'session.list.tokenRateTooltipCodex'
+    if (props.session.provider === 'claude_code') return 'session.list.tokenRateTooltipClaude'
+    return 'session.list.tokenRateTooltip'
+})
+const rateUnavailableTooltipKey = computed(() => {
+    if (props.session.provider === 'codex') return 'session.list.tokenRateUnavailableTooltipCodex'
+    if (props.session.provider === 'claude_code') return 'session.list.tokenRateUnavailableTooltipClaude'
+    return 'session.list.tokenRateUnavailableTooltip'
+})
 const sessionTimeFormat = computed(() => settingsStore.getSessionTimeFormat)
 const useRelativeTime = computed(() =>
     sessionTimeFormat.value === SESSION_TIME_FORMAT.RELATIVE_SHORT ||
@@ -1013,9 +1022,9 @@ function handleMenuSelect(event) {
                     <span v-else :id="rowId('session-tokens-unavailable')">{{ $t('session.list.tokensUnavailable') }}</span>
                     <AppTooltip deferred :hoist="!!idPrefix" v-if="session.token_total == null" :for="rowId('session-tokens-unavailable')">{{ $t('session.list.tokensUnavailableTooltip') }}</AppTooltip>
                     <span v-if="session.output_token_rate != null" :id="rowId('session-token-rate')">{{ $t('session.list.tokenRate', { rate: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(session.output_token_rate) }) }}</span>
-                    <AppTooltip deferred :hoist="!!idPrefix" v-if="session.output_token_rate != null" :for="rowId('session-token-rate')">{{ $t('session.list.tokenRateTooltip', { date: session.output_token_rate_at ? formatDate(Date.parse(session.output_token_rate_at) / 1000, { smart: true }) : '—' }) }}</AppTooltip>
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="session.output_token_rate != null" :for="rowId('session-token-rate')">{{ $t(rateTooltipKey, { date: session.output_token_rate_at ? formatDate(Date.parse(session.output_token_rate_at) / 1000, { smart: true }) : '—' }) }}</AppTooltip>
                     <span v-else :id="rowId('session-token-rate-unavailable')">{{ $t('session.list.tokenRateUnavailable') }}</span>
-                    <AppTooltip deferred :hoist="!!idPrefix" v-if="session.output_token_rate == null" :for="rowId('session-token-rate-unavailable')">{{ $t('session.list.tokenRateUnavailableTooltip') }}</AppTooltip>
+                    <AppTooltip deferred :hoist="!!idPrefix" v-if="session.output_token_rate == null" :for="rowId('session-token-rate-unavailable')">{{ $t(rateUnavailableTooltipKey) }}</AppTooltip>
                     </span>
                     <AppTooltip deferred :hoist="!!idPrefix" :for="rowId('session-cost')">{{ $t('session.stats.cost.tooltip') }}</AppTooltip>
                 </template>

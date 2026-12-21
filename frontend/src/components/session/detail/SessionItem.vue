@@ -24,7 +24,7 @@ import BackgroundWorkStatus from './items/BackgroundWorkStatus.vue'
 import MessageTimestamp from './items/MessageTimestamp.vue'
 import AppTooltip from '../../ui/AppTooltip.vue'
 import BlockDetailsToggle from './BlockDetailsToggle.vue'
-import CommentaryContent from './items/CommentaryContent.vue'
+import AgentMessageDetails from './items/AgentMessageDetails.vue'
 
 const dataStore = useDataStore()
 const settingsStore = useSettingsStore()
@@ -255,7 +255,7 @@ const liveBlock = computed(() => {
 const publicationIdentity = computed(() => liveBlock.value?.publicationIdentity || null)
 provide(STREAMING_BLOCK_CONTEXT, publicationIdentity)
 useStreamingPublication({ identity: publicationIdentity,
-    bodyActive: () => !!liveBlock.value && (showJson.value || (liveBlock.value.blockType === 'text' && !props.commentary)) })
+    bodyActive: () => !!liveBlock.value && (showJson.value || liveBlock.value.blockType === 'text') })
 
 // Get the entry type from parsed JSON (for unknown kind display)
 const entryType = computed(() => props.content?.type || 'unknown')
@@ -391,7 +391,7 @@ function toggleJsonView() {
         <template v-else>
             <MessageSummaryView v-if="summary.isHost && summary.hasSummary" :summary="summary" />
             <BackgroundWorkStatus v-if="isBackgroundWorkStatus" :lines="content?.lines || []" />
-            <CommentaryContent v-else-if="agentMessage && !externallyGrouped"
+            <AgentMessageDetails v-else-if="agentMessage && !externallyGrouped"
                 :session-id="sessionId" :detail-key="`agent-message:${lineNum}`"
                 :label-key="coordinatorMessage ? 'session.tools.coordinatorMessage' : 'session.tools.agentMessage'"
                 :sender="agentMessageSender">
@@ -400,7 +400,7 @@ function toggleJsonView() {
                     :parent-session-id="parentSessionId" :line-num="lineNum" />
                 <CodexMessage v-else-if="sessionProvider === PROVIDER.CODEX"
                     :data="content" kind="user_message" :session-id="sessionId" :line-num="lineNum" />
-            </CommentaryContent>
+            </AgentMessageDetails>
             <template v-else-if="sessionProvider === PROVIDER.CLAUDE_CODE">
                 <div v-if="agentMessage && (coordinatorMessage || agentMessageSender)" class="items-details-summary">
                     <strong class="items-details-summary-name">{{ $t(coordinatorMessage ? 'session.tools.coordinatorMessage' : 'session.tools.agentMessage') }}</strong>

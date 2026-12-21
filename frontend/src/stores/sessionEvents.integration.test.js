@@ -20,6 +20,7 @@ import { isBufferActive, flushBuffer, destroySessionBuffers } from '../utils/str
 import { matchesStreamingBlock as codexMatch } from '../providers/codex/streamMatching.js'
 import { matchesStreamingBlock as claudeMatch } from '../providers/claude_code/streamMatching.js'
 import { collectMissingScrollerLines } from '../utils/scrollerLoadWindow.js'
+import { AGENT_MESSAGE_OUTPUT } from '../utils/modelOutput.js'
 const source = readFileSync(new URL('./data.js', import.meta.url), 'utf8')
 function section(startText, endText) {
     const start = source.indexOf(startText), end = source.indexOf(endText, start)
@@ -78,7 +79,7 @@ function fixture(t, provider = 'codex', items = tools(provider)) {
         state: () => store.localState.sessionEventHistory.s }
 }
 for (const provider of ['claude_code', 'codex']) {
-    test(`${provider}: commentary delimiters open alongside timeline notices before and after stream retirement`, async t => {
+    test(`${provider}: inline commentary keeps adjacent agent groups independent across a notice and stream retirement`, async t => {
         const user = line => message(line, { kind: 'user_message' })
         const commentary = (line, id) => message(line, { model_output: 9,
             content: JSON.stringify(provider === 'codex'
@@ -87,31 +88,32 @@ for (const provider of ['claude_code', 'codex']) {
         const tool = (line, head) => message(line, {
             kind: provider === 'codex' ? 'tool_use' : 'content_items',
             model_output: provider === 'codex' ? 0 : 4,
-            display_level: DISPLAY_LEVEL.COLLAPSIBLE, group_head: head, group_tail: 5,
+            display_level: DISPLAY_LEVEL.COLLAPSIBLE, group_head: head, group_tail: line,
         })
-        const f = fixture(t, provider, [user(1), commentary(2, 'progress-2'), tool(3, 3),
-            tool(4, 3), commentary(5, 'progress-5'), message(6, { model_output: 17 }), user(7)])
-        await f.complete([event(1, 0), event(2, 4)])
+        const report = line => message(line, { kind: 'user_message', model_output: AGENT_MESSAGE_OUTPUT })
+        const f = fixture(t, provider, [user(1), commentary(2, 'progress-2'), tool(3, 3), report(4),
+            commentary(5, 'progress-5'), tool(6, 6), report(7), message(8, { model_output: 17 }), user(9)])
+        await f.complete([event(1, 0), event(2, 6)])
         const row = line => f.rows().find(item => item.lineNum === line)
         for (const mode of [DISPLAY_MODE.SIMPLIFIED, DISPLAY_MODE.CONVERSATION]) {
             f.settings.getDisplayMode = mode
             f.store.recomputeVisualItems('s')
-            assert.equal(row(2).commentaryCount, 1)
-            assert.equal(row(4).commentaryCount, 1)
-            assert.equal(row(2).isExpanded, false)
-            assert.equal(row(4).isExpanded, false)
-            f.store.toggleExpandedGroup('s', 2)
-            assert.equal(row(2).isExpanded, true)
-            assert.equal(row(3).kind, provider === 'codex' ? 'tool_use' : 'content_items')
-            assert.equal(row(4).isExpanded, false)
-            f.store.toggleExpandedGroup('s', 2)
-            assert.equal(row(2).isExpanded, false)
-            f.store.expandGroup('s', 4)
-            f.store.recomputeVisualItems('s')
-            assert.equal(row(4).isExpanded, true)
+            assert.equal(row(2).commentary, true)
             assert.equal(row(5).commentary, true)
-            f.store.toggleExpandedGroup('s', 4)
-            assert.equal(row(5), undefined)
+            assert.equal(row(3).agentMessageCount, 1)
+            assert.equal(row(6).agentMessageCount, 1)
+            assert.equal(row(3).isExpanded, false)
+            assert.equal(row(6).isExpanded, false)
+            f.store.toggleExpandedGroup('s', 3)
+            assert.equal(row(3).isExpanded, true)
+            assert.equal(row(4).agentMessage, true)
+            assert.equal(row(6).isExpanded, false)
+            f.store.toggleExpandedGroup('s', 3)
+            assert.equal(row(3).isExpanded, false)
+            f.store.expandGroup('s', 6)
+            f.store.recomputeVisualItems('s')
+            assert.equal(row(6).isExpanded, true)
+            assert.equal(row(7).agentMessage, true)
 
             const streamLine = SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum
             const id = `live-${mode}`
@@ -120,19 +122,19 @@ for (const provider of ['claude_code', 'codex']) {
                 messageId: id, blocks: [{ blockIndex: 0, blockType: 'text', uuid: id, stopped: false, text: 'Progress' }],
             }
             f.store.recomputeVisualItems('s')
-            assert.equal(row(streamLine).isExpanded, false)
-            f.store.toggleExpandedGroup('s', streamLine)
-            assert.equal(row(streamLine).isExpanded, true)
+            assert.equal(row(streamLine).commentary, true)
+            assert.equal(row(streamLine).isGroupHead, undefined)
             const real = commentary(f.store.sessionItems.s.length + 1, id)
             f.store.sessionItems.s.push(real)
             f.store._retireStreamingBlocks('s', [real])
             f.store.processStates.s = { state: PROCESS_STATE.USER_TURN }
             f.store.recomputeVisualItems('s')
             assert.equal(row(streamLine), undefined)
-            assert.equal(row(real.line_num).isExpanded, true)
-            assert.equal(row(real.line_num).commentaryCount, 1)
-            f.store.toggleExpandedGroup('s', real.line_num)
-            assert.equal(row(real.line_num).isExpanded, false)
+            assert.equal(row(real.line_num).commentary, true)
+            assert.equal(row(real.line_num).isGroupHead, undefined)
+            assert.equal(row(3).isExpanded, false)
+            assert.equal(row(6).isExpanded, true)
+            f.store.toggleExpandedGroup('s', 6)
             f.store.sessionItems.s.push(user(real.line_num + 1))
         }
     })

@@ -241,3 +241,189 @@ def test_claude_result_discards_interrupted_rate_measurement(monkeypatch):
     asyncio.run(feed(agent, events))
     lock.assert_not_awaited()
     broadcast.assert_not_awaited()
+
+
+def codex_content_sample(identifier, start_ms, end_ms, count, *, ordinal=None):
+    record = {'timestamp': '2026-12-20T12:00:00Z', 'type': 'event_msg', 'payload': {
+        'type': 'item_completed', 'item': {'type': 'AgentMessage', 'id': identifier,
+            'content': [{'type': 'Text', 'text': 'Example'}]},
+        'started_at_ms': start_ms, 'completed_at_ms': end_ms, 'content_token_count': count}}
+    if ordinal is not None:
+        record['ordinal'] = ordinal
+    return record
+
+
+@pytest.mark.django_db
+def test_codex_content_rate_live_late_and_background_recompute(tmp_path):
+    from datetime import UTC, datetime
+    from twicc.core.serializers import serialize_session
+    project = Project.objects.create(id='codex-rate-test')
+    session = Session.objects.create(id='codex-rate-session', project=project, provider=Provider.CODEX)
+    path = tmp_path / 'rate.jsonl'
+    base = 1797768000000
+    first = codex_content_sample('m1', base, base + 3181, 158)
+    path.write_bytes(orjson.dumps(first) + b'\n')
+    compute = CodexSessionCompute()
+    drain_live_sync(compute, session, path)
+    assert session.output_token_rate == pytest.approx(158000 / 3181)
+    assert session.output_token_rate_at == datetime.fromtimestamp((base + 3181) / 1000, UTC)
+    row = serialize_session(session)
+    assert row['output_token_rate'] == pytest.approx(158000 / 3181)
+    assert row['output_token_rate_at'] == session.output_token_rate_at.isoformat()
+    late = codex_content_sample('older', base - 2000, base - 500, 100)
+    latest = codex_content_sample('m2', base + 4000, base + 5601, 65)
+    invalid = codex_content_sample('bad', base + 9000, base + 11000, None)
+    with path.open('ab') as out:
+        for record in (first, late, latest, invalid):
+            out.write(orjson.dumps(record) + b'\n')
+    drain_live_sync(CodexSessionCompute(), session, path)
+    assert session.output_token_rate == pytest.approx(65000 / 1601)
+    assert session.output_token_rate_at == datetime.fromtimestamp((base + 5601) / 1000, UTC)
+    session.output_token_rate = None
+    session.output_token_rate_at = None
+    session.save(update_fields=['output_token_rate', 'output_token_rate_at'])
+    queue = Queue()
+    compute.compute_session_metadata(session.id, queue, run_id=0)
+    while True:
+        try:
+            update = orjson.loads(queue.get_nowait())
+        except Empty:
+            break
+        if update.get('type') == 'session_complete':
+            compute.apply_session_complete(update)
+    session.refresh_from_db()
+    assert session.output_token_rate == pytest.approx(65000 / 1601)
+    assert session.output_token_rate_at == datetime.fromtimestamp((base + 5601) / 1000, UTC)
+
+
+def test_codex_content_rate_rejects_unreliable_telemetry():
+    from twicc.core.models import SessionItem
+    compute = CodexSessionCompute()
+    item = SessionItem(session_id='rate-unit', line_num=1)
+    base = 1797768000000
+    for count, start, finish in [(19, base, base + 2000), (20, base, base + 999),
+                                  (None, base, base + 2000), (True, base, base + 2000),
+                                  (100, True, base + 2000), (100, base + 2000, base),
+                                  (100, 0, base), (100, base, 10**30)]:
+        assert compute.output_rate_sample(item, codex_content_sample('x', start, finish, count)) is None
+    not_message = codex_content_sample('x', base, base + 2000, 100)
+    not_message['payload']['item']['type'] = 'CommandExecution'
+    assert compute.output_rate_sample(item, not_message) is None
+
+
+@pytest.mark.django_db
+def test_codex_content_rate_excludes_copied_fork_history(tmp_path):
+    project = Project.objects.create(id='codex-rate-fork')
+    session = Session.objects.create(id='codex-rate-child', project=project, provider=Provider.CODEX)
+    base = 1797768000000
+    meta = {'type': 'session_meta', 'timestamp': '2026-12-20T12:00:00Z', 'ordinal': 0,
+            'payload': {'id': session.id, 'forked_from_id': 'parent', 'subagent_history_start_ordinal': 10}}
+    copied = codex_content_sample('copy', base + 10000, base + 13000, 150, ordinal=5)
+    own = codex_content_sample('own', base, base + 1601, 65, ordinal=10)
+    path = tmp_path / 'fork-rate.jsonl'
+    path.write_bytes(b''.join(orjson.dumps(record) + b'\n' for record in (meta, copied, own)))
+    drain_live_sync(CodexSessionCompute(), session, path)
+    assert session.output_token_rate == pytest.approx(65000 / 1601)
+    session.output_token_rate = None
+    session.output_token_rate_at = None
+    session.save(update_fields=['output_token_rate', 'output_token_rate_at'])
+    queue = Queue()
+    compute = CodexSessionCompute()
+    compute.compute_session_metadata(session.id, queue, run_id=0)
+    while True:
+        try:
+            update = orjson.loads(queue.get_nowait())
+        except Empty:
+            break
+        if update.get('type') == 'session_complete':
+            compute.apply_session_complete(update)
+    session.refresh_from_db()
+    assert session.output_token_rate == pytest.approx(65000 / 1601)
+
+
+@pytest.mark.django_db
+def test_codex_late_background_compute_cannot_overwrite_newer_rate(tmp_path):
+    from datetime import UTC, datetime
+    project = Project.objects.create(id='codex-rate-race')
+    session = Session.objects.create(id='codex-rate-race-session', project=project, provider=Provider.CODEX)
+    base = 1797768000000
+    path = tmp_path / 'race.jsonl'
+    path.write_bytes(orjson.dumps(codex_content_sample('m', base, base + 2000, 100)) + b'\n')
+    compute = CodexSessionCompute()
+    drain_live_sync(compute, session, path)
+    session.output_token_rate = None
+    session.output_token_rate_at = None
+    session.save(update_fields=['output_token_rate', 'output_token_rate_at'])
+    queue = Queue()
+    compute.compute_session_metadata(session.id, queue, run_id=0)
+    future = datetime.fromtimestamp((base + 5000) / 1000, UTC)
+    Session.objects.filter(id=session.id).update(output_token_rate=99, output_token_rate_at=future)
+    while True:
+        try:
+            update = orjson.loads(queue.get_nowait())
+        except Empty:
+            break
+        if update.get('type') == 'session_complete':
+            compute.apply_session_complete(update)
+    session.refresh_from_db()
+    assert session.output_token_rate == 99
+    assert session.output_token_rate_at == future
+
+
+@pytest.mark.django_db
+def test_codex_history_replacement_fences_old_rate_backfill(tmp_path):
+    from twicc.providers.codex.rollout_migration import ReplaceCodexHistoryJob, _begin_replace_codex_history
+    project = Project.objects.create(id='codex-rate-replace')
+    session = Session.objects.create(id='codex-rate-replace-session', project=project, provider=Provider.CODEX)
+    base = 1797768000000
+    path = tmp_path / 'replace.jsonl'
+    path.write_bytes(orjson.dumps(codex_content_sample('m', base, base + 2000, 100)) + b'\n')
+    compute = CodexSessionCompute()
+    drain_live_sync(compute, session, path)
+    queue = Queue()
+    compute.compute_session_metadata(session.id, queue, run_id=0)
+    _begin_replace_codex_history(ReplaceCodexHistoryJob(Provider.CODEX, session.id, [], 0, 0, 0, None))
+    while True:
+        try:
+            update = orjson.loads(queue.get_nowait())
+        except Empty:
+            break
+        if update.get('type') == 'session_complete':
+            compute.apply_session_complete(update)
+    session.refresh_from_db()
+    assert session.output_token_rate is None
+    assert session.output_token_rate_at is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_codex_content_rate_is_sent_in_watcher_session_update(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from watchfiles import Change
+    from tests.db_write_helpers import run_with_writer
+    from twicc import search
+    from twicc.core.models import SessionType
+    from twicc.providers.codex.sessions_watcher import CodexSessionsWatcher
+    from twicc.providers.sessions_watcher import ParsedSessionFile
+
+    monkeypatch.setattr(search, 'is_initialized', lambda: False)
+    project = Project.objects.create(id='codex-rate-watcher', directory=str(tmp_path))
+    watcher = CodexSessionsWatcher()
+    session = Session.objects.create(id='codex-rate-watcher-session', project=project, provider=Provider.CODEX,
+                                     user_message_count=1, compute_version=watcher.get_compute().compute_version)
+    path = tmp_path / 'rollout.jsonl'
+    base = 1797768000000
+    path.write_bytes(orjson.dumps(codex_content_sample('m', base, base + 1100, 46)) + b'\n')
+    parsed = ParsedSessionFile(project.id, session.id, SessionType.SESSION, str(path))
+    sent = []
+    async def group_send(group, envelope):
+        sent.append(envelope['data'])
+    async def scenario():
+        channel = SimpleNamespace(group_send=AsyncMock(side_effect=group_send))
+        await watcher._process_parsed_session_change(path, parsed, Change.modified, channel)
+    run_with_writer(scenario)
+    frames = [frame for frame in sent if frame['type'] == 'session_updated']
+    assert len(frames) == 1
+    assert frames[0]['session']['output_token_rate'] == pytest.approx(46000 / 1100)
+    assert frames[0]['session']['output_token_rate_at'] is not None

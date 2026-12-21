@@ -33,10 +33,10 @@ export function getChatActivityChildren(store, sessionId) {
 export function collectChatActivity(processStates, sessionId, children, hiddenActivity) {
     const sources = []
     // Each hidden direct child supplies only its own agent and tools.
-    let agentCount = hiddenActivity?.agent_count ?? 0
+    let subagentCount = hiddenActivity?.agent_count ?? 0
     let toolCount = hiddenActivity?.tool_count ?? 0
-    let detailsMissing = agentCount > 0 || toolCount > 0
-    let mainAgentRunning = false
+    let detailsMissing = subagentCount > 0 || toolCount > 0
+    let mainAgentCount = 0
 
     for (const id of [sessionId, ...children]) {
         const process = processStates[id]
@@ -46,27 +46,28 @@ export function collectChatActivity(processStates, sessionId, children, hiddenAc
         const inTurn = process.state === PROCESS_STATE.ASSISTANT_TURN
         const rootWorking = inTurn && !process.pending_requests?.length
         const rootAgent = rootWorking ? activity?.agent ?? (activity === undefined ? { id } : null) : null
-        if (mainProcess) mainAgentRunning = !!rootAgent
+        if (mainProcess) mainAgentCount = Number(!!rootAgent)
         const agents = mainProcess ? activity?.agents ?? EMPTY : EMPTY
         const toolActivity = mainProcess ? activity : activity?.own_tools ?? activity
         const tools = toolActivity?.tools ?? EMPTY
-        const knownAgents = agents.length + Number(!!rootAgent)
-        const excludedRoot = Number(!rootWorking && !!activity?.agent)
-        const agentTotal = mainProcess ? Math.max(knownAgents, (activity?.agent_count ?? 0) - excludedRoot) : knownAgents
+        const knownSubagents = mainProcess ? agents.length : Number(!!rootAgent)
+        const subagentTotal = mainProcess
+            ? Math.max(knownSubagents, (activity?.agent_count ?? 0) - Number(!!activity?.agent))
+            : knownSubagents
         const legacyShellCount = activity === undefined && mainProcess ? backgroundShellCount(process) : 0
         const toolTotal = Math.max(tools.length, toolActivity?.tool_count ?? legacyShellCount)
         const completed = inTurn ? toolActivity?.completed_tool : null
-        if (knownAgents || tools.length || completed) {
+        if (rootAgent || agents.length || tools.length || completed) {
             sources.push({ id, process, rootAgent, agents, tools, completed })
         }
-        agentCount += agentTotal
+        subagentCount += subagentTotal
         toolCount += toolTotal
-        detailsMissing ||= agentTotal > knownAgents || toolTotal > tools.length
+        detailsMissing ||= subagentTotal > knownSubagents || toolTotal > tools.length
     }
     const main = processStates[sessionId]
-    const thinkingSubagents = !mainAgentRunning && main?.state !== PROCESS_STATE.STARTING && !main?.pending_requests?.length
-        ? agentCount : 0
-    return { sources, agentCount, toolCount, detailsMissing, thinkingSubagents }
+    const thinkingSubagents = !mainAgentCount && main?.state !== PROCESS_STATE.STARTING && !main?.pending_requests?.length
+        ? subagentCount : 0
+    return { sources, mainAgentCount, subagentCount, toolCount, detailsMissing, thinkingSubagents }
 }
 
 // Preview rows are built only while the popover is open.

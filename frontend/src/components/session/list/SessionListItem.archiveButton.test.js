@@ -73,12 +73,11 @@ test('the button shows only with the setting on, on main sidebar rows with a men
     assert.equal(fixture({ linkSource: false }).row.showArchiveButton.value, false)
 })
 
-test('the tooltip is the menu label: Archive, Stop … and archive, or Unarchive', () => {
+test('the row button uses Archive or Unarchive while the menu describes stopping active work', () => {
     assert.equal(fixture().row.archiveButtonLabel.value, 'common.actions.archive')
-    assert.equal(
-        fixture({ processState: { state: 'user_turn' } }).row.archiveButtonLabel.value,
-        'common.actions.archive (stop Claude, 2)',
-    )
+    const { row } = fixture({ processState: { state: 'user_turn' } })
+    assert.equal(row.archiveButtonLabel.value, 'common.actions.archive')
+    assert.equal(row.archiveLabel.value, 'common.actions.archive (stop Claude, 2)')
     assert.equal(fixture({ session: { id: 's1', archived: true } }).row.archiveButtonLabel.value, 'common.actions.unarchive')
 })
 
@@ -119,4 +118,5 @@ test('the button is a sibling of the row link, not nested in it, and stops its m
     assert.match(tag, /@click="handleArchiveButtonClick"/)
     assert.match(tag, /@mousedown\.stop/)
     assert.match(tag, /:aria-label="archiveButtonLabel"/)
+    assert.match(template, /<AppTooltip\b[^>]*:for="rowId\('archive-button'\)"[^>]*>{{ archiveButtonLabel }}<\/AppTooltip>/)
 })

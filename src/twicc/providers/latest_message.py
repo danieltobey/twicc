@@ -16,8 +16,10 @@ from __future__ import annotations
 import re
 from collections import deque
 from collections.abc import Iterable
+from itertools import chain
 from typing import NamedTuple
 
+from twicc.cli._drop_request.sender_header import SENDER_HEADER_PREFIX, has_subagent_sender_header
 from twicc.core.enums import ItemKind
 
 LATEST_MESSAGE_PREVIEW_MAX = 300
@@ -70,11 +72,58 @@ def plain_preview(text: str) -> str:
     return text
 
 
+def _subagent_message_of(parsed: dict) -> LatestMessage | None:
+    """Read the exact first line before the provider's search cleanup strips indentation."""
+    if parsed.get('type') == 'user':
+        message = parsed.get('message')
+        if not isinstance(message, dict):
+            return None
+        separator = '\n'  # Claude's text blocks render separately.
+    elif parsed.get('type') == 'event_msg':
+        from twicc.providers.codex.canonical import completed_item
+
+        message = completed_item(parsed)
+        if not message or message.get('type') != 'UserMessage':
+            return None
+        separator = ''  # Codex joins canonical text blocks without a separator.
+    else:
+        return None
+
+    content = message.get('content')
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        parts = (block['text'] for block in content if isinstance(block, dict) and block.get('type') == 'text'
+                 and isinstance(block.get('text'), str) and block['text'])
+        first = next(parts, '')
+        if not first or not (first.startswith(SENDER_HEADER_PREFIX) or (not separator and SENDER_HEADER_PREFIX.startswith(first))):
+            return None
+        text = separator.join(chain((first,), parts))
+    else:
+        return None
+
+    if not has_subagent_sender_header(text):
+        return None
+    header, _, body = text.partition('\n')
+    role = 'subagent' if header.startswith(':: message from your spawned session ') else 'agent'
+    from twicc.providers.message_text import clean_message_text
+
+    preview = plain_preview(clean_message_text(body))
+    if not preview:
+        # Attachment-only sends carry the routing header but have no message body.
+        _, sender, suffix = header.rstrip('\r').split('`', 2)
+        title = suffix.removeprefix(' ("**').removesuffix('**")')
+        preview = plain_preview(re.sub(r'\\([\\`*_\[\]])', r'\1', title)) or plain_preview(sender)
+    return LatestMessage(preview, role) if preview else None
+
+
 def message_of(helpers, kind, parsed) -> LatestMessage | None:
     """The preview of one item, or None when it is not a chat message with text."""
     role = ROLE_BY_KIND.get(str(kind))
     if role is None or not isinstance(parsed, dict):
         return None
+    if role == 'user' and (routed := _subagent_message_of(parsed)) is not None:
+        return routed
     text = helpers.extract_indexable_text_from_parsed(parsed)
     preview = plain_preview(text) if text else ''
     return LatestMessage(preview, role) if preview else None

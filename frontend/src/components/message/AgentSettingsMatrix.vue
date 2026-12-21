@@ -13,6 +13,7 @@ import { computed, ref, useId, watch, nextTick, onMounted, onBeforeUnmount } fro
 import { useSettingsStore } from '../../stores/settings'
 import { useBenchmarkTaskStore } from '../../stores/benchmarkTask'
 import HoverInfoPanel from '../ui/HoverInfoPanel.vue'
+import AgentSettingNotice from './AgentSettingNotice.vue'
 import ProviderIcon from '../ui/ProviderIcon.vue'
 import { formatBenchmarkDetails } from '../../utils/benchmarkScores'
 import { formatModelAge, formatModelDate } from '../../providers/baseHelpers'
@@ -29,6 +30,7 @@ const props = defineProps({
     effortColumns: { type: Array, default: () => [] },
     // ISO day the model ages are worked out for.
     today: { type: String, required: true },
+    usageWarning: { type: String, default: '' },
 })
 
 const emit = defineEmits(['select'])
@@ -352,8 +354,10 @@ onBeforeUnmount(() => {
             @touchcancel="onTouchEnd"
             @contextmenu.prevent
         >
-            <!-- Effort header row (col 1-2 empty corner, efforts from col 3) -->
-            <div class="matrix-corner" style="grid-column: 1 / 3; grid-row: 1"></div>
+            <!-- Effort headers start in column 3, beside the optional usage notice. -->
+            <div class="matrix-corner" style="grid-column: 1 / 3; grid-row: 1">
+                <AgentSettingNotice v-if="usageWarning" :text="usageWarning" data-usage-warning="matrix" />
+            </div>
             <div
                 v-for="e in layout.efforts"
                 :key="e.effort"

@@ -1620,6 +1620,9 @@ class BaseSessionCompute:
     def async_message_reply(self, parsed_json: dict) -> str | None:
         return None
 
+    def output_rate_sample(self, item: SessionItem, parsed_json: dict) -> tuple[float, datetime] | None:
+        return None
+
     def extract_item_timestamp(self, parsed_json: dict) -> datetime | None:
         """Return the item's timestamp as a UTC-aware ``datetime``, or ``None``."""
         raise NotImplementedError
@@ -3615,6 +3618,9 @@ class BaseSessionCompute:
         last_context_usage: int | None = None
         token_total = None
         reasoning_token_total = None
+        latest_output_rate = session.output_token_rate
+        latest_output_rate_at = session.output_token_rate_at
+        output_rate_changed = False
         first_timestamp: datetime | None = None
         last_started_at: datetime | None = None
         last_updated_at: datetime | None = None
@@ -3821,6 +3827,11 @@ class BaseSessionCompute:
             self.compute_item_cost_and_usage(
                 item, parsed, seen_message_ids, last_model,
             )
+            if sample := self.output_rate_sample(item, parsed):
+                rate, completed_at = sample
+                if latest_output_rate_at is None or completed_at > latest_output_rate_at:
+                    latest_output_rate, latest_output_rate_at = rate, completed_at
+                    output_rate_changed = True
             if (delta := getattr(item, 'token_total_delta', None)) is not None:
                 token_total = (token_total or 0) + delta
             if (delta := getattr(item, 'reasoning_token_delta', None)) is not None:
@@ -4228,6 +4239,8 @@ class BaseSessionCompute:
                 'token_total': token_total,
                 'token_total_complete': True,
                 'reasoning_token_total': reasoning_token_total,
+                **({'output_token_rate': latest_output_rate, 'output_token_rate_at': latest_output_rate_at.isoformat()}
+                   if output_rate_changed else {}),
                 'cwd': cwd_state.last,
                 **({'stated_cwd': cwd_state.stated} if cwd_state.stated != session.stated_cwd else {}),
                 'cwd_git_branch': last_cwd_git_branch,
@@ -4710,9 +4723,15 @@ class BaseSessionCompute:
             # 5. Update session fields (always includes compute_version)
             session_fields = dict(msg.get('session_fields', {}))
             if session_fields:
-                for dt_field in ('created_at', 'last_started_at', 'last_updated_at', 'last_stopped_at', 'latest_message_at'):
+                for dt_field in ('created_at', 'last_started_at', 'last_updated_at', 'last_stopped_at', 'latest_message_at', 'output_token_rate_at'):
                     if dt_field in session_fields and isinstance(session_fields[dt_field], str):
                         session_fields[dt_field] = datetime.fromisoformat(session_fields[dt_field])
+                # A rate may also be published independently of transcript
+                # offsets; never let a delayed compute overwrite a newer one.
+                rate_at = session_fields.get('output_token_rate_at')
+                if rate_at is not None and session.output_token_rate_at is not None and rate_at <= session.output_token_rate_at:
+                    session_fields.pop('output_token_rate', None)
+                    session_fields.pop('output_token_rate_at', None)
                 # The recompute folded ``goals`` from scratch, so a UI-set
                 # ``dismissed`` flag (the one non-compute-owned key in that JSON)
                 # would be dropped — re-port it from the stored row. Safe read:
@@ -5273,6 +5292,7 @@ class BaseSessionCompute:
             self.compute_item_cost_and_usage(
                 item, parsed, seen_message_ids, last_model or session.model,
             )
+            item.output_rate_sample = self.output_rate_sample(item, parsed)
             item.cost = persisted_cost(item.cost)
 
             items_to_create.append((item, parsed))
@@ -5368,6 +5388,15 @@ class BaseSessionCompute:
                     session.token_total = (session.token_total or 0) + delta
                 if (delta := getattr(item, 'reasoning_token_delta', None)) is not None:
                     session.reasoning_token_total = (session.reasoning_token_total or 0) + delta
+        output_rate_changed = False
+        for item, _ in items_to_create:
+            if item.line_num not in inserted_line_nums or not item.output_rate_sample:
+                continue
+            rate, completed_at = item.output_rate_sample
+            if session.output_token_rate_at is None or completed_at > session.output_token_rate_at:
+                session.output_token_rate = rate
+                session.output_token_rate_at = completed_at
+                output_rate_changed = True
         append_history_facts(session.id, history.facts)
         if async_question_facts:
             from twicc.core.services.async_questions import apply_source_facts
@@ -5651,6 +5680,8 @@ class BaseSessionCompute:
             "git_directory", "git_branch", "model", "slug", "created_at",
             "last_started_at", "last_updated_at", "last_new_content_at", "latest_message_at", "compacted",
         ]
+        if output_rate_changed:
+            session_update_fields.extend(('output_token_rate', 'output_token_rate_at'))
         if stated_changed:
             session.stated_cwd = cwd_state.stated
             session_update_fields.append("stated_cwd")

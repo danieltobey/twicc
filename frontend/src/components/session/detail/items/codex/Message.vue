@@ -15,7 +15,6 @@ import { messageAttachmentLayout } from '../../../../../utils/attachmentStrip'
 import { useAttachmentStripContext } from '../../../../../composables/useAttachmentStripContext'
 import UserMessage from './UserMessage.vue'
 import AssistantMessage from './AssistantMessage.vue'
-import CommentaryContent from '../CommentaryContent.vue'
 import Reasoning from './Reasoning.vue'
 import WorkingAssistantMessage from '../WorkingAssistantMessage.vue'
 
@@ -186,16 +185,10 @@ const nativeContent = computed(() => {
         :attachments="attachmentStrip"
         @open-artifact="openArtifact"
     />
-    <CommentaryContent
-        v-else-if="kind === 'assistant_message' && commentary && assistantText !== null"
-        :session-id="sessionId"
-        :detail-key="`commentary:${lineNum}:0`"
-    >
-        <AssistantMessage :text="assistantText" :inline-context="publicationContext" :session-id="sessionId" :line-num="lineNum" />
-    </CommentaryContent>
     <AssistantMessage
         v-else-if="kind === 'assistant_message' && assistantText !== null"
         :text="assistantText"
+        :commentary="commentary"
         :inline-context="publicationContext"
         :session-id="sessionId"
         :line-num="lineNum"

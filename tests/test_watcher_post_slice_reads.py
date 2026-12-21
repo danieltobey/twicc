@@ -263,3 +263,17 @@ def test_reads_after_a_slice_read_a_new_line_s_content_the_slice_did_not_hand_ov
     SessionItem.objects.create(session=session, line_num=2, content='{"stored": 2}')
     reads = watcher_module._read_after_slice(session, project, None, [1, 2], [], False, {1: '{"stored": 1}'})
     assert [item["content"] for item in reads.new_items] == ['{"stored": 1}', '{"stored": 2}']
+
+
+def test_live_slice_preserves_async_message_fields():
+    project = Project.objects.create(id="async-live-project", directory="/tmp/async-live")
+    session = Session.objects.create(id="async-live", project=project, provider=Provider.CODEX,
+                                     file_path="async-live", user_message_count=1)
+    item = SessionItem.objects.create(session=session, line_num=1, content='{"text": "hello"}',
+                                      async_message_id="message-1", async_message_source="delivery",
+                                      async_message_reply_to="message-0")
+    reads = watcher_module._read_after_slice(session, project, None, [1], [], False,
+                                             {1: '{"text": "hello"}'})
+    assert reads.new_items == [serialize_session_item(item)]
+    assert (reads.new_items[0]["async_message_id"], reads.new_items[0]["async_message_source"],
+            reads.new_items[0]["async_message_reply_to"]) == ("message-1", "delivery", "message-0")

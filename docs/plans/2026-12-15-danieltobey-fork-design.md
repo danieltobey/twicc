@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 24. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46 and F47 implemented.**
+Status: **revision 25. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F50 implemented. F51 approved. F52 under discussion.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -102,8 +102,9 @@ open an issue first).
   - normal view: the message count / time-ago line (the button sits after the time);
   - compact view (one line per row): the end of that single line.
 - Click = the same action as the row menu's **Archive** (stops the process first, with
-  the existing confirmation when crons or background shells are running). Tooltip =
-  the menu's label ("Archive" / "Stop … and archive").
+  the existing confirmation when crons or background shells are running).
+  The row button tooltip and accessible name always say **Archive** or
+  **Unarchive**. Keep process details in the menu and confirmations.
 - Clicking it never opens the session or starts a drag.
 - When the open chat is archived, open the next visible unarchived chat in
   the current sidebar order. At the end, use the nearest preceding visible
@@ -143,14 +144,20 @@ open an issue first).
 - "Latest message" = the most recent **user message or assistant text** in the session,
   whoever wrote it (Claude and Codex alike). Tool calls, tool results, thinking, system
   and TwiCC-injected context do not count. Prefix user messages with "You:".
-  Assistant messages have no author prefix.
+  Assistant messages have no author prefix. For a TwiCC child report use
+  **Subagent** as the author and show the message body instead of the raw
+  routing header. Use **Agent** for the corresponding parent message.
+  Identify the exact opening header before Markdown cleanup. Keep quoted,
+  fenced and ordinary human messages attributed to the user. Apply this to
+  F9 as well, for both providers, live updates and existing chats. Preserve
+  the original message and protocol role.
 - Text is plain: markdown, code fences and line breaks collapsed to single spaces.
   Empty / draft sessions show no line.
 - Updates live as new messages arrive (same channel as the other row data).
 
 **Backend (shared by F8 and F9):**
 - Two new `Session` columns: `latest_message_preview` (plain text, at most 300
-  characters) and `latest_message_role` (`user` / `assistant`). Migration adds them;
+  characters) and `latest_message_role` (`user` / `assistant` / `subagent` / `agent`). Migration adds them;
   existing sessions are filled by the existing background compute (bump its version)
   rather than in the migration, so startup isn't blocked.
 - Updated **incrementally** by the sessions watcher when it saves new items: only the
@@ -693,21 +700,19 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Verify that switching the setting hides and restores the complete panel, including
   at narrow widths, and that the choice persists after reloading.
 
-### F40. Group commentary and subagent exchanges with tools *(fork)* — revised 2026-12-20
+### F40. Inline commentary and grouped subagent exchanges *(fork)* — revised 2026-12-20
 
-- Place Claude and Codex commentary inside the existing tools delimiter, in
-  transcript order. Count commentary entries separately from tool calls. Show
-  “3 tools, 4 commentary” for a mixed group, “3 tools” for tools alone and
-  “4 commentary” for commentary alone. Count each entry once across updates.
-  Final replies keep their regular chat bubbles outside the group. F48 requires
-  the same visibility for asynchronous messages addressed to the user.
-- Collapse subagent reports and replies to subagents in the same tools and
-  commentary group, in order. Preserve sender, recipient and message body on
-  expansion when provided by the source. Count standalone entries as agent
-  messages and a send already represented by a tool only once. Keep
+- Show Claude and Codex commentary as regular assistant messages in transcript
+  order in all modes, with slightly faded, readable text in both themes.
+  Preserve Markdown, links, copy and age tint. Keep final replies and F48
+  messages at normal contrast. Never collapse or count commentary with tools.
+- Collapse subagent reports and replies to subagents in the same group as
+  tools, in order. Preserve sender, recipient and message body on
+  expansion when provided by the source. Label standalone entries “1 subagent
+  message” or “2 subagent messages”. Count a send represented by a tool once. Keep
   genuine user messages, quoted examples and F48 messages outside the group.
   Verify incoming and outgoing exchanges live and after reload, including a
-  group consisting only of agent messages. Where provider records lack
+  group consisting only of subagent messages. Where provider records lack
   sender metadata, the exact TwiCC parent or child header at the start of
   the message identifies an exchange. A literal copy of that entire header
   at the beginning of a human message may therefore be grouped too.
@@ -715,12 +720,10 @@ near the column edge, where the width adjuster can intercept the pointer.
   Verified with simulated Claude and Codex events in Chromium on 2026-12-20,
   including mixed and agent-only counts, copy, attachments, expansion,
   reload, outgoing tools and visible F48 pins.
-- Start commentary collapsed. Simplified and Conversation group commentary
-  with tools. Expanding a group reveals individually expandable commentary
-  and tool rows. Conversation keeps its usual Show Details behavior for
-  tool-only turns. Normal, Debug and expanded Conversation display individual
-  commentary disclosures inline, initially collapsed.
-  Stream updates into open bodies. Keep provider thinking summaries collapsed. Show a
+- Commentary separates adjacent groups of tools and subagent messages. Keep
+  existing tool-only visibility and Show Details in Conversation, and
+  inline tool details in Normal and Debug. Stream commentary in place.
+  Keep provider thinking summaries collapsed. Show a
   thinking row as soon as summary text is available and update its body while
   open. Use the provider's available stream and stored transcript for both.
 - No new setting. Reuse the existing stream, transcript and virtual list. A
@@ -731,7 +734,7 @@ near the column edge, where the width adjuster can intercept the pointer.
   and single-kind counts, expansion and live updates, interleaving through completion and
   reload without duplicates, and previously stored output is accessible.
   With timeline notices present, verify that delimiters open and close independently
-  and that a live delimiter stays open when its commentary is saved.
+  and that saving commentary preserves adjacent open groups.
   Exercise collapsed bodies in a long session and verify that appending to the
   live row does not re-render historical Markdown.
 - The existing metadata response carries one compact field with flags and
@@ -822,10 +825,19 @@ requests, including Claude edits and Codex structured reads, mixed commands,
 file changes, network, MCP and review prompts. Live Codex generation and
 execution remain unverified.
 
+Investigated agent descriptions on Codex 0.177.3 with an isolated scripted
+model. In an ordinary command approval the reason was absent by default.
+Supplying both explicit default sandbox permissions and a justification
+passed the reason through direct and nested execution. A justification
+alone was rejected. The advertised tool guidance discourages supplying it
+on ordinary calls. No change to approval policy or startup instructions.
+
 ### F42. Live agent and tool activity in the chat indicator *(fork)* — approved and implemented 2026-12-16
 
-1. While the agent is working, the existing chat indicator shows two live counts,
-   for example “2 agents · 3 tools”. Show both counts, including zero. Scope the
+1. While the agent is working, the existing chat indicator shows three live counts,
+   for example “1 agent · 3 subagents · 4 tools”. Separate the active main agent
+   (zero or one) from all running direct children in the indicator and popover.
+   Show all three counts, including zero, with localized plurals. Scope the
    counts to this chat agent and its direct children. Count the active chat
    agent, its running direct native subagents and its running directly
    spawned TwiCC agents once each. Exclude grandchildren and unrelated chats.
@@ -866,7 +878,7 @@ Verify in an isolated browser session with both providers, including an agent
 working alone, concurrent child agents and tools, a background command,
 streaming and completion-only tool output, missing metadata, and cleanup at turn
 end. Check chat switching, keyboard opening and Escape, and phone width. Verify
-that grandchildren and unrelated chats affect neither count nor the popover.
+that grandchildren and unrelated chats affect none of the counts or popover rows.
 Open a directly spawned chat and verify that its own direct children and tools
 become visible there.
 
@@ -917,13 +929,20 @@ Daniel declined estimated per-chat credit and quota usage.
   speed. Codex rate is unavailable where reliable call boundaries are absent.
   For Claude, measure from the streamed message start to stop and pair the
   provider's output count with that interval; require at least 20 output tokens
-  and one second. Retain the last valid sample and show its time in the tooltip.
+  and one second. For Codex, pair a completed assistant message's native
+  content_token_count with its own started_at_ms and completed_at_ms, using
+  the same thresholds. Measure message content only, excluding tool calls,
+  reasoning and other items. Use the completion time for the sample date.
+  Missing or invalid telemetry leaves the previous sample alone. Prevent
+  delayed updates from replacing newer readings. Preserve deliberate resets
+  on history replacement. Show the latest valid sample's time and what the
+  provider measured in the tooltip. No polling or per-token writes.
 - Compute totals incrementally and backfill stored chats in background; deduplicate
   provider usage, exclude copied Codex fork history, and handle restarts. Keep list rendering independent of transcript
   size and retain no unbounded stream history. No new setting.
 - Verify both providers' duplicate and cached usage, historical recompute and
   restart behavior, unavailable rates and measured interval pairing, plus list
-  display and localization.
+  display and localization. Check live updates, late frames and reload.
 
 ### Browser companion connection status
 
@@ -956,7 +975,7 @@ visible copy inside a collapsed tool group, leaving the user unaware of it.
 3. Pin only new, unanswered user-directed asynchronous questions and updates
    regardless of punctuation. Messages predating the first F48 installation
    remain in the transcript only, including after backfill or a fresh browser
-   visit. Ordinary commentary stays under F40. Place the pins below
+   visit. Ordinary commentary remains visible under F40 without a pin. Place the pins below
    the activity indicator, directly above the input at its width, using the
    F11 permission layout. Reserve space so the panel
    stays visible as messages arrive or the user scrolls. Preserve F23 bottom
@@ -996,7 +1015,7 @@ while work continues, and survives reload. Exercise a reply during the turn,
 a call-only transcript, repeated identical questions with distinct IDs, and
 a real blocking request that still waits for an explicit decision. Check
 that a question without a question mark and an informational update both
-stay pinned while ordinary commentary stays grouped. Check dismissal, failed
+stay pinned while ordinary commentary stays visible without a pin. Check dismissal, failed
 and unrelated sends, chat switching, and scroll position on desktop and
 narrow screens.
 
@@ -1006,6 +1025,21 @@ acknowledgement, rejection and retry, independent pin scrolling, blocking
 requests, structured widgets and transcript scroll position. A metadata-only
 reload restored the preferred text in order. Debug mode also logged tooltip
 errors reproduced on the previous build.
+
+### F50. Mark settings that can increase context usage *(fork)* — implemented 2026-12-20
+
+- In the chat model and effort panel mark changes that may require the agent
+  to reread existing context, increasing quota use. Use a compact visible
+  indicator before selection and explain it on hover, keyboard focus and tap.
+- Cover model changes for both providers, plus Claude effort, thinking and
+  Chrome tool and Fast mode changes where applicable. Identify the higher usage of Fast
+  mode using existing provider-specific wording. Preserve restart warnings.
+  Do not claim conversation loss, certain cache invalidation or a fixed
+  charge. A larger window alone is not an immediate charge.
+- No new setting. Preserve defaults and Apply, Send and Discard. Check the
+  simple and matrix pickers, settings locks, drafts and both providers on
+  desktop and touch. Verified both layouts with simulated provider data
+  in Chromium, including keyboard focus, touch, locks and startup states.
 
 ### F49. Context window selector in the composer *(fork)* — implemented 2026-12-20
 
@@ -1034,6 +1068,58 @@ Verified in isolated Chromium using simulated provider data on desktop and
 at 360px with touch emulation. Checked the usage ratio on hover, focus and
 tap, localized numbers, keyboard and touch Discard, draft sends, compatible
 and forced sizes, loading, active-turn deferral and approval locks.
+
+### F52. Desktop input notifications *(fork)* — draft for discussion 2026-12-20
+
+An agent taking the shared pointer or keyboard can interfere with the user.
+
+1. Proposed scope is an opt-in **Agent desktop activity** switch in
+   Settings → Notifications, off by default. Use a native notification on
+   the controlled computer, including while TwiCC is focused or closed.
+2. Detect shared-desktop input at the local KWin adapter, where the target
+   is known. Notify at the first attempted click, drag, pointer movement,
+   scroll, tap, typed input, key or accessibility action. Combine rapid
+   actions into one notification per burst. Never include keystrokes,
+   coordinates, clipboard contents or screenshots. Do not monitor user input.
+3. Exclude isolated desktops, read-only inspection and browser test sessions.
+   Direct scripts, other automation tools and browser-only actions are
+   outside this initial scope. Explain that limit alongside the switch.
+4. Test on/off, burst handling, privacy, target separation, notification
+   failure and focus state with simulated input. Capture desktop and mobile
+   settings and the desktop notification. No live input during testing.
+
+### F51. Manage Git worktrees *(fork)* — approved 2026-12-20
+
+Archiving a project hides it but leaves its checkout on disk. Users need
+to see which copies are still in use and remove finished ones deliberately.
+
+1. Open **Worktrees** directly below **Artifacts** in the leftmost sidebar.
+   Start with the current repository when available and allow choosing another
+   known repository, including when opened from Home. List the repository's
+   linked checkouts on demand, including archived projects and those created
+   outside TwiCC. Refresh explicitly. Distinguish inventory errors from an
+   empty list. Show branch or detached commit, path, linked chats and known
+   activity without exposing hidden chats. Record creation time and creator
+   for future TwiCC creations where available. Leave unknown origins unknown.
+2. Show which checkouts need review and why. Offer **Remove worktree** for
+   one clean, unused linked checkout on a named branch at a time. Preview its
+   exact path and branch, explain that the directory is removed and the
+   branch, commits and chat history remain, and require explicit confirmation.
+   Mention that external editors and tools may still be using the directory.
+3. Block the main checkout, detached, locked, missing or ambiguous paths,
+   changed, untracked or ignored files, submodules, Git operations in progress,
+   active agents, terminals, scheduled work and known service data. Include
+   hidden activity in safety checks. Unknown safety status blocks removal.
+4. Recheck repository, registration, branch, commit, files and use immediately
+   before removal. Prevent new TwiCC work starting there during removal.
+   Use Git's normal worktree removal only. Never force, prune, delete branches,
+   stop processes or remove recursively as a fallback. Refresh after success,
+   failure or timeout. Retain history and flag missing checkouts so resuming
+   cannot silently create an empty replacement folder.
+5. No automatic cleanup, background scans or new setting. Test disposable
+   repositories, paths with spaces, active and ignored files, concurrent
+   changes, failures and retained branches and chats. Capture inventory,
+   blocked and confirmation states on desktop and mobile.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -1165,10 +1251,17 @@ and `~/.twicc/.env`). Untouched.
 - F36: Chromium verified two-minute expiry and smooth row boundaries in light
   and dark themes. Checked historical and incoming child reports for both
   providers, along with Markdown, attachments and ordinary user messages.
-- F40: replayed both providers in Chromium with the mixed “3 tools, 4 commentary”
-  group, separate disclosures, single-kind labels and streamed final replies.
-  Timeline notices before and between groups, late notice loading, and live
-  commentary saved while open were verified in Simplified and Conversation.
+- F40: Chromium verified inline commentary during streaming and after reload
+  for both providers, independent groups, timeline notices, thinking
+  disclosures and full-contrast final replies in light and dark themes.
+- F3, F8 and F9: verified the short Archive tooltip, preserved confirmations,
+  subagent and parent preview labels, live updates, reload and display settings
+  on desktop and touch with simulated data.
+- F46: tested measured Codex message rates on live ingestion and recompute,
+  and stale update handling in both the backend and browser. One background
+  pass per provider updates existing previews and available Codex rates.
+- F48: the live watcher now carries the same asynchronous message ID, source
+  and reply target as stored rows. Verified with a nonempty delivery test.
 - F43: desktop and 360 px touch Chromium checks covered all six heading types,
   persisted choices, search, nesting, keyboard navigation, changing dates and
   pins, and automatic and manual loading with simulated API pages.
@@ -1207,3 +1300,6 @@ renumbered or reused (Daniel's rule, 2026-12-15).
   Reply and Dismiss. Daniel confirmed 2026-12-20 (F48).
 - ~~Q22~~ Model first, then only its compatible window sizes (F49).
 - ~~Q23~~ Fixed nominal pace labels with measured intervals on hover (F13).
+- ~~Q24~~ Approved F51. Put Worktrees below Artifacts on the leftmost sidebar.
+- Q25. Which activity should trigger a desktop notification? Suggested first
+  scope is input through KWin on the actual desktop, using a local helper.

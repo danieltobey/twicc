@@ -1960,6 +1960,27 @@ export const useDataStore = defineStore('data', {
             // for child agents that predate the new cutoff
             const prev = this.sessions[session.id]
             session = mergeSidebarPlacement(prev, session)
+            // Rate frames can arrive after a newer full session snapshot. A
+            // history replacement increments the epoch and may intentionally
+            // clear the sample; an older epoch cannot undo that reset.
+            if (prev && Object.hasOwn(session, 'output_token_rate_at')) {
+                const sameSource = !prev.storage_incarnation || !session.storage_incarnation ||
+                    prev.storage_incarnation === session.storage_incarnation
+                const oldEpoch = prev.history_epoch
+                const newEpoch = session.history_epoch
+                const comparableEpochs = sameSource && Number.isInteger(oldEpoch) && Number.isInteger(newEpoch)
+                const staleEpoch = comparableEpochs && newEpoch < oldEpoch
+                const reset = comparableEpochs && newEpoch > oldEpoch
+                const oldTime = Date.parse(prev.output_token_rate_at)
+                const newTime = Date.parse(session.output_token_rate_at)
+                if (staleEpoch || (!reset && sameSource && Number.isFinite(oldTime) &&
+                    (!Number.isFinite(newTime) || newTime < oldTime))) {
+                    session = { ...session }
+                    delete session.output_token_rate
+                    delete session.output_token_rate_at
+                    if (staleEpoch) delete session.history_epoch
+                }
+            }
             if (prev?.project_id && session.project_id && prev.project_id !== session.project_id) {
                 this.localState.sessionProjectMoves[session.id] = { projectId: session.project_id, at: performance.now() }
             }
@@ -7076,15 +7097,6 @@ export const useDataStore = defineStore('data', {
             }
             const existing = this.localState.streamingBlocks[sessionId]
             if (existing?.messageId === messageId && existing.blocks.some(block => block.blockIndex === blockIndex)) return
-            if (blockType === 'text') {
-                // A reconnect or stopped process can reuse this negative row.
-                const line = SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum - blockIndex
-                const key = `commentary:${line}:0`
-                if (this.isDetailOpen(sessionId, key)) this.setDetailOpen(sessionId, key, false)
-                const expanded = this.localState.sessionExpandedGroups[sessionId]
-                const index = expanded?.indexOf(line) ?? -1
-                if (index !== -1) expanded.splice(index, 1)
-            }
             const publicationIdentity = createStreamPublicationIdentity(sessionId, messageId, blockIndex)
             // The live row shows this time until the real line brings its own
             // (markLiveTimestampAnchor): it takes the block's time at once.
@@ -7112,13 +7124,6 @@ export const useDataStore = defineStore('data', {
                             `line:${baseLineNum - oldBlock.blockIndex}:0`,
                             false,
                         )
-                        if (oldBlock.blockType === 'text') {
-                            const line = baseLineNum - oldBlock.blockIndex
-                            this.setDetailOpen(sessionId, `commentary:${line}:0`, false)
-                            const expanded = this.localState.sessionExpandedGroups[sessionId]
-                            const index = expanded?.indexOf(line) ?? -1
-                            if (index !== -1) expanded.splice(index, 1)
-                        }
                     }
                 }
                 destroySessionBuffers(sessionId)
@@ -7309,22 +7314,6 @@ export const useDataStore = defineStore('data', {
                         realLineNum: item.line_num,
                     })
 
-                    if (block.blockType === 'text') {
-                        const streamKey = `commentary:${streamingLineNum}:0`
-                        if (this.isDetailOpen(sessionId, streamKey)) {
-                            const content = parsed?.message?.content
-                            const index = Array.isArray(content) ? content.findIndex(part => part.type === 'text') : 0
-                            if (index !== -1) this.setDetailOpen(sessionId, `commentary:${item.line_num}:${index}`, true)
-                            this.setDetailOpen(sessionId, streamKey, false)
-                        }
-                        const expanded = this.localState.sessionExpandedGroups[sessionId]
-                        const index = expanded?.indexOf(streamingLineNum) ?? -1
-                        if (index !== -1) {
-                            expanded.splice(index, 1)
-                            if (!expanded.includes(item.line_num)) expanded.push(item.line_num)
-                        }
-                    }
-
                     // Transfer wa-details open state from streaming to real item
                     if (block.blockType === 'thinking') {
                         const { baseLineNum } = SYNTHETIC_ITEM.STREAMING_BLOCK
@@ -7446,10 +7435,6 @@ export const useDataStore = defineStore('data', {
                             const idx = expanded.indexOf(streamingLineNum)
                             if (idx !== -1) expanded.splice(idx, 1)
                         }
-                    } else if (block.blockType === 'text') {
-                        this.setDetailOpen(sessionId, `commentary:${streamingLineNum}:0`, false)
-                        const index = expanded?.indexOf(streamingLineNum) ?? -1
-                        if (index !== -1) expanded.splice(index, 1)
                     }
                 } else {
                     remaining.push(block)

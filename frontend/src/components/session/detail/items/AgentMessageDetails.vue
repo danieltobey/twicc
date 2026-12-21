@@ -1,20 +1,16 @@
 <script setup>
-import { computed, inject } from 'vue'
+import { computed } from 'vue'
 import { useDataStore } from '../../../../stores/data'
-import { STREAMING_BLOCK_CONTEXT } from '../../../../composables/streamPublicationKeys.js'
-import { useStreamingPublication } from '../../../../composables/useStreamingPublication.js'
 
 const props = defineProps({
     sessionId: { type: String, required: true },
     detailKey: { type: String, required: true },
-    labelKey: { type: String, default: 'session.tools.commentary' },
+    labelKey: { type: String, default: 'session.tools.agentMessage' },
     sender: { type: String, default: null },
 })
 
 const store = useDataStore()
-const identity = inject(STREAMING_BLOCK_CONTEXT, null)
 const isOpen = computed(() => store.isDetailOpen(props.sessionId, props.detailKey))
-useStreamingPublication({ identity, bodyActive: () => isOpen.value })
 
 function setOpen(open) {
     store.setDetailOpen(props.sessionId, props.detailKey, open)
@@ -24,7 +20,7 @@ function setOpen(open) {
 <template>
     <wa-details
         :open="isOpen"
-        class="item-details commentary-content"
+        class="item-details agent-message-details"
         icon-placement="start"
         @wa-show.self="setOpen(true)"
         @wa-hide.self="setOpen(false)"

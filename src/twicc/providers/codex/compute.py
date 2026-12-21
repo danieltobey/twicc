@@ -193,7 +193,7 @@ import re
 import sys
 import time
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import datetime, UTC
 from typing import ClassVar, NamedTuple
 
 import orjson
@@ -4890,6 +4890,29 @@ class CodexSessionCompute(BaseSessionCompute):
                 return state
             return CwdState(state.first or settings_cwd, settings_cwd, settings_cwd)
         return super().fold_cwd(state, parsed_json, runtime, session_id)
+
+    def output_rate_sample(self, item: SessionItem, parsed_json: dict) -> tuple[float, datetime] | None:
+        """A completed message's native content-token count over its item interval."""
+        message = completed_item(parsed_json)
+        if message is None or message.get('type') != 'AgentMessage':
+            return None
+        payload = _payload(parsed_json)
+        count = payload.get('content_token_count')
+        started = payload.get('started_at_ms')
+        finished = payload.get('completed_at_ms')
+        if any(type(value) is not int for value in (count, started, finished)):
+            return None
+        if count < 20 or count > 2**53 or started <= 0 or finished - started < 1000:
+            return None
+        try:
+            at = datetime.fromtimestamp(finished / 1000, tz=UTC)
+        except (OverflowError, OSError, ValueError):
+            return None
+        if item.session_id not in self._fork_fields:
+            self._fork_fields[item.session_id] = self._live_fork_fields(item.session_id)
+        if is_copied_history(self._fork_fields[item.session_id], parsed_json):
+            return None
+        return count * 1000 / (finished - started), at
 
     def compute_item_cost_and_usage(
         self,

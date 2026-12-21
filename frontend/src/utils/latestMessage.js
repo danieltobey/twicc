@@ -6,9 +6,12 @@ export function getLatestMessagePreview(session) {
     return session?.latest_message_preview || ''
 }
 
-// Only user messages need an author label in the preview.
 export function getLatestMessageAuthor(session) {
-    return session?.latest_message_role === 'user'
-        ? i18n.global.t('session.list.latestMessage.you')
-        : ''
+    const { t } = i18n.global
+    switch (session?.latest_message_role) {
+        case 'user': return t('session.list.latestMessage.you')
+        case 'subagent': return t('session.list.latestMessage.subagent')
+        case 'agent': return t('session.list.latestMessage.agent')
+        default: return ''
+    }
 }

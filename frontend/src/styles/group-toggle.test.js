@@ -28,10 +28,11 @@ test('2. the pill reads counts with no icon before it, keeps the code-comments i
     for (const [count, label] of [[0, '0 tools'], [1, '1 tool'], [2, '2 tools']]) {
         assert.equal(t('session.tools.count', { count }, count), label)
     }
-    const commentary = t('session.tools.commentaryCount', 4)
     const tools = t('session.tools.count', 3)
-    assert.equal(commentary, '4 commentary')
-    assert.equal(t('session.tools.mixedCount', { tools, commentary }), '3 tools, 4 commentary')
+    const agentMessages = t('session.tools.agentMessageCount', 4)
+    assert.equal(t('session.tools.agentMessageCount', 1), '1 subagent message')
+    assert.equal(agentMessages, '4 subagent messages')
+    assert.equal(t('session.tools.withAgentMessages', { details: tools, agentMessages }), '3 tools, 4 subagent messages')
     assert.ok(!template.includes('ellipsis'))
     assert.ok(template.includes('<CodeCommentsIndicator :count="commentsCount" :show-tooltip="false" class="toggle-comments-indicator" />'))
     assert.ok(template.includes('<wa-icon name="chevron-down" class="group-toggle-chevron"></wa-icon>'))

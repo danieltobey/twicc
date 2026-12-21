@@ -5,8 +5,7 @@
 // component only renders them and emits the final typed value on change, so
 // both the per-session popover and the per-provider defaults editor share the
 // exact same widget. An optional notice icon + tooltip sits beside each switch.
-import { useId } from 'vue'
-import AppTooltip from '../ui/AppTooltip.vue'
+import AgentSettingNotice from './AgentSettingNotice.vue'
 import { AGENT_SETTING_ICONS } from '../../utils/agentSettingIcons'
 
 const props = defineProps({
@@ -16,9 +15,6 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['change'])
-
-// Unique prefix for notice-icon ids (several instances may coexist in the DOM).
-const uid = useId()
 
 // A toggle writes its big/small value; a boolean switch writes the checkbox
 // state. The host applies the emitted value (session ref or persisted default).
@@ -49,22 +45,13 @@ function onChange(row, event) {
                 :family="AGENT_SETTING_ICONS[row.field].family || undefined"
                 :style="{ color: AGENT_SETTING_ICONS[row.field].color }"
             ></wa-icon>{{ row.kind === 'toggle' ? row.toggleLabel : row.label }}</wa-switch>
-            <template v-if="row.notice">
-                <wa-icon
-                    :id="`${uid}-notice-${row.field}`"
-                    class="setting-notice-icon"
-                    :class="`notice-${row.notice.variant}`"
-                    :name="row.notice.icon"
-                    tabindex="0"
-                    role="button"
-                    :label="row.notice.text"
-                ></wa-icon>
-                <AppTooltip
-                    :for="`${uid}-notice-${row.field}`"
-                    force
-                    trigger="hover focus click"
-                >{{ row.notice.text }}</AppTooltip>
-            </template>
+            <AgentSettingNotice
+                v-if="row.notice"
+                :icon="row.notice.icon"
+                :variant="row.notice.variant"
+                :text="row.notice.text"
+                :data-usage-warning="row.notice.usageWarning ?? (row.field === 'fast_mode' ? row.field : undefined)"
+            />
         </div>
     </div>
 </template>
@@ -91,16 +78,4 @@ function onChange(row, event) {
     margin-inline-end: 0.3em;
 }
 
-.setting-notice-icon {
-    cursor: help;
-    font-size: var(--wa-font-size-m);
-}
-
-.setting-notice-icon.notice-warning {
-    color: var(--wa-color-warning-60);
-}
-
-.setting-notice-icon.notice-brand {
-    color: var(--wa-color-brand-60);
-}
 </style>

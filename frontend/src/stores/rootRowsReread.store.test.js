@@ -35,6 +35,29 @@ const dispatchUpdate = new Function('store', 'msg', 'noteRowFrame', 'isProjectIn
 const receiveUpdate = (store, session) =>
     dispatchUpdate(store, { type: 'session_updated', session }, noteRowFrame, () => false)
 
+test('rate updates reject late frames and preserve a newer history reset', () => {
+    const original = row('rate', { storage_incarnation: 'source', history_epoch: 2,
+        output_token_rate: 30, output_token_rate_at: '2026-12-20T10:00:00Z' })
+    const { store } = fixture({ rate: original })
+    const session = store.sessions.rate
+    receiveUpdate(store, row('rate', { ...original, output_token_rate: 45, output_token_rate_at: '2026-12-20T10:01:00Z' }))
+    assert.equal(store.sessions.rate, session)
+    assert.equal(session.output_token_rate, 45)
+    receiveUpdate(store, row('rate', { ...original, title: 'other metadata' }))
+    assert.equal(session.output_token_rate, 45)
+    assert.equal(session.title, 'other metadata')
+    receiveUpdate(store, row('rate', { ...original, output_token_rate: null, output_token_rate_at: null }))
+    assert.equal(session.output_token_rate, 45)
+    receiveUpdate(store, row('rate', { ...original, history_epoch: 3, output_token_rate: null, output_token_rate_at: null }))
+    assert.equal(session.output_token_rate, null)
+    assert.equal(session.history_epoch, 3)
+    receiveUpdate(store, row('rate', { ...original, output_token_rate: 99, output_token_rate_at: '2026-12-20T10:02:00Z' }))
+    assert.equal(session.output_token_rate, null)
+    assert.equal(session.history_epoch, 3)
+    receiveUpdate(store, row('rate', { ...original, history_epoch: 3, output_token_rate: 60, output_token_rate_at: '2026-12-20T10:03:00Z' }))
+    assert.equal(session.output_token_rate, 60)
+})
+
 let storeCount = 0
 function fixture(sessions, request = null) {
     resetStatisticsCosts()

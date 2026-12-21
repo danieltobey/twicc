@@ -15,8 +15,10 @@ test('the preview is empty for a session without a message', () => {
     assert.equal(getLatestMessagePreview({ latest_message_preview: 'Hello' }), 'Hello')
 })
 
-test('only user messages have an author label', () => {
+test('human, subagent and parent messages have distinct author labels', () => {
     assert.equal(getLatestMessageAuthor({ latest_message_role: 'user' }), 'You:')
+    assert.equal(getLatestMessageAuthor({ latest_message_role: 'subagent' }), 'Subagent:')
+    assert.equal(getLatestMessageAuthor({ latest_message_role: 'agent' }), 'Agent:')
     assert.equal(getLatestMessageAuthor({ latest_message_role: 'assistant' }), '')
     assert.equal(getLatestMessageAuthor({ latest_message_role: null }), '')
 })

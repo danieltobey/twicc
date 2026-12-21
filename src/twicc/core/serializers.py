@@ -265,6 +265,8 @@ def serialize_session(session, *, artifacts_root=None):
         "reasoning_token_total": session.reasoning_token_total,
         "output_token_rate": session.output_token_rate,
         "output_token_rate_at": session.output_token_rate_at.isoformat() if session.output_token_rate_at else None,
+        "storage_incarnation": session.storage_incarnation,
+        "history_epoch": session.history_epoch,
         "self_cost": float(session.self_cost) if session.self_cost else None,  # Own items cost in USD
         "subagents_cost": float(session.subagents_cost) if session.subagents_cost else None,  # Sum of subagents cost
         "total_cost": float(session.total_cost) if session.total_cost else None,  # Total cost in USD
@@ -495,6 +497,9 @@ def serialize_live_session_items(session_id: str, line_nums, contents: Mapping[i
         "group_tail": row["group_tail"],
         "kind": row["kind"],
         "model_output": row["model_output"],
+        "async_message_id": row["async_message_id"],
+        "async_message_source": row["async_message_source"],
+        "async_message_reply_to": row["async_message_reply_to"],
         "timestamp": row["timestamp"],
     } for row in session_items_metadata(session_id, line_nums)]
 

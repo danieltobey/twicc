@@ -10,7 +10,7 @@
 //
 //     <DaySeparator v-if="item.isDaySeparator" />                     -> .day-separator
 //     <SessionEventNotice v-else-if="item.isSessionEvent" />          -> .session-event-notice (SessionItemsList only)
-//     <div v-else-if="!hasContent(item) && item.commentaryCount == null" /> -> placeholder
+//     <div v-else-if="!hasContent(item) && item.agentMessageCount == null" /> -> placeholder
 //     <template v-else-if="item.isGroupHead">
 //         <GroupToggle />                                             -> .group-toggle, first child
 //         <SessionItem v-if="<head shown>" :kind="item.kind" />       -> .session-item[data-kind]
@@ -51,7 +51,7 @@ export function chatRowShape(item, options) {
     const shape = { day: false, notice: false, toggle: false, toggleLast: false, user: false }
     if (item.isDaySeparator) shape.day = true
     else if (options.events && item.isSessionEvent) shape.notice = true
-    else if (item.commentaryCount == null && !isContentLoaded(item)) { /* placeholder: none of the classes */ }
+    else if (item.agentMessageCount == null && !isContentLoaded(item)) { /* placeholder: none of the classes */ }
     else if (item.isGroupHead) {
         const shown = isContentLoaded(item) && !!options.headShown(item)
         shape.toggle = true

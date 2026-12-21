@@ -7,6 +7,7 @@ import { displayInlineText } from '../../../../inline-artifacts/rendering.js'
 import { LEADING_SLASH_COMMAND_RE } from '../../../../utils/markdown'
 
 const props = defineProps({
+    commentary: Boolean,
     inlineContext: { type: Object, default: null },
     text: {
         type: String,
@@ -103,7 +104,7 @@ const tagSlashCommand = computed(() =>
 </script>
 
 <template>
-    <div class="text-content" :class="{ 'assistant-presentation': transcriptControls?.assistantPresentation?.value }"
+    <div class="text-content" :class="{ 'assistant-presentation': transcriptControls?.assistantPresentation?.value, 'text-content--commentary': commentary }"
         :role="role" :tabindex="useMessageControls ? 0 : undefined"
         @pointerenter="showOverlay" @pointerleave="onPointerLeave" @focusin="showOverlay" @focusout="onFocusOut">
         <MarkdownContent :source="displayText" :summary-context="summaryContext" :summary-active="summaryActive" :speakable="role === 'assistant'" :inline-context="display.inlineContext" :tag-slash-command="tagSlashCommand"
@@ -131,6 +132,14 @@ const tagSlashCommand = computed(() =>
 .text-content {
     word-break: break-word;
     font-family: var(--wa-font-sans);
+}
+
+.text-content--commentary :deep(.markdown-body) {
+    color: color-mix(in oklab, var(--fgColor-default) 72%, var(--fgColor-muted));
+}
+
+.text-content--commentary :deep(.markdown-raw) {
+    color: color-mix(in oklab, var(--wa-color-text-normal) 72%, var(--wa-color-text-quiet));
 }
 
 .message-hover-controls:popover-open {

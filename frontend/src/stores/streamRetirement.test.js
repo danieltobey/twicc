@@ -229,16 +229,16 @@ test('thinking replacement preserves expanded state and clears stale parsed cont
     assert.equal(getParsedContent(f.store.sessionItems[f.sessionId][0]).payload.summary.length, 2)
 })
 
-test('commentary retirement transfers an open delimiter and body to the persisted line', () => {
+test('inline text retirement leaves surrounding expansion state untouched', () => {
     const f = makeRetirementFixture()
     start(f)
     const synthetic = SYNTHETIC_ITEM.STREAMING_BLOCK.baseLineNum
-    f.store.setDetailOpen(f.sessionId, `commentary:${synthetic}:0`, true)
-    f.store.localState.sessionExpandedGroups[f.sessionId] = [synthetic]
-    f.store.addSessionItems(f.sessionId, [item()])
+    f.store.setDetailOpen(f.sessionId, 'agent-message:1', true)
+    f.store.localState.sessionExpandedGroups[f.sessionId] = [1]
+    f.store.addSessionItems(f.sessionId, [{ line_num: 1 }, item('text', 'A', 2)])
     assert.equal(current(f), undefined)
-    assert.equal(f.store.isDetailOpen(f.sessionId, 'commentary:1:0'), true)
-    assert.equal(f.store.isDetailOpen(f.sessionId, `commentary:${synthetic}:0`), false)
+    assert.deepEqual(f.retirements.at(-1), [{ streamingLineNum: synthetic, realLineNum: 2 }])
+    assert.equal(f.store.isDetailOpen(f.sessionId, 'agent-message:1'), true)
     assert.deepEqual([...f.store.localState.sessionExpandedGroups[f.sessionId]], [1])
 })
 test('provider resolves from process state', () => {

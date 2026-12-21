@@ -274,14 +274,14 @@ const navigation = useChatNavigation({
         >
             <template #default="{ item }">
                 <DaySeparator v-if="item.isDaySeparator" :label="item.dayLabel" :day-key="item.dayKey" />
-                <div v-else-if="!hasContent(item) && item.commentaryCount == null"
+                <div v-else-if="!hasContent(item) && item.agentMessageCount == null"
                      :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd }"
                      :style="{ minHeight: MIN_ITEM + 'px' }"></div>
                 <template v-else-if="item.isGroupHead">
                     <GroupToggle
                         :class="{ 'is-block-start': item.isBlockStart, 'is-block-end': item.isBlockEnd && !item.isExpanded && !item.outputOnly && !item.thinkingOnly }"
                         :expanded="item.isExpanded" :item-count="item.groupSize" :comments-count="0"
-                        :commentary-count="item.commentaryCount" :agent-message-count="item.agentMessageCount"
+                        :agent-message-count="item.agentMessageCount"
                         @toggle="toggleGroup(item.lineNum)" />
                     <SessionItem v-if="hasContent(item) && (item.isExpanded || item.outputOnly || item.thinkingOnly)" :class="{ 'is-block-end': item.isBlockEnd }"
                         :content="getParsedContent(item)" :kind="item.kind" :synthetic-kind="null"

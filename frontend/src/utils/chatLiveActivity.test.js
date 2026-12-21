@@ -25,7 +25,8 @@ test('combines only the root and unloaded direct children across projects', () =
     const activity = computed(() => collectChatActivity(store.processStates, 'root', scopedIds.value))
     assert.deepEqual(scopedIds.value, ['child'])
     const before = activity.value
-    assert.equal(before.agentCount, 2)
+    assert.equal(before.mainAgentCount, 1)
+    assert.equal(before.subagentCount, 1)
     assert.equal(chatActivityRows(before.sources, store.sessions).agents[1].name, 'Worker')
 
     store.processStates.unrelated.activity = { agent_count: 2 }
@@ -35,7 +36,8 @@ test('combines only the root and unloaded direct children across projects', () =
     assert.deepEqual(getChatActivityChildren(store, 'child'), ['grandchild'])
     delete store.processStates.child
     assert.deepEqual(scopedIds.value, [])
-    assert.equal(activity.value.agentCount, 1)
+    assert.equal(activity.value.mainAgentCount, 1)
+    assert.equal(activity.value.subagentCount, 0)
 })
 
 test('preserves count-only work, excludes blocked and idle agents, and keeps the latest current-turn result', () => {
@@ -62,8 +64,9 @@ test('preserves count-only work, excludes blocked and idle agents, and keeps the
             },
         },
     }
-    const { sources, agentCount, toolCount, detailsMissing } = collectChatActivity(processStates, 'root', ['child', 'idle'])
-    assert.equal(agentCount, 3)
+    const { sources, mainAgentCount, subagentCount, toolCount, detailsMissing } = collectChatActivity(processStates, 'root', ['child', 'idle'])
+    assert.equal(mainAgentCount, 0)
+    assert.equal(subagentCount, 3)
     assert.equal(toolCount, 4)
     assert.equal(detailsMissing, true)
     const rows = chatActivityRows(sources, {})
@@ -85,12 +88,14 @@ test('uses only the selected parent’s hidden totals, including with no live ro
     const processStates = { child: active('child', { spawn_ancestors: ['root'] }) }
     const hidden = { root: { agent_count: 2, tool_count: 4 }, child: { agent_count: 1, tool_count: 3 } }
     const root = collectChatActivity(processStates, 'root', ['child'], hidden.root)
-    assert.equal(root.agentCount, 3)
+    assert.equal(root.mainAgentCount, 0)
+    assert.equal(root.subagentCount, 3)
     assert.equal(root.toolCount, 4)
     assert.equal(root.detailsMissing, true)
     assert.deepEqual(chatActivityRows(root.sources, {}).agents.map(agent => agent.id), ['child'])
     const child = collectChatActivity(processStates, 'child', [], hidden.child)
-    assert.equal(child.agentCount, 2)
+    assert.equal(child.mainAgentCount, 1)
+    assert.equal(child.subagentCount, 1)
     assert.equal(child.toolCount, 3)
 })
 
@@ -108,7 +113,8 @@ test('a spawned chat contributes its main agent and own tools, without promoting
     })
     const processes = { child }
     const parentScope = collectChatActivity(processes, 'root', ['child'])
-    assert.equal(parentScope.agentCount, 0)
+    assert.equal(parentScope.mainAgentCount, 0)
+    assert.equal(parentScope.subagentCount, 0)
     assert.equal(parentScope.toolCount, 1)
     assert.equal(parentScope.detailsMissing, false)
     assert.equal(parentScope.thinkingSubagents, 0)
@@ -125,7 +131,8 @@ test('a spawned chat contributes its main agent and own tools, without promoting
 test('an explicit activity clear is authoritative even before process state updates', () => {
     const processStates = { root: active('root', { activity: null, background_work_in_progress: { shells: 1 } }) }
     const result = collectChatActivity(processStates, 'root', [])
-    assert.equal(result.agentCount, 0)
+    assert.equal(result.mainAgentCount, 0)
+    assert.equal(result.subagentCount, 0)
     assert.equal(result.toolCount, 0)
 })
 
@@ -153,4 +160,21 @@ test('subagent wording follows live child activity only while the main agent is 
     const { thinkingSubagents, toolCount } = current()
     assert.equal(thinkingSubagents, 0)
     assert.equal(toolCount, 1)
+})
+
+test('counts an active main agent separately from native, spawned and hidden subagents', () => {
+    const processes = {
+        root: active('root', {
+            activity: { agent: { id: 'root' }, agents: [{ id: 'native' }], agent_count: 2, tool_count: 3 },
+        }),
+        child: active('child'),
+    }
+    const hidden = { agent_count: 1, tool_count: 1 }
+    const current = () => {
+        const { mainAgentCount, subagentCount, toolCount } = collectChatActivity(processes, 'root', ['child'], hidden)
+        return [mainAgentCount, subagentCount, toolCount]
+    }
+    assert.deepEqual(current(), [1, 3, 4])
+    processes.root.activity = { ...processes.root.activity, agent: null, agent_count: 1 }
+    assert.deepEqual(current(), [0, 3, 4])
 })

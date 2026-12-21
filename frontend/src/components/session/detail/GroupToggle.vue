@@ -25,10 +25,6 @@ const props = defineProps({
         type: Number,
         default: 0
     },
-    commentaryCount: {
-        type: Number,
-        default: 0,
-    },
     agentMessageCount: {
         type: Number,
         default: 0,
@@ -45,15 +41,9 @@ const props = defineProps({
 const { t } = useI18n()
 const label = computed(() => {
     const tools = t('session.tools.count', props.itemCount)
-    let details = tools
-    if (props.commentaryCount) {
-        const commentary = t('session.tools.commentaryCount', props.commentaryCount)
-        details = props.itemCount ? t('session.tools.mixedCount', { tools, commentary }) : commentary
-    }
-    if (!props.agentMessageCount) return details
+    if (!props.agentMessageCount) return tools
     const agentMessages = t('session.tools.agentMessageCount', props.agentMessageCount)
-    return props.itemCount || props.commentaryCount
-        ? t('session.tools.withAgentMessages', { details, agentMessages }) : agentMessages
+    return props.itemCount ? t('session.tools.withAgentMessages', { details: tools, agentMessages }) : agentMessages
 })
 
 const emit = defineEmits(['toggle'])
