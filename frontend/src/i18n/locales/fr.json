@@ -3624,6 +3624,7 @@
     "settings.sessions.sendWithEnter.label": "Envoyer avec Entrée",
     "settings.sessions.sendWithEnter.touch": "Envoyer avec Entrée (clavier tactile)",
     "settings.sessions.timestamps.label": "Dates de la conversation",
+    "settings.sessions.showChatNavigationToolbar.label": "Afficher la barre de navigation de la conversation",
     "settings.sessions.scrollOnlyAtEnd.hint": "Activé, un message envoyé ou reçu ne fait défiler la conversation que si la fin est visible ; si vous lisez plus haut, rien ne bouge. Désactivé, l'envoi fait toujours défiler. Cet appareil uniquement.",
     "settings.sessions.scrollOnlyAtEnd.label": "Ne défiler pour les nouveaux messages que si la fin de la conversation est visible",
     "settings.sessions.timestamps.showTime": "Afficher les séparateurs de jours et l’heure des événements",

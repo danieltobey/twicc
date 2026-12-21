@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ref, computed, watch, inject } from 'vue'
-import { onClickOutside } from '@vueuse/core'
+import { onClickOutside, useResizeObserver } from '@vueuse/core'
 import { ALL_PROJECTS_ID, useDataStore } from '../../../stores/data'
 import { useTimelineFiltersStore } from '../../../stores/timelineFilters'
 import { createRailScopeNavigation } from '../../../utils/railScopeNavigation'
@@ -356,7 +356,8 @@ function handleInterrupt() {
 // Compact header mode on small viewports
 // ═══════════════════════════════════════════════════════════════════════════
 
-// Track expanded state of the compact header overlay
+// Subagent headers still use a details popover at compact height.
+const compactDetails = computed(() => props.mode === 'subagent' && compactHeight.value)
 const isCompactExpanded = ref(false)
 
 // Rename dialog (provided by ProjectView)
@@ -364,11 +365,6 @@ const injectedOpenRenameDialog = inject('openRenameDialog')
 
 // Reference to the header element
 const headerRef = ref(null)
-
-function toggleCompact() {
-    isCompactExpanded.value = !isCompactExpanded.value
-}
-
 
 // The compact panel is a popup: a click anywhere else closes it. The panel is
 // a child of the header, so one target covers it, and VueUse walks the
@@ -379,10 +375,33 @@ onClickOutside(headerRef, () => {
     isCompactExpanded.value = false
 })
 
-// Unsent code comments of the session, whichever tab they were written in. The indicator is part of the
-// session's status: next to the process icon when the header is compact and closed, at the start of the
-// process row of the panel and of the full header otherwise.
+// Unsent code comments of the session, whichever tab they were written in.
 const codeCommentsCount = computed(() => codeCommentsStore.countBySession(session.value?.project_id, props.sessionId))
+const singleLineHeader = computed(() => props.mode === 'session' && settingsStore.getStyleLayers?.includes('single-line-header'))
+
+const titleRef = ref(null)
+const titleTextRef = computed(() => singleLineHeader.value
+    ? titleRef.value?.querySelector('.session-title-text .scrollable-text') : null)
+const titleMinimum = ref(null)
+
+function measureTitleMinimum() {
+    const text = titleTextRef.value
+    if (!text) {
+        titleMinimum.value = null
+        return
+    }
+
+    // Measure the label itself even when its scroll box clips it. A short name
+    // reserves only its own width, and badges and icons have their own space.
+    const range = text.ownerDocument.createRange()
+    range.selectNodeContents(text)
+    const labelWidth = Math.min(range.getBoundingClientRect().width, 11 * rootFontSizePx.value)
+    const markerWidth = titleRef.value.getBoundingClientRect().width - text.getBoundingClientRect().width
+    titleMinimum.value = `${Math.ceil(markerWidth + labelWidth)}px`
+}
+
+watch([titleTextRef, displayName, rootFontSizePx], measureTitleMinimum, { flush: 'post' })
+useResizeObserver(titleTextRef, measureTitleMinimum)
 
 // The identity row and the process row collapse before they wrap (see useCollapseLevels). The long texts
 // (title, directory, branch) shorten with an ellipsis in CSS, down to a minimum, before any of this.
@@ -392,21 +411,39 @@ const codeCommentsCount = computed(() => codeCommentsStore.countBySession(sessio
 const gitInfoRef = ref(null)
 const gitLevel = useCollapseLevels(headerRef, gitInfoRef, {
     maxLevel: 1,
-    wraps: row => row.scrollWidth > row.clientWidth + 1,
-    resetKey: () => [props.sessionId, displayDirectory.value, session.value?.git_branch, rootFontSizePx.value, locale.value],
+    wraps: row => !singleLineHeader.value && row.scrollWidth > row.clientWidth + 1,
+    resetKey: () => [props.sessionId, singleLineHeader.value, displayDirectory.value, session.value?.git_branch, rootFontSizePx.value, locale.value],
 })
 const processRef = ref(null)
 const processLevel = useCollapseLevels(headerRef, processRef, {
     maxLevel: 1,
-    wraps: row => rowWrapsOnto(row, ':scope > .process-status, :scope > .process-actions'),
+    wraps: row => !singleLineHeader.value && (row.scrollWidth > row.clientWidth + 1
+        || rowWrapsOnto(row, ':scope > .process-status, :scope > .process-actions')),
     resetKey: () => [
         props.sessionId, codeCommentsCount.value, canInterruptTurn.value, canStopProcess.value, canStopAgent.value,
-        stoppingProcess.value, rootFontSizePx.value, locale.value,
+        stoppingProcess.value, singleLineHeader.value, rootFontSizePx.value, locale.value,
     ],
 })
 
-// A request waiting for the user. Its hand lives with the actions, which the
-// collapsed compact header hides, so the compact live group shows it too.
+const actionsRef = ref(null)
+const actionMeasureRef = computed(() => singleLineHeader.value ? headerRef.value : actionsRef.value)
+const actionLevel = useCollapseLevels(headerRef, actionMeasureRef, {
+    maxLevel: 1,
+    wraps: row => {
+        if (!singleLineHeader.value) return rowWrapsOnto(row, ':scope > .search-button, :scope > .actions-menu')
+        const labels = row.querySelectorAll('.session-title-text .scrollable-text, .git-directory-text, .git-branch-name')
+        return Array.from(labels).some(label => label.scrollWidth > label.clientWidth + 1)
+            || rowWrapsOnto(row, '.session-title, .session-project-row, .git-directory, .git-branch, .session-actions, .meta-process, .session-stats')
+    },
+    resetKey: () => [
+        props.sessionId, singleLineHeader.value, compactHeight.value, rootFontSizePx.value, locale.value,
+        displayName.value, displayDirectory.value, session.value?.git_branch, session.value?.draft,
+        showStats.value, totalCost.value, session.value?.project_id, parentSession.value?.id,
+        codeCommentsCount.value, canInterruptTurn.value, canStopProcess.value, stoppingProcess.value,
+    ],
+})
+
+// Keep the compact process icon beside the title when there is no pending request.
 const hasPendingRequest = computed(() => store.getPendingRequests(props.sessionId).length > 0)
 
 /**
@@ -445,13 +482,8 @@ function handleUnarchive() {
  * active SessionItemsList toggles its search bar (prefilling from the current
  * selection when opening). Stateless here: the button is a pure trigger, so the
  * mobile/keyboard-less path matches Ctrl+F exactly.
- *
- * An expanded compact header sits on top of the search bar that appears just
- * below it, so collapse it on click (no-op when it is already collapsed, and on
- * tall viewports).
  */
 function toggleSessionSearch() {
-    isCompactExpanded.value = false
     window.dispatchEvent(new CustomEvent('twicc:toggle-session-search', { detail: { handled: false } }))
 }
 
@@ -561,10 +593,9 @@ defineExpose({
 </script>
 
 <template>
-    <header ref="headerRef" class="session-header" :class="{ 'compact-expanded': isCompactExpanded, 'compact-collapsed': !isCompactExpanded, 'effective-debug': isEffectiveDebug }" :data-session-type="mode" v-if="session">
-        <!-- Row 1: state markers, provider, title and compact status. A click on the row
-             toggles the compact panel. -->
-        <div v-if="mode === 'session'" class="session-title" @click="toggleCompact">
+    <header ref="headerRef" class="session-header" :class="{ 'compact-expanded': compactDetails && isCompactExpanded, 'compact-collapsed': compactDetails && !isCompactExpanded, 'effective-debug': isEffectiveDebug }" :data-session-type="mode" v-if="session">
+        <!-- State markers, provider and title. -->
+        <div v-if="mode === 'session'" ref="titleRef" class="session-title" :style="titleMinimum ? { '--session-title-min': titleMinimum } : null">
             <!-- Stale marker: the session's files are gone from disk. Same family as draft. -->
             <wa-icon
                 v-if="session.stale"
@@ -623,40 +654,18 @@ defineExpose({
             <ScrollableText tag="h2" class="session-title-text" :id="`session-header-${sessionId}-title`" :text="displayName" />
             <AppTooltip :for="`session-header-${sessionId}-title`">{{ displayName }}</AppTooltip>
 
-            <!-- Compact status (visible only at compact height, panel closed: the panel shows the same things).
-                 What the agent is doing. A pending request takes the place of the process indicator: its hand is
-                 with the actions, which the collapsed header hides. Unframed. Its cell is as wide as the segment
-                 of the stop button under it and sits right above it. (The context ring is in the composer.) -->
-            <div v-if="hasPendingRequest || processState || codeCommentsCount > 0" class="compact-status">
-                <!-- The status icons (code comments, then the process state) are one group, centred over the stop
-                     segment below. -->
-                <div v-if="codeCommentsCount > 0 || hasPendingRequest || processState" class="compact-status-cell compact-status-cell--state">
-                    <CodeCommentsIndicator v-if="codeCommentsCount > 0" :count="codeCommentsCount" />
-
-                    <wa-icon
-                        v-if="hasPendingRequest"
-                        :id="`session-header-${sessionId}-compact-pending`"
-                        name="hand"
-                        class="pending-request-indicator"
-                    ></wa-icon>
-                    <AppTooltip v-if="hasPendingRequest" :for="`session-header-${sessionId}-compact-pending`">{{ $t('session.status.awaitingResponse') }}</AppTooltip>
-
-                    <ProcessIndicator
-                        v-else-if="processState"
-                        class="compact-process-indicator"
-                        :state="processState.state"
-                        :has-active-crons="hasActiveCrons"
-                        :background-shells="userTurnBackgroundShells"
-                        size="small"
-                        :animate-states="animateStates"
-                    />
-                </div>
-            </div>
+            <ProcessIndicator
+                v-if="compactHeight && processState && !hasPendingRequest"
+                class="compact-process-indicator"
+                :state="processState.state"
+                :has-active-crons="hasActiveCrons"
+                :background-shells="userTurnBackgroundShells"
+                size="small"
+                :animate-states="animateStates"
+            />
         </div>
 
-        <!-- Row 2: the project (or worktree) badge, always under the markers. At compact height it also
-             carries the process controls and the button that opens the panel. -->
-        <div v-if="mode === 'session'" class="session-project-row" @click="toggleCompact">
+        <div v-if="mode === 'session'" class="session-project-row">
             <!-- The arrow after the badge says the link goes up to the project; it is part of the link, so it is
                  part of what is clickable (the project header's navigation puts it before, here it follows). -->
             <router-link
@@ -670,61 +679,9 @@ defineExpose({
                 <wa-icon name="arrow-up" auto-width class="session-project-up"></wa-icon>
             </router-link>
             <AppTooltip v-if="session.project_id" :for="`session-header-${sessionId}-project-link`">{{ $t('session.project.openTooltip') }}</AppTooltip>
-
-            <!-- Compact controls (compact height only), in one pill like the outlined buttons at the top of the
-                 sidebar: the interrupt and stop buttons (the expanded panel has the same buttons) and
-                 the panel toggle. The tooltips share the v-if of their button, see the note in the process zone. -->
-            <div class="compact-pill">
-            <div class="compact-live">
-                <wa-button
-                    v-if="canInterruptTurn"
-                    :id="`session-header-${sessionId}-compact-interrupt-button`"
-                    variant="brand"
-                    appearance="plain"
-                    size="small"
-                    class="compact-live-button reduced-height"
-                    :loading="interrupting"
-                    :disabled="interrupting"
-                    @click.stop="handleInterrupt"
-                >
-                    <wa-icon name="circle-stop" :label="$t('session.process.interrupt')"></wa-icon>
-                </wa-button>
-                <AppTooltip v-if="canInterruptTurn" :for="`session-header-${sessionId}-compact-interrupt-button`">{{ $t('session.process.interruptTooltip') }}</AppTooltip>
-
-                <wa-button
-                    v-if="canStopProcess"
-                    :id="`session-header-${sessionId}-compact-stop-button`"
-                    variant="danger"
-                    appearance="plain"
-                    size="small"
-                    class="compact-live-button reduced-height"
-                    :class="{ forcing: stoppingProcess }"
-                    @click.stop="handleStopProcess($event)"
-                >
-                    <wa-icon :name="stoppingProcess ? 'skull-crossbones' : 'ban'" :label="stoppingProcess ? $t('session.process.forceKill') : $t('session.process.stop')"></wa-icon>
-                </wa-button>
-                <AppTooltip v-if="canStopProcess" :for="`session-header-${sessionId}-compact-stop-button`">{{ stoppingProcess ? $t('session.process.forceKill') : $t('session.process.stopProviderTooltip', { provider: providerLabel }) }}</AppTooltip>
-
-            </div>
-
-            <!-- Panel toggle (compact height only): the tools icon says there is more, the chevron says
-                 it unfolds. The open state reads from the active styling. -->
-            <wa-button
-                :id="`session-header-${sessionId}-compact-toggle`"
-                variant="brand"
-                appearance="plain"
-                size="small"
-                :class="['compact-tool-button', 'reduced-height', { 'compact-tool-button--active': isCompactExpanded, 'compact-tool-button--pending': hasPendingRequest }]"
-                @click.stop="toggleCompact"
-            >
-                <wa-icon name="screwdriver-wrench" :label="$t('session.header.toggleDetails')"></wa-icon>
-                <wa-icon class="compact-tool-chevron" :name="isCompactExpanded ? 'chevron-up' : 'chevron-down'"></wa-icon>
-            </wa-button>
-            </div>
         </div>
 
-        <!-- Collapsible rows: identity + stats + process (overlay on small viewports) -->
-        <div class="session-collapsible-rows" :class="{ 'glass-surface': compactHeight }">
+        <div class="session-collapsible-rows" :class="{ 'glass-surface': compactDetails }">
 
             <!-- Identity: directory (truncated from the left, so the last folder always stays visible) and
                  branch. For a draft, displayDirectory falls back to the project path and there is no
@@ -776,9 +733,7 @@ defineExpose({
             </router-link>
             <AppTooltip v-if="parentSession" :for="`session-header-${sessionId}-parent-link`">{{ parentSessionTitle }}</AppTooltip>
 
-            <!-- Action buttons (main session): part of the compact panel, and
-                 always visible at full height. -->
-            <div v-if="mode === 'session'" class="session-actions">
+            <div v-if="mode === 'session'" ref="actionsRef" class="session-actions" :data-collapse="actionLevel">
                 <!-- In-session search trigger: clickable equivalent of Ctrl+F (not for drafts) -->
                 <wa-button
                     v-if="!session.draft"
@@ -789,7 +744,7 @@ defineExpose({
                     class="search-button reduced-height"
                     @click="toggleSessionSearch"
                 >
-                    <wa-icon auto-width name="magnifying-glass" :label="$t('common.actions.search')"></wa-icon>
+                    <wa-icon auto-width name="magnifying-glass" aria-hidden="true"></wa-icon>
                     <span class="action-label">{{ $t('common.actions.search') }}</span>
                 </wa-button>
                 <AppTooltip v-if="!session.draft" :for="`session-header-${sessionId}-search-button`">{{ searchTooltip }}</AppTooltip>
@@ -871,12 +826,12 @@ defineExpose({
 
                 <!-- Pending request indicator (shown when waiting for user response) -->
                 <wa-icon
-                    v-if="store.getPendingRequests(sessionId).length > 0"
+                    v-if="hasPendingRequest"
                     :id="`session-header-${sessionId}-pending-request`"
                     name="hand"
                     class="pending-request-indicator"
                 ></wa-icon>
-                <AppTooltip v-if="store.getPendingRequests(sessionId).length > 0" :for="`session-header-${sessionId}-pending-request`">{{ $t('session.status.awaitingResponse') }}</AppTooltip>
+                <AppTooltip v-if="hasPendingRequest" :for="`session-header-${sessionId}-pending-request`">{{ $t('session.status.awaitingResponse') }}</AppTooltip>
             </div>
 
             <!-- Stats container (not for draft sessions): the cost, and the debug figures in debug view. The
@@ -936,7 +891,7 @@ defineExpose({
 
             <!-- Process row: the unsent code comments, and the control buttons (Interrupt, Stop) on the right.
                  The process state chip (state, turn duration, memory) is gone. -->
-            <div v-if="!session.draft && (canInterruptTurn || canStopProcess || canStopAgent || codeCommentsCount > 0)" ref="processRef" class="meta-process" :data-collapse="processLevel">
+            <div v-if="!session.draft && (canInterruptTurn || canStopProcess || canStopAgent || codeCommentsCount > 0)" ref="processRef" class="meta-process" :data-collapse="singleLineHeader ? actionLevel : processLevel">
                 <span v-if="codeCommentsCount > 0" class="process-status">
                     <CodeCommentsIndicator :count="codeCommentsCount" />
                 </span>
@@ -1026,6 +981,8 @@ defineExpose({
 
 <style scoped>
 .session-header {
+    /* The leading icons share an axis across the stacked header. */
+    --header-icon-col: 1.5rem;
     gap: var(--wa-space-xs);
     display: flex;
     flex-direction: column;
@@ -1106,8 +1063,7 @@ defineExpose({
     font-size: var(--wa-font-size-2xs);
 }
 
-/* The name of the Search button, after its icon. (The other actions are in the ⋮ menu: the row is two
-   buttons and never needs to drop the name.) */
+/* The name of the Search button, after its icon. */
 .action-label {
     margin-inline-start: calc(0.75 * var(--wa-space-xs));
     white-space: nowrap;
@@ -1215,7 +1171,7 @@ defineExpose({
     flex: 1 1 auto;
     max-width: max-content;
     /* Room for the ellipsis and the last folder (shown in bold) before the row wraps. */
-    min-width: 7rem;
+    min-width: min(100%, 7rem);
 }
 
 /* The folder icon is a button (opens the directory in the file explorer); the path copies. */
@@ -1270,7 +1226,7 @@ button.git-directory-open:focus-visible {
     flex: 1 1 auto;
     max-width: max-content;
     /* The branch icon, the start of the name and the ellipsis. */
-    min-width: 4.5rem;
+    min-width: min(100%, 4.5rem);
     cursor: pointer;
     padding: 0.125rem var(--wa-space-s) 0.125rem var(--wa-space-xs);
     border-radius: 999px;
@@ -1442,8 +1398,8 @@ wa-divider {
     margin-inline-start: auto;
 }
 
-/* Collapse step of the process row (see useCollapseLevels in the script): the buttons' names go (they
-   stay for screen readers, and the tooltips are unchanged). */
+/* Collapse the labels before adding rows. The button names stay available to screen readers. */
+.session-actions[data-collapse="1"] .action-label,
 .meta-process[data-collapse="1"] .process-label {
     position: absolute;
     width: 1px;
@@ -1560,120 +1516,10 @@ wa-divider {
     top: auto;
 }
 
-/* Compact-only pieces of the project row: hidden by default. */
-.session-header {
-}
-
-/* Compact pill geometry. The icons of the three buttons sit at the same distance from each other:
-   every button is one icon wide, except the toggle, which is also wider by its chevron. Its content is
-   centred, so the tools icon lands at the middle of a button-wide share, like the other two. */
-.session-header {
-    /* The leading icon of the title, project, identity and actions rows is centred in a box of this width,
-       starting at the rows' inline padding: one vertical axis for all four. */
-    --header-icon-col: 1.5rem;
-    --compact-pill-button-width: 2.75rem;
-    --compact-pill-chevron-width: 1rem;
-}
-
-.compact-pill,
-.compact-live,
-.compact-tool-button {
-    display: none;
+.compact-process-indicator {
     flex-shrink: 0;
 }
 
-/* The pill: one outlined brand button cut in segments, like the sidebar project selector:
-   a brand border, the same raised shadow and top highlight (depth.css, themed for
-   light and dark), transparent inside. It is made of buttons only: no padding, no gap, each button fills
-   its share and a line in the border colour separates two of them. The overflow clip rounds the buttons'
-   hover fill to the pill. Its buttons overhang the row by a negative margin, so it does not make the row
-   taller than the badge. */
-.compact-pill {
-    align-items: stretch;
-    overflow: hidden;
-    margin-inline-start: auto;
-    margin-block: calc(-3 * var(--wa-space-2xs));
-    border-radius: var(--wa-form-control-border-radius, var(--wa-border-radius-m));
-    border: 1px solid var(--wa-color-brand-border-loud);
-    box-shadow: var(--depth-button), var(--depth-highlight);
-}
-
-.compact-live {
-    align-items: center;
-    align-items: stretch;
-}
-
-/* Icon-only interrupt / stop, plain like the other header buttons. */
-.compact-live-button {
-    opacity: 0.85;
-    transition: opacity 0.15s;
-    /* A flex host: its base stretches to the pill's height, with no percentage height (which resolved
-       against a height that itself depends on the buttons). The panel toggle gets it from the compact
-       rule that shows it. */
-    display: inline-flex;
-}
-.compact-live-button,
-.compact-tool-button {
-    width: var(--compact-pill-button-width);
-    &::part(base) {
-        flex: 1;
-        min-width: 0;
-        padding-inline: 0;
-        border-radius: 0;
-    }
-}
-.compact-tool-button {
-    width: calc(var(--compact-pill-button-width) + var(--compact-pill-chevron-width));
-}
-/* A line in the border colour between two buttons of the pill: on the end of each process control, so
-   it needs no sibling selector (the last one separates it from the toggle, which has none of its own). */
-.compact-live-button {
-    border-inline-end: 1px solid var(--wa-color-brand-border-loud);
-}
-.compact-live-button:hover,
-.compact-live-button.forcing {
-    opacity: 1;
-}
-/* Panel toggle: tools icon + chevron, the faint treatment of the other header buttons; active while
-   the panel is open, amber while a request waits for the user. */
-.compact-tool-button {
-    opacity: 0.6;
-    transition: opacity 0.15s;
-}
-.compact-tool-button:hover,
-.compact-tool-button.compact-tool-button--active {
-    opacity: 1;
-}
-.compact-tool-button--pending::part(base) {
-    color: var(--wa-color-warning-60);
-}
-.compact-tool-chevron {
-    display: inline-flex;
-    justify-content: center;
-    width: var(--compact-pill-chevron-width);
-    font-size: var(--wa-font-size-2xs);
-}
-
-/* Compact status, on the title row: hidden by default, shown in compact mode when not expanded. Its two
-   cells have the width of the controls' segments below (see --compact-pill-button-width), the ring one
-   that of the toggle, and each centres its content: the icons line up with the controls' icons. */
-.compact-status {
-    display: none;
-    align-items: center;
-    flex-shrink: 0;
-}
-.compact-status-cell {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-.compact-status-cell--state {
-    width: var(--compact-pill-button-width);
-    /* The icons sit close together; the group is centred on the cell and may be wider than it. */
-    gap: var(--wa-space-xs);
-}
-
-/* Collapsible rows wrapper: transparent on large viewports */
 .session-collapsible-rows {
     display: contents;
 }
@@ -1684,17 +1530,8 @@ wa-divider {
     display: inline-flex;
 }
 
-/* Show the pill and the panel toggle in it */
-:where(html.compact-height) .compact-pill,
-:where(html.compact-height) .compact-tool-button {
-    display: inline-flex;
-}
-
-
-/* The row is the click target that opens the panel */
-:where(html.compact-height) .session-title,
-:where(html.compact-height) .session-project-row {
-    cursor: pointer;
+:where(html.compact-height) .session-header[data-session-type="session"] {
+    border-bottom: solid transparent var(--divider-size);
 }
 
 :where(html.compact-height) .session-header.compact-collapsed {
@@ -1706,24 +1543,10 @@ wa-divider {
     display: none;
 }
 
-/* The buttons of the row overhang it by their negative margin (see .compact-live): the row pays that
-   back at the bottom so they do not touch the card below. */
-:where(html.compact-height) .session-header .session-project-row {
-    padding-bottom: calc(1.5 * var(--wa-space-2xs));
-}
-
-/* Show the status icons and the process controls when the panel is closed (the panel shows the same
-   things, so they leave the rows while it is open and the title and project get the room) */
-:where(html.compact-height) .session-header.compact-collapsed .compact-live,
-:where(html.compact-height) .session-header.compact-collapsed .compact-status {
-    display: inline-flex;
-}
-
-/* Collapsible rows become a glass panel hanging under the title row (the look of the popovers; the
-   glass-surface class is set only at compact height, see the template). It reveals like the other
+/* Subagent details use a glass panel at compact height. It reveals like the other
    overlays: --twicc-reveal fades the glass layer, its content and its shadow (an opacity on the panel
    would stop the blur), and the panel itself only moves. */
-:where(html.compact-height) .session-collapsible-rows {
+:where(html.compact-height) .session-header[data-session-type="subagent"] .session-collapsible-rows {
     display: flex;
     flex-direction: column;
     gap: var(--wa-space-xs);
@@ -1731,7 +1554,7 @@ wa-divider {
     top: 100%;
     left: var(--wa-space-xs);
     right: var(--wa-space-xs);
-    z-index: 20;
+    z-index: 19;
     padding: var(--wa-space-xs) 0;
     border-radius: var(--wa-border-radius-l);
 
@@ -1746,10 +1569,6 @@ wa-divider {
         translate var(--motion-dur-2) var(--motion-ease-out),
         visibility var(--motion-dur-2);
 }
-:where(html.compact-height) .session-header:not([data-session-type="session"]) .session-collapsible-rows {
-    z-index: 19;
-}
-
 /* When expanded: reveal the panel */
 :where(html.compact-height) .session-header.compact-expanded .session-collapsible-rows {
     visibility: visible;

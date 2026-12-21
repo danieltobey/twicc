@@ -1,48 +1,48 @@
 /* Style layer "single-line-header" (utils/styleLayers.js): the session header
    (SessionHeader.vue) flows as one wrapping row: title, project, folder, branch and actions
-   side by side instead of stacked lines. Not in compact height, where the header already
-   has its own condensed layout. Annotations and the auto-resume banner keep a full line. */
+   side by side when they fit at any viewport height. Annotations and the auto-resume
+   banner keep a full line. */
 
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] {
     flex-flow: row wrap;
     align-items: center;
     column-gap: var(--wa-space-2xs);
 }
 /* Let the three flexible items participate in the same row. The common flex basis
    shares free space equally until an item's whole text fits. */
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-git-info {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .session-git-info {
     display: contents;
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] :is(.session-title, .git-directory, .git-branch) {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] :is(.session-title, .git-directory, .git-branch) {
     flex: 1 1 0;
     max-inline-size: max-content;
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-title {
-    min-inline-size: min(100%, 9rem);
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .session-title {
+    min-inline-size: min(100%, var(--session-title-min, 9rem));
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-project-row,
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-actions {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .session-project-row,
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .session-actions {
     max-inline-size: 100%;
     margin-block: 0;
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-actions {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .session-actions {
     column-gap: var(--wa-space-2xs);
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-actions wa-button::part(base) {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .session-actions wa-button::part(base) {
     padding-inline: var(--wa-space-2xs);
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .stat {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .stat {
     padding-inline: var(--wa-space-s);
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .meta-process {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .meta-process {
     flex: 0 1 auto;
     max-inline-size: 100%;
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-annotations,
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] .session-auto-resume,
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] wa-divider {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .session-annotations,
+:root.style-layer-single-line-header .session-header[data-session-type="session"] .session-auto-resume,
+:root.style-layer-single-line-header .session-header[data-session-type="session"] wa-divider {
     flex-basis: 100%;
 }
-:root.style-layer-single-line-header:not(.compact-height) .session-header[data-session-type="session"] wa-divider {
+:root.style-layer-single-line-header .session-header[data-session-type="session"] wa-divider {
     display: none;
 }

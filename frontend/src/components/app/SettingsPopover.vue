@@ -2051,6 +2051,13 @@ function onChangelogClose() {
                             >{{ $t('settings.sessions.endKeyJump.switch') }}</wa-switch>
                             <span class="setting-group-hint setting-after-label">{{ $t('settings.sessions.endKeyJump.hint') }}</span>
                         </div>
+                        <div class="setting-group">
+                            <wa-switch
+                                :checked="store.isShowChatNavigationToolbar"
+                                @change="store.setShowChatNavigationToolbar($event.target.checked)"
+                                size="small"
+                            >{{ $t('settings.sessions.showChatNavigationToolbar.label') }}</wa-switch>
+                        </div>
                         <div class="setting-group settings-before-divider">
                             <label class="setting-group-label">{{ $t('settings.sessions.scrollOnlyAtEnd.label') }}</label>
                             <wa-switch

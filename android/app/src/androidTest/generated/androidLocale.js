@@ -13062,6 +13062,7 @@ var Dh, Oh, kh, Ah, jh, Mh, Nh = o((() => {
 		"settings.sessions.sendWithEnter.label": "Enter로 전송",
 		"settings.sessions.sendWithEnter.touch": "Enter로 전송 (터치 키보드)",
 		"settings.sessions.timestamps.label": "대화 날짜",
+		"settings.sessions.showChatNavigationToolbar.label": "채팅 탐색 도구 모음 표시",
 		"settings.sessions.scrollOnlyAtEnd.hint": "켜면 보내거나 도착한 메시지는 채팅의 끝이 보일 때만 채팅을 스크롤하고, 위쪽을 읽는 중이면 아무것도 움직이지 않습니다. 끄면 보낼 때 항상 스크롤합니다. 이 기기에만 적용됩니다.",
 		"settings.sessions.scrollOnlyAtEnd.label": "채팅 끝이 보일 때만 새 메시지로 스크롤",
 		"settings.sessions.timestamps.showTime": "날짜 구분선과 이벤트 시간 표시",

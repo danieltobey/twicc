@@ -3624,6 +3624,7 @@
     "settings.sessions.sendWithEnter.label": "Send with Enter",
     "settings.sessions.sendWithEnter.touch": "Send with Enter (touch keyboard)",
     "settings.sessions.timestamps.label": "Conversation dates",
+    "settings.sessions.showChatNavigationToolbar.label": "Show chat navigation toolbar",
     "settings.sessions.scrollOnlyAtEnd.hint": "When on, a message you send or that arrives scrolls the chat only if the end of the chat is visible; if you are reading higher up, nothing moves. When off, sending always scrolls. This device only.",
     "settings.sessions.scrollOnlyAtEnd.label": "Only scroll on new messages when the end of the chat is visible",
     "settings.sessions.timestamps.showTime": "Show day separators and event times",

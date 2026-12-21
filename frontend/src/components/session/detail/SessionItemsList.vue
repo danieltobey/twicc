@@ -2494,6 +2494,8 @@ const navigation = useChatNavigation({
         scrollToLineNum(lineNum, { align: 'start', highlight: false, revealTarget: false, offset }),
     scrollToEdge: (edge) => scrollToEdgeUntilStable(edge),
 })
+const showChatNavigationToolbar = computed(() => settingsStore.isShowChatNavigationToolbar
+    && showVirtualScroller.value && !reveal.hidden.value && navigation.hasNavigation.value)
 
 // Expose methods for parent components
 /**
@@ -2937,7 +2939,7 @@ defineExpose({
                      initial scroll; `.initial-scrolling` only covers the scroller itself),
                      and on a transcript that fits on one screen. -->
                 <ChatNavToolbar
-                    v-if="showVirtualScroller && !reveal.hidden.value && navigation.hasNavigation.value"
+                    v-if="showChatNavigationToolbar"
                     :key="sessionId"
                     :navigation="navigation"
                     :scroll-element="scrollerElement"
@@ -2945,7 +2947,11 @@ defineExpose({
             </div>
 
             <div v-if="showChatActivity" ref="activityRef" class="chat-activity"
-                :class="{ 'initial-scrolling': reveal.hidden.value, 'has-navigation': navigation.hasNavigation.value }">
+                :class="{
+                    'initial-scrolling': reveal.hidden.value,
+                    'has-navigation': showChatNavigationToolbar,
+                    'navigation-toolbar-disabled': !settingsStore.isShowChatNavigationToolbar,
+                }">
                 <div class="chat-activity-line">
                     <SessionItem
                         v-if="showDockedActivity"
@@ -3345,16 +3351,14 @@ defineExpose({
 
 .chat-activity {
     flex: none;
-    /* Align the last status line with the navigation chevrons, including when
-       the status wraps or the navigation button is hidden. */
     padding: 0 var(--wa-space-m) var(--wa-space-s);
 }
 
-.chat-activity::before {
+.chat-activity:not(.navigation-toolbar-disabled)::before {
     content: '';
     display: block;
     /* With one status line, the dock spans the toggle plus equal gaps above
-       and below it. Further lines grow upward with the same top spacing. */
+       and below it. Keep the alignment when the transcript fits on one screen. */
     font-size: var(--wa-font-size-s);
     height: max(0px, calc(2 * var(--chat-nav-inset) + var(--wa-form-control-height) * var(--chat-nav-scale)
         - 1.5 * var(--wa-font-size-m) - var(--wa-space-s)));

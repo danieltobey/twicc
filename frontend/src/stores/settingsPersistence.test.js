@@ -50,6 +50,14 @@ test('per-device peer notification settings persist locally without server sync'
     }
 })
 
+test('the chat navigation toolbar defaults on and is a local boolean preference', async () => {
+    const { SYNCED_SETTINGS_KEYS } = await import('../constants.js')
+    assert.match(blockBetween('export const SETTINGS_SCHEMA = {', '\n}\n'), /\bshowChatNavigationToolbar: true,/)
+    assert.match(source, /showChatNavigationToolbar: \(v\) => typeof v === 'boolean'/)
+    assert.ok(collectedKeys.has('showChatNavigationToolbar'))
+    assert.equal(SYNCED_SETTINGS_KEYS.has('showChatNavigationToolbar'), false)
+})
+
 test('a stored key that no setting collects is dropped from localStorage at load', () => {
     // The key marks localStorage dirty, so it is rewritten without that key.
     assert.match(source, /parsedKeys\.some\(key => !expectedKeys\.has\(key\)\)/)

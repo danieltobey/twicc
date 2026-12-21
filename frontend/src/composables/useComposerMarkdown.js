@@ -85,15 +85,16 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
         beforeInput = null
         onInput(source, Math.min(next.anchor, next.head))
     }
-    function switchMode(formatted) {
+    function switchMode(formatted, focusIntent = hasFocus() || toolbarHadFocus) {
+        toolbarHadFocus = false
         if (formatted === (settings.composerMarkdownView === 'formatted') && !richFailed.value) return
         if (composition || editor.value?.isComposing()) {
-            pendingMode = formatted
+            pendingMode = { formatted, focusIntent }
             return
         }
-        const position = selection(), shouldFocus = hasFocus()
+        const position = selection()
         pendingSelection = position
-        focusAfterSwitch = shouldFocus
+        focusAfterSwitch = focusIntent
         const restore = restoreScroll()
         if (formatted) {
             recovery.value = null
@@ -104,7 +105,7 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
             editor.value = null
             nextTick(() => {
                 setSelection(position.anchor, position.head)
-                if (shouldFocus) focus()
+                if (focusIntent) focus()
                 measure()
                 restore()
             })
@@ -151,9 +152,9 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
                 applyExternal(text.startsWith(base) ? messageText.value + text.slice(base.length) : text)
             }
             if (pendingMode != null) {
-                const request = pendingMode
+                const { formatted, focusIntent } = pendingMode
                 pendingMode = null
-                switchMode(request)
+                switchMode(formatted, focusIntent)
             }
         }, 0)
     }
@@ -176,6 +177,7 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
             const edit = editComposerMarkdown(messageText.value, selection(), action, value)
             if (edit) write(edit.text, edit.selection)
         }
+        if (keepFocus && !hasFocus()) nextTick(focus)
     }
     function saveLink(value) {
         if (!linkSelection) return
@@ -204,6 +206,7 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
         externalEdit = pendingMode = pendingSelection = beforeInput = null
         recovery.value = null
         richFailed.value = false
+        toolbarHadFocus = false
     }, { flush: 'sync' })
 
     return {
@@ -211,6 +214,7 @@ export function useComposerMarkdown({ messageText, textareaRef, settings, sessio
         focus, hasFocus, field, write, onBeforeInput, onHistoryKey, continueList, input, applyExternal,
         switchMode, editorReady, fail, format, saveLink, closeLink, compositionEnd, isComposing: () => composition,
         captureToolbarFocus: () => { toolbarHadFocus = hasFocus() },
+        clearToolbarFocus: () => { toolbarHadFocus = false },
         compositionStart: () => { composition = true },
     }
 }

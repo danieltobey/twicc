@@ -214,10 +214,20 @@ function measureSettingsSlot() {
 useResizeObserver(settingsSlotRef, measureSettingsSlot)
 
 const toolbarRef = ref(null)
-const compactFormatting = ref(false)
-useResizeObserver(toolbarRef, ([entry]) => {
+const attachmentControlsRef = ref(null)
+const formattingSpace = ref(null)
+const fullFormattingWidth = ref(null)
+const compactFormatting = computed(() => formattingSpace.value != null && fullFormattingWidth.value != null
+    && fullFormattingWidth.value > formattingSpace.value)
+useResizeObserver([toolbarRef, attachmentControlsRef], () => {
+    const toolbar = toolbarRef.value
+    if (!toolbar?.clientWidth || !attachmentControlsRef.value) return
+    const style = getComputedStyle(toolbar)
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-    compactFormatting.value = entry.contentRect.width < 24 * rem
+    const width = toolbar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    const actionsWidth = parseFloat(style.getPropertyValue('--composer-actions-width')) * rem
+    const gaps = 2 * parseFloat(style.columnGap)
+    formattingSpace.value = width - Math.min(width, actionsWidth) - attachmentControlsRef.value.offsetWidth - gaps
 })
 
 const asyncQuestionSnapshot = computed(() => session.value?.provider === 'codex'
@@ -2070,7 +2080,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             @open-at="openAtFromButton"
         />
 
-        <div ref="toolbarRef" class="message-input-toolbar">
+        <div ref="toolbarRef" class="message-input-toolbar" :class="{ 'message-input-toolbar--compact': compactFormatting }">
             <ComposerMarkdownToolbar
                 :formatted="formattedReady"
                 :busy="formattedBusy"
@@ -2078,9 +2088,11 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                 @mode="markdown.switchMode"
                 @format="markdown.format"
                 @capture-focus="markdown.captureToolbarFocus"
+                @clear-focus="markdown.clearToolbarFocus"
+                @measure="fullFormattingWidth = $event"
             />
             <!-- Attachments button and optional count -->
-            <div class="message-input-attachments">
+            <div ref="attachmentControlsRef" class="message-input-attachments">
                 <!-- Hidden file input: any file, any size (no type filter) -->
                 <input
                     ref="fileInputRef"
@@ -2469,6 +2481,7 @@ wa-textarea.composer-raw-editor::part(textarea) {
 }
 
 .message-input-toolbar {
+    --composer-actions-width: 15;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -2586,7 +2599,7 @@ body.sidebar-toggle-floating .message-input-toolbar {
     display: flex;
     gap: var(--wa-space-s);
     /* Give the settings, send modes and Send room to wrap together. */
-    flex: 1 0 min(100%, 15rem);
+    flex: 1 0 min(100%, calc(var(--composer-actions-width) * 1rem));
     min-width: 0;
     align-items: center;
     justify-content: flex-end;
@@ -2609,6 +2622,10 @@ body.sidebar-toggle-floating .message-input-toolbar {
     .send-mode-button[aria-pressed='true']::part(base) {
         background-color: var(--wa-color-brand-fill-quiet);
     }
+}
+
+.message-input-toolbar--compact .message-input-actions {
+    flex-basis: min(100%, 8rem);
 }
 
 .message-input-actions--send-mode {

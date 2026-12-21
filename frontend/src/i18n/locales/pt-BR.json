@@ -3624,6 +3624,7 @@
     "settings.sessions.sendWithEnter.label": "Enviar com Enter",
     "settings.sessions.sendWithEnter.touch": "Enviar com Enter (teclado de toque)",
     "settings.sessions.timestamps.label": "Datas da conversa",
+    "settings.sessions.showChatNavigationToolbar.label": "Mostrar a barra de navegação do chat",
     "settings.sessions.scrollOnlyAtEnd.hint": "Quando ativado, uma mensagem enviada ou recebida rola o chat apenas se o fim estiver visível; se você lê mais acima, nada se move. Quando desativado, enviar sempre rola. Somente este dispositivo.",
     "settings.sessions.scrollOnlyAtEnd.label": "Rolar com novas mensagens apenas se o fim do chat estiver visível",
     "settings.sessions.timestamps.showTime": "Mostrar separadores de dias e horários de eventos",

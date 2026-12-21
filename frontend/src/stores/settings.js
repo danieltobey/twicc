@@ -76,6 +76,7 @@ export const SETTINGS_SCHEMA = {
     showLatestMessagePreview: false,
     // Local: new messages (sent or arriving) scroll the chat only when the end of the chat is visible. Off = upstream (a send always scrolls).
     scrollOnlyAtEnd: true,
+    showChatNavigationToolbar: true,
     sidebarRailVisibleWhenClosed: true,
     // Local: list the recently used projects and workspaces in the icon bar.
     sidebarRailShowRecents: false,
@@ -240,6 +241,7 @@ const SETTINGS_VALIDATORS = {
     composerMarkdownView: (v) => v === 'raw' || v === 'formatted',
     showLatestMessagePreview: (v) => typeof v === 'boolean',
     scrollOnlyAtEnd: (v) => typeof v === 'boolean',
+    showChatNavigationToolbar: (v) => typeof v === 'boolean',
     sidebarRailVisibleWhenClosed: (v) => typeof v === 'boolean',
     sidebarRailShowRecents: (v) => typeof v === 'boolean',
     reduceEffects: (v) => typeof v === 'boolean',
@@ -478,6 +480,7 @@ export const useSettingsStore = defineStore('settings', {
         getSendMode: (state) => (state.sendMode === 'interrupt' ? 'interrupt' : 'queue'),
         isShowLatestMessagePreview: (state) => state.showLatestMessagePreview,
         isScrollOnlyAtEnd: (state) => state.scrollOnlyAtEnd,
+        isShowChatNavigationToolbar: (state) => state.showChatNavigationToolbar,
         isSidebarRailVisibleWhenClosed: (state) => state.sidebarRailVisibleWhenClosed,
         isSidebarRailShowRecents: (state) => state.sidebarRailShowRecents,
         isReduceEffects: (state) => state.reduceEffects,
@@ -998,6 +1001,12 @@ export const useSettingsStore = defineStore('settings', {
         setScrollOnlyAtEnd(enabled) {
             if (SETTINGS_VALIDATORS.scrollOnlyAtEnd(enabled)) {
                 this.scrollOnlyAtEnd = enabled
+            }
+        },
+
+        setShowChatNavigationToolbar(enabled) {
+            if (SETTINGS_VALIDATORS.showChatNavigationToolbar(enabled)) {
+                this.showChatNavigationToolbar = enabled
             }
         },
 
@@ -1582,6 +1591,7 @@ export function initSettings() {
             composerMarkdownView: store.composerMarkdownView,
             showLatestMessagePreview: store.showLatestMessagePreview,
             scrollOnlyAtEnd: store.scrollOnlyAtEnd,
+            showChatNavigationToolbar: store.showChatNavigationToolbar,
             sidebarRailVisibleWhenClosed: store.sidebarRailVisibleWhenClosed,
             sidebarRailShowRecents: store.sidebarRailShowRecents,
             reduceEffects: store.reduceEffects,

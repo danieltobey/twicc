@@ -3624,6 +3624,7 @@
     "settings.sessions.sendWithEnter.label": "Enviar con Intro",
     "settings.sessions.sendWithEnter.touch": "Enviar con Intro (teclado táctil)",
     "settings.sessions.timestamps.label": "Fechas de la conversación",
+    "settings.sessions.showChatNavigationToolbar.label": "Mostrar la barra de navegación del chat",
     "settings.sessions.scrollOnlyAtEnd.hint": "Si está activado, un mensaje enviado o recibido desplaza el chat solo si el final es visible; si lees más arriba, nada se mueve. Si está desactivado, enviar siempre desplaza. Solo este dispositivo.",
     "settings.sessions.scrollOnlyAtEnd.label": "Desplazar con los mensajes nuevos solo si el final del chat es visible",
     "settings.sessions.timestamps.showTime": "Mostrar separadores de día y horas de eventos",

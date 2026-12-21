@@ -1,6 +1,6 @@
 # danieltobey/twicc fork: customizations and upkeep
 
-Status: **revision 28. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F53 implemented. F54 approved for a follow-up release. F55 implemented.**
+Status: **revision 29. F1–F4, F6 and F8–F43 are built on `daniel`. F44–F45 dropped. F46–F53 implemented. F54 approved for a follow-up release. F55 and F56 implemented.**
 F5 merged into F2; F7 dropped (the existing
 "Keep the icon bar visible when the sidebar is closed" setting covers it).
 
@@ -562,6 +562,13 @@ box. The entire claude state window can be removed. Remove the redundant Archive
   (F-composer chip) nor the F19 gaps.
 - F24's header collapsing now applies to what is left (title, chips, Search + ⋮, Interrupt/Stop); parts of
   it that no longer have anything to collapse (stats chips, process stats) are removed with them.
+- Restore responsive session header reflow at narrow widths. Keep the
+  title, project, directory, Git branch, Search, overflow and applicable
+  process actions visible whenever present. Hide action labels before
+  the title becomes too short to identify. Reserve room for title text
+  beyond the icons and reflow to additional rows when needed. Preserve the single-line layout when it
+  fits. Test with the same working chat across widths including compact
+  height, touch and desktop. Keep intentional overflow actions in the menu.
 - Project header: unchanged.
 
 *Built on `feat/header-cleanup-impl`. All three labels share the single-line header; in the stacked header, the title fills its row and the folder and branch share theirs.*
@@ -1022,8 +1029,9 @@ Daniel declined estimated per-chat credit and quota usage.
 The Raw and Formatted composer modes, toolbar, source preservation and
 verification are specified in [Markdown editing in the chat composer](2026-12-16-composer-markdown-design.md).
 Place the mode switch and formatting bar below the editor alongside the
-other composer controls. Use the existing overflow menu and wrap when
-necessary to keep Send and formatting actions reachable on small screens.
+other composer controls. As the composer narrows, fold all editing controls
+into the existing overflow menu with one checked Raw item for source mode.
+Restore the wide layout when space returns without changing the draft or mode.
 Raw uses the app's monospace code font. Formatted retains its styled typography.
 Both modes continue lists and exit or outdent empty items with Enter when it
 inserts a newline. When Enter sends, Shift+Enter handles list continuation.
@@ -1164,6 +1172,17 @@ Verified in isolated Chromium using simulated provider data on desktop and
 at 360px with touch emulation. Checked the usage ratio on hover, focus and
 tap, localized numbers, keyboard and touch Discard, draft sends, compatible
 and forced sizes, loading, active-turn deferral and approval locks.
+
+### F56. Hide the chat navigation toolbar — implemented 2026-12-20
+
+1. Settings › Sessions includes **Show chat navigation toolbar**. Default
+   on, remembered on this device. Apply immediately to existing and new chats.
+2. Off hides the floating Navigate the conversation toggle and its actions.
+   Keep keyboard and command palette navigation, scrolling and the main
+   sidebar unchanged. Public share viewers retain their own navigation.
+3. Verify default visibility, hiding while expanded, restored visibility,
+   chat switching, reload, keyboard navigation and narrow touch layout.
+   Capture before and after views of the chat and setting on both sizes.
 
 ### F55. Notification panel — implemented 2026-12-20
 
@@ -1435,6 +1454,23 @@ and `~/.twicc/.env`). Untouched.
 - `npm ci` in `frontend/`: approved by Daniel 2026-12-15 (done).
 
 ## Verification
+
+### Revision 29
+
+- F24 and F27. The upstream compact-height rule at 60 rem put main chat
+  details inside a hidden panel. The main header now stays in the normal
+  layout at every height. At 955px, the tested long title retained about
+  177px with icon actions. The 680px view wrapped and the 1920px view
+  restored labels. Checked short and tall desktop and narrow touch layouts
+  in isolated Chromium. Project and subagent header behavior is unchanged.
+
+- F56. Desktop and touch browser checks covered the expanded toolbar,
+  session switching, reload and restored visibility. Keyboard scrolling,
+  command palette navigation and the public share toolbar remained usable.
+- F47. A narrow desktop pane and touch browsers retained the draft and
+  selection while switching width and editing mode. All 11 formatting
+  actions worked in both modes. Checked scrolling to the last action at
+  320 × 340 with the keyboard area excluded.
 
 ### Revision 28
 

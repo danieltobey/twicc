@@ -341,6 +341,30 @@ test('stream publications preserve text targets while content hydration can join
     assert.equal(nav.canGoPrev.value, true)
 })
 
+test('the toolbar setting hides its controls and space without hiding navigation commands', () => {
+    const source = readFileSync(new URL('./SessionItemsList.vue', import.meta.url), 'utf8')
+    const expression = source.match(/^const showChatNavigationToolbar = ([\s\S]*?)\n\n/m)[1]
+    const settingsStore = Vue.reactive({ isShowChatNavigationToolbar: true })
+    const showVirtualScroller = Vue.ref(true)
+    const reveal = { hidden: Vue.ref(false) }
+    const navigation = { hasNavigation: Vue.ref(true) }
+    const visible = new Function('computed', 'settingsStore', 'showVirtualScroller', 'reveal', 'navigation',
+        `return ${expression}`)(Vue.computed, settingsStore, showVirtualScroller, reveal, navigation)
+    assert.equal(visible.value, true)
+    settingsStore.isShowChatNavigationToolbar = false
+    assert.equal(visible.value, false)
+    assert.equal(navigation.hasNavigation.value, true)
+    settingsStore.isShowChatNavigationToolbar = true
+    assert.equal(visible.value, true)
+    reveal.hidden.value = true
+    assert.equal(visible.value, false)
+
+    assert.match(source, /<ChatNavToolbar\s+v-if="showChatNavigationToolbar"/)
+    assert.match(source, /'has-navigation': showChatNavigationToolbar/)
+    assert.match(source, /'navigation-toolbar-disabled': !settingsStore\.isShowChatNavigationToolbar/)
+    assert.match(source, /hasNavigation: \(\) => navigation\.hasNavigation\.value/)
+})
+
 test('the toolbar reads button state only while disclosed by hover or click', async t => {
     const { useDisclosureToolbar } = await import('../../../composables/useDisclosureToolbar.js')
     const toolbar = compileComponent(new URL('./ChatNavToolbar.vue', import.meta.url), {

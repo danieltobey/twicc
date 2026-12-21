@@ -21,42 +21,65 @@ test('the editor precedes the shared formatting, attachment and send controls', 
     assert.ok(footer.children.some(node => hasClass(node, 'message-input-actions')))
 })
 
-test('compact formatting puts the list actions in the same operable menu as other actions', async () => {
-    const Toolbar = compileComponent(new URL('./ComposerMarkdownToolbar.vue', import.meta.url))
+test('compact formatting moves the mode and every action into the existing menu', async () => {
+    const Toolbar = compileComponent(new URL('./ComposerMarkdownToolbar.vue', import.meta.url), {
+        '@vueuse/core': { useResizeObserver() {} },
+    })
     const { renderer, root } = makeRenderer()
     const compact = ref(false)
+    const formatted = ref(false)
     const actions = []
     const app = renderer.createApp({
         setup: () => () => h(Toolbar, {
             compact: compact.value,
+            formatted: formatted.value,
             onCaptureFocus: () => actions.push('capture-focus'),
             onFormat: (action, value) => actions.push([action, value]),
+            onMode(value) {
+                actions.push(['mode', value])
+                formatted.value = value
+            },
         }),
     })
     app.mount(root)
     const buttons = label => descendants(root, node => node.type === 'button' && node.props['aria-label'] === label)
     const entries = name => descendants(root, node => node.type === 'wa-dropdown-item' && node.props.value === name)
     const dropdown = descendants(root, node => node.type === 'wa-dropdown')[0]
+    const trigger = buttons('More formatting')[0]
+    const wide = descendants(root, node => node.props.inert !== undefined)[0]
     assert.equal(buttons('Numbered list').length, 1)
+    assert.equal(wide.props.inert, false)
     assert.equal(entries('orderedList').length, 0)
 
     compact.value = true
     await nextTick()
-    assert.equal(buttons('Numbered list').length, 0)
-    assert.equal(buttons('Bulleted list').length, 0)
-    assert.equal(buttons('Bold').length, 1)
-    assert.equal(buttons('Italic').length, 1)
-    const [numbered] = entries('orderedList')
-    const [bulleted] = entries('bulletList')
-    assert.ok(numbered && bulleted)
-    buttons('More formatting')[0].props.onPointerdown()
-    dropdown.props.onWaSelect({ detail: { item: { value: numbered.props.value } } })
-    assert.deepEqual(actions, ['capture-focus', ['orderedList', undefined]])
+    assert.equal(wide.props.inert, true)
+    assert.equal(buttons('More formatting')[0], trigger)
+    assert.equal(descendants(dropdown, node => node.type === 'wa-dropdown-item').length, 12)
+    const [raw] = entries('raw-mode')
+    assert.equal(raw.text.trim(), 'Raw')
+    assert.equal(raw.props.type, 'checkbox')
+    assert.equal(raw.props.checked, true)
+    trigger.props.onPointerdown()
+    const choose = value => dropdown.props.onWaSelect({ detail: { item: { value } } })
+    choose('raw-mode')
+    await nextTick()
+    assert.equal(raw.props.checked, false)
+    choose('raw-mode')
+    await nextTick()
+    assert.equal(raw.props.checked, true)
+    choose('bold')
+    choose('orderedList')
+    choose('heading3')
+    assert.deepEqual(actions, ['capture-focus', ['mode', true], ['mode', false], ['bold', undefined], ['orderedList', undefined], ['heading', 3]])
 
     compact.value = false
     await nextTick()
+    assert.equal(wide.props.inert, false)
+    assert.equal(entries('raw-mode').length, 0)
     assert.equal(entries('orderedList').length, 0)
     assert.equal(entries('bulletList').length, 0)
     assert.equal(buttons('Bulleted list').length, 1)
+    assert.equal(buttons('More formatting')[0], trigger)
     app.unmount()
 })
