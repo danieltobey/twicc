@@ -25,6 +25,18 @@ function calculations(file, names, context) {
     return { values, descriptor }
 }
 
+test('an open completion toast never adopts the next commentary preview', () => {
+    const session = Vue.ref({ latest_message_role: 'assistant', latest_message_preview: 'Previous reply' })
+    const { values } = calculations('session/SessionToastContent.vue', ['messagePreview'], {
+        session, props: { userTurnToast: true },
+    })
+    assert.equal(values.messagePreview.value, 'Previous reply')
+    session.value = { latest_message_role: 'commentary', latest_message_preview: 'Checking' }
+    assert.equal(values.messagePreview.value, null)
+    session.value = { latest_message_role: 'assistant', latest_message_preview: 'Final reply' }
+    assert.equal(values.messagePreview.value, 'Final reply')
+})
+
 // These tests fail when a retained notification stores translated text or drops message parameters.
 test('session toast error and detail descriptors change language while external text stays literal', async () => {
     const composer = createAppI18n('en').global

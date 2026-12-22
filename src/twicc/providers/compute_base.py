@@ -77,7 +77,7 @@ from twicc.git import is_git_root_related, read_head_branch, resolve_git_from_pa
 from twicc.inline_artifacts.publications import merge_publications
 from twicc.paths import select_project_directory
 from twicc.providers.enrichment_cache import BorrowedEnrichment, EnrichmentCache
-from twicc.providers.latest_message import LatestMessageTracker, latest_message_of
+from twicc.providers.latest_message import LatestMessageTracker, is_commentary, latest_message_of
 from twicc.providers.live_sync import (
     LiveSyncLimits, LiveSyncResult, LiveSyncUpdates, RawLiveSlice, SearchMessage, WorkflowTimelineSignal,
     read_live_slice,
@@ -3867,7 +3867,7 @@ class BaseSessionCompute:
             if item.kind == ItemKind.USER_MESSAGE:
                 user_message_count += 1
             if latest_message_tracker is not None:
-                latest_message_tracker.add(item.kind, parsed)
+                latest_message_tracker.add(item.kind, parsed, item.model_output)
             if item.timestamp and (item.kind == ItemKind.USER_MESSAGE or item.cost):
                 affected_days.add(item.timestamp.date().isoformat())
 
@@ -5245,7 +5245,8 @@ class BaseSessionCompute:
             # Track lifecycle timestamps
             if item.timestamp is not None:
                 last_updated_at = item.timestamp
-            if item.timestamp is not None and item.kind == ItemKind.ASSISTANT_MESSAGE:
+            if (item.timestamp is not None and item.kind == ItemKind.ASSISTANT_MESSAGE
+                    and not is_commentary(item.model_output, parsed)):
                 last_new_content_at = item.timestamp
             if item.timestamp is not None and item.kind in (ItemKind.USER_MESSAGE, ItemKind.ASSISTANT_MESSAGE):
                 latest_message_at = item.timestamp
@@ -5730,7 +5731,7 @@ class BaseSessionCompute:
         # slice without one leaves the stored preview as it is). Main sessions only, as the compute.
         if is_main_session:
             latest_message = latest_message_of(provider_helpers, (
-                (item.kind, parsed) for item, parsed in items_to_create if item.line_num in new_line_nums
+                (item.kind, parsed, item.model_output) for item, parsed in items_to_create if item.line_num in new_line_nums
             ))
             if latest_message is not None and (
                 latest_message.preview != session.latest_message_preview

@@ -12,11 +12,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import NamedTuple
 from uuid import uuid4
 
 from twicc.thread_lanes import thread_lane_task
 
-from .send_lanes import send_lane
+from .send_lanes import lane_occupied, send_lane
 from .states import AgentState
 
 
@@ -180,6 +181,27 @@ def maintenance_admission(session_id, *, when_ready):
     slot.maintenance += 1
     try:
         yield True
+    finally:
+        slot.maintenance -= 1
+        slot.notify()
+        _clean(session_id, slot)
+
+
+@asynccontextmanager
+async def continuation_source(session_id):
+    """Exclude sends, auto-resume and moves without replacing the target's active ticket."""
+    if lane_occupied(session_id):
+        yield False
+        return
+    slot = _sessions.setdefault(session_id, _Session())
+    if (slot.shutting_down or slot.reservation or slot.maintenance or slot.tickets
+            or not slot.known or slot.failed):
+        yield False
+        return
+    slot.maintenance += 1
+    try:
+        async with send_lane(session_id):
+            yield True
     finally:
         slot.maintenance -= 1
         slot.notify()
@@ -430,8 +452,15 @@ def shutdown():
         slot.notify()
 
 
-# A browser may lose the ACK on its original socket and reconnect after
-# delivery. Only move-intercepted browser sends need a replayable ACK.
+# A browser may lose the ACK on its original socket. Keep only bounded receipts,
+# never a continuation's reviewed text, excerpts or source id.
+class _Receipt(NamedTuple):
+    timestamp: float
+    sender: str | None
+    canonical_session_id: str | None = None
+    rejection: str | None = None
+
+
 _browser_acks = OrderedDict()
 
 
@@ -441,19 +470,21 @@ def remember_browser_ack(session_id, request_id):
         remember_recovered_ack(session_id, request_id, ticket.origin, sender=ticket.browser_sender)
 
 
-def remember_recovered_ack(session_id, request_id, origin, *, sender=None):
+def remember_recovered_ack(session_id, request_id, origin, *, sender=None, canonical_session_id=None, rejection=None):
     if origin == "browser" and isinstance(request_id, str) and request_id:
         key = session_id, request_id
-        if sender is None and key in _browser_acks:
-            sender = _browser_acks[key][1]
-        _browser_acks[key] = monotonic(), sender
+        if previous := _browser_acks.get(key):
+            if rejection and not previous.rejection:
+                return
+            sender = sender or previous.sender
+        _browser_acks[key] = _Receipt(monotonic(), sender, canonical_session_id, rejection)
         _browser_acks.move_to_end(key)
         _prune_acks()
 
 
 def _prune_acks():
     while _browser_acks:
-        timestamp, _ = next(iter(_browser_acks.values()))
+        timestamp = next(iter(_browser_acks.values())).timestamp
         if len(_browser_acks) <= 4096 and monotonic() - timestamp <= 600:
             break
         _browser_acks.popitem(last=False)
@@ -461,7 +492,25 @@ def _prune_acks():
 
 def browser_acknowledged(session_id, request_id):
     _prune_acks()
-    return isinstance(request_id, str) and (session_id, request_id) in _browser_acks
+    receipt = _browser_acks.get((session_id, request_id)) if isinstance(request_id, str) else None
+    return receipt is not None and not receipt.rejection
+
+
+def continuation_send_state(session_id, request_id, sender):
+    """A draft id may never have a session row. Restrict its receipt to the originating page."""
+    if sender and isinstance(session_id, str) and isinstance(request_id, str) and request_id:
+        _prune_acks()
+        if slot := _sessions.get(session_id):
+            if any(t.origin == "browser" and t.browser_sender == sender and t.request_id == request_id
+                   for t in slot.tickets):
+                return {"state": "pending"}
+        receipt = _browser_acks.get((session_id, request_id))
+        if receipt and receipt.sender == sender:
+            if receipt.rejection:
+                return {"state": "rejected", "code": receipt.rejection}
+            if receipt.canonical_session_id:
+                return {"state": "accepted", "canonical_session_id": receipt.canonical_session_id}
+    return {"state": "untracked"}
 
 
 def browser_send_state(session_id, request_id):
@@ -490,9 +539,10 @@ def resume_browser_sends(sender, on_retained, reply):
                 sends.append({"session_id": session, "request_id": ticket.request_id,
                               "state": "held" if ticket.retained else "pending"})
     _prune_acks()
-    for (session, request), (_, owner) in _browser_acks.items():
-        if owner == sender:
-            sends.append({"session_id": session, "request_id": request, "state": "accepted"})
+    for (session, request), receipt in _browser_acks.items():
+        if receipt.sender == sender and not receipt.rejection:
+            sends.append({"session_id": session, "request_id": request, "state": "accepted",
+                          **({"canonical_session_id": receipt.canonical_session_id} if receipt.canonical_session_id else {})})
     return sends
 
 

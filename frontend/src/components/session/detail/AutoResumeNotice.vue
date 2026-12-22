@@ -8,6 +8,8 @@ import { useDataStore } from '../../../stores/data'
 import { toast } from '../../../composables/useToast'
 import { localUiMessage } from '../../../i18n/uiMessages.js'
 import { autoResumeNotice } from '../../../utils/autoResume.js'
+import { isQuotaResume } from '../../../utils/continuation.js'
+import ContinueSessionButton from './ContinueSessionButton.vue'
 
 const props = defineProps({
     projectId: {
@@ -29,7 +31,8 @@ const { t, locale } = useI18n()
 const store = useDataStore()
 const cancelling = ref(false)
 
-const notice = computed(() => autoResumeNotice(store.getSession(props.sessionId)?.auto_resume, locale.value))
+const series = computed(() => store.getSession(props.sessionId)?.auto_resume)
+const notice = computed(() => autoResumeNotice(series.value, locale.value))
 const text = computed(() => (notice.value ? t(notice.value.key, notice.value.params) : ''))
 
 async function cancel() {
@@ -51,18 +54,21 @@ async function cancel() {
             <wa-icon name="clock" variant="regular" auto-width></wa-icon>
             {{ text }}
         </span>
-        <wa-button
-            size="small"
-            :variant="placement === 'card' ? 'danger' : 'neutral'"
-            appearance="outlined"
-            :class="{ 'reduced-height': placement === 'header' }"
-            :loading="cancelling"
-            :disabled="cancelling"
-            @click="cancel"
-        >
-            <wa-icon slot="start" name="xmark"></wa-icon>
-            {{ $t('session.autoResume.cancel') }}
-        </wa-button>
+        <div class="auto-resume-actions">
+            <ContinueSessionButton v-if="isQuotaResume(series)" :session-id="sessionId" :placement="placement" />
+            <wa-button
+                size="small"
+                :variant="placement === 'card' ? 'danger' : 'neutral'"
+                appearance="outlined"
+                :class="{ 'reduced-height': placement === 'header' }"
+                :loading="cancelling"
+                :disabled="cancelling"
+                @click="cancel"
+            >
+                <wa-icon slot="start" name="xmark"></wa-icon>
+                {{ $t('session.autoResume.cancel') }}
+            </wa-button>
+        </div>
     </div>
 </template>
 
@@ -87,5 +93,10 @@ async function cancel() {
     display: inline-flex;
     align-items: center;
     gap: var(--wa-space-2xs);
+}
+.auto-resume-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--wa-space-xs);
 }
 </style>

@@ -353,6 +353,9 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, lookbacks, ref
     const elapsedMs = fetchedMs - (new Date(resetsAt).getTime() - windowMs)
     const recentPaces = []
     for (const [key, lookbackMs, refKey, crossKey] of lookbacks) {
+        // Average observed consumption over the named lookback. The measured span
+        // determines whether a reading exists and what the coverage hint says.
+        const lookbackPct = (lookbackMs / windowMs) * 100
         if (elapsedMs < lookbackMs) {
             // Add consumption on either side of the reset without subtracting across it.
             const { prev_ref: prevRef, prev_end: prevEnd } = refs[crossKey] ?? {}
@@ -360,7 +363,7 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, lookbacks, ref
                 const oldConsumption = prevEnd[field] - prevRef[field]
                 const deltaMs = fetchedMs - new Date(prevRef.fetched_at).getTime()
                 if (oldConsumption >= 0 && deltaMs > 0) {
-                    const rate = burnRate(oldConsumption + utilization, (deltaMs / windowMs) * 100)
+                    const rate = burnRate(oldConsumption + utilization, lookbackPct)
                     recentPaces.push({ key, rate, deltaMs, lookbackMs })
                     continue
                 }
@@ -373,7 +376,7 @@ function computeQuota(utilization, resetsAt, fetchedAt, windowMs, lookbacks, ref
         const consumption = utilization - ref[field]
         const deltaMs = fetchedMs - new Date(ref.fetched_at).getTime()
         if (consumption >= 0 && deltaMs > 0) {
-            const rate = burnRate(consumption, (deltaMs / windowMs) * 100)
+            const rate = burnRate(consumption, lookbackPct)
             recentPaces.push({ key, rate, deltaMs, lookbackMs })
         }
     }

@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import os
 from datetime import datetime, UTC
+from collections.abc import Awaitable, Callable
 from typing import NamedTuple
 from uuid import uuid4
 
@@ -109,6 +110,7 @@ async def create_session_from_payload(
     payload: dict, *,
     admission=None, release_refs_on_outcome: bool = False,
     validated_attachment_refs: tuple[AttachmentRef, ...] | None = None,
+    before_start: Callable[[str], Awaitable[None]] | None = None,
 ) -> SessionCreationResult:
     """Create a session; with ``release_refs_on_outcome`` (drop-request callers), release the refs.
 
@@ -122,7 +124,7 @@ async def create_session_from_payload(
                       else attachment_drop.refs_to_release(payload))
     try:
         return await _admit_and_create(
-            payload, admission=admission, validated_attachment_refs=validated_attachment_refs,
+            payload, admission=admission, validated_attachment_refs=validated_attachment_refs, before_start=before_start,
         )
     finally:
         if owned_refs:
@@ -132,6 +134,7 @@ async def create_session_from_payload(
 async def _admit_and_create(
     payload: dict, *, admission,
     validated_attachment_refs: tuple[AttachmentRef, ...] | None,
+    before_start: Callable[[str], Awaitable[None]] | None,
 ) -> SessionCreationResult:
     """Claim the creation id before any asynchronous operation or buffer write."""
     session_id = payload.get("session_id")
@@ -145,7 +148,7 @@ async def _admit_and_create(
         )
     try:
         return await _create_session_from_payload(
-            payload, admission=admission, attachment_refs=validated_attachment_refs,
+            payload, admission=admission, attachment_refs=validated_attachment_refs, before_start=before_start,
         )
     except PathAdmissionBlocked as exc:
         return SessionCreationResult(False, None, None, None, [
@@ -160,6 +163,7 @@ async def _admit_and_create(
 async def _create_session_from_payload(
     payload: dict, *, admission=None,
     attachment_refs: tuple[AttachmentRef, ...] | None,
+    before_start: Callable[[str], Awaitable[None]] | None = None,
 ) -> SessionCreationResult:
     """Create a new session from a normalised payload.
 
@@ -472,12 +476,6 @@ async def _create_session_from_payload(
                 )])
         await ensure_folder_projected(projectless_folder, provider)
 
-    # --- stash title and agent settings (consumed by the watcher when it
-    #     creates the Session row from the JSONL) ----------------------
-    if title is not None:
-        set_pending_title(session_id, title, origin=capture_origin())
-    set_pending_agent_settings(session_id, agent_settings)
-
     # --- compose the TwiCC system-prompt addendum --------------------
     # Frozen at creation time and persisted on the row by the watcher.
     # See ``Session.system_prompt_addendum``: the cache key on Anthropic /
@@ -525,6 +523,14 @@ async def _create_session_from_payload(
         from twicc.project_layout_default import resolve_project_layout_default
         layout = await sync_to_async(resolve_project_layout_default)(project_id, directory=directory_hint)
 
+    # Recheck the reviewed source and actual launch folder after the last async
+    # preparation step, before any stash. This callback never comes from a payload.
+    if before_start is not None:
+        await before_start(cwd)
+
+    if title is not None:
+        set_pending_title(session_id, title, origin=capture_origin())
+    set_pending_agent_settings(session_id, agent_settings)
     set_pending_session_attributes(
         session_id,
         hidden=hidden,

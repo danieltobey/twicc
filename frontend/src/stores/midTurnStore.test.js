@@ -133,6 +133,7 @@ function fixture({ state = PROCESS_STATE.ASSISTANT_TURN, itemsLength = 7, lastLi
             clearOptimisticMessageIfMatched() {},
             _retireStreamingBlocks() {},
             releaseAsyncQuestionSendLock() {},
+            acknowledgeContinuationSend() { return false },
             lockAsyncQuestionSend() {},
             _dropInflightSend(id) { calls.dropped = [...(calls.dropped ?? []), id]; inflightSends.delete(id) },
             _materializeFailedSendItem(failedSend) { return { failedSend } },

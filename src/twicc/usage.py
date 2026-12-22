@@ -227,10 +227,9 @@ def _compute_recent_rate(
 ):
     """Compute a single recent burn rate, with cross-period fallback.
 
-    Mirrors ``_computeRecent`` in ``frontend/src/utils/usage.js`` so the CLI
-    exposes the same view of recent burn rate that the UI shows. When the
-    current window is younger than the lookback, falls back to a calculation
-    spanning the end of the previous period plus the start of the current one.
+    The CLI uses the measured interval for its recent burn rates. When the
+    current window is younger than the lookback, the calculation can span
+    the end of the previous period plus the start of the current one.
     """
     if utilization is None or window_seconds <= 0:
         return None

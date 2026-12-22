@@ -310,6 +310,24 @@ export function readSharedSendState(sessionId, sendId) {
     return sharedSendLookup
 }
 
+/** Read a receipt for a continuation without sending its text again. */
+export function checkContinuationSend(sessionId, sendId) {
+    return new Promise(resolve => {
+        const requestId = generateUUID()
+        const finish = result => {
+            clearTimeout(timer)
+            window.removeEventListener('twicc:continuation-send-status', receive)
+            resolve(result)
+        }
+        const receive = ({ detail }) => {
+            if (detail.request_id === requestId && detail.session_id === sessionId && detail.send_id === sendId) finish(detail)
+        }
+        const timer = setTimeout(() => finish(null), 5000)
+        window.addEventListener('twicc:continuation-send-status', receive)
+        if (!sendWsMessage({ type: 'check_continuation_send', session_id: sessionId, request_id: requestId, send_id: sendId }, { buffer: false })) finish(null)
+    })
+}
+
 /**
  * Kill a running Claude process by session ID.
  * Only processes in 'starting' or 'assistant_turn' state can be killed.
@@ -1296,6 +1314,7 @@ export function useWebSocket() {
                 // bindDraftSession is a no-op.
                 const draftId = msg.draft_session_id
                 const sessionId = msg.session_id
+                if (store.deferContinuationBinding(draftId, sessionId)) break
                 if (store.getSession(sessionId)) {
                     store.bindDraftSession(draftId, sessionId)
                 } else {
@@ -1659,14 +1678,10 @@ export function useWebSocket() {
                 // Capture previous state before updating (needed for transition detection)
                 const previousProcessState = store.processStates[msg.session_id]
                     ? { ...store.processStates[msg.session_id] } : null
-                // When leaving assistant_turn, optimistically set last_new_content_at
-                // to ensure the session appears unread immediately. The process_state
-                // message (from SDK) and session_updated (from file watcher) travel
-                // independent async paths — process_state can arrive first, before the
-                // store has the updated last_new_content_at. This optimistic value will
-                // be overwritten by the watcher's session_updated with the real JSONL
-                // timestamp, which is also after last_viewed_at, so the session stays unread.
-                if (previousProcessState?.state === 'assistant_turn' && msg.state !== 'assistant_turn') {
+                // Only a live handoff to the user warrants an optimistic unread
+                // timestamp. A stop after commentary or a resync is not a reply.
+                const notify = shouldNotifyProcessState(msg)
+                if (notify && previousProcessState?.state === 'assistant_turn' && msg.state === 'user_turn') {
                     const session = store.getSession(msg.session_id)
                     if (session) {
                         store.updateSession({ ...session, last_new_content_at: new Date().toISOString() })
@@ -1706,7 +1721,7 @@ export function useWebSocket() {
                 // Show toast + sound + browser notifications for process state changes.
                 // A resync (a session made visible again mid-run) restores a state the
                 // client dropped: it is no transition, so it notifies nothing.
-                if (shouldNotifyProcessState(msg)) notifyProcessStateChange(msg, previousProcessState, route)
+                if (notify) notifyProcessStateChange(msg, previousProcessState, route)
                 break
             }
             case 'process_label': {
@@ -1827,6 +1842,7 @@ export function useWebSocket() {
                 store.setActiveProcesses(msg.processes, msg.hidden_activity)
                 break
             case 'invalid_title':
+                if (store.failContinuationSend(msg.session_id, msg.request_id, 'invalid_title')) break
                 // Show error toast for invalid session title
                 toast.session(msg.session_id, {
                     type: 'error',
@@ -2109,6 +2125,9 @@ export function useWebSocket() {
             case 'browser_sends_resumed':
                 store.resumeBrowserSends(msg.sends)
                 break
+            case 'continuation_send_status':
+                window.dispatchEvent(new CustomEvent('twicc:continuation-send-status', { detail: msg }))
+                break
             case 'session_move_send_status':
                 if (['move_send_retained', 'move_send_uncertain'].includes(msg.code)) {
                     store.retainMoveSends(msg.session_id, [{ origin: 'browser', request_id: msg.request_id }])
@@ -2125,11 +2144,13 @@ export function useWebSocket() {
                 // agent takes it, at the end of the current step (a slash
                 // command never gets one).
                 if (msg.request_id) {
+                    if (store.acknowledgeContinuationSend(msg.session_id, msg.request_id, msg.canonical_session_id)) break
                     store.acknowledgeInflightSend(msg.session_id, msg.request_id).catch(error => console.warn('Failed to persist accepted async question send:', error))
                 }
                 break
             }
             case 'error': {
+                if (store.failContinuationSend(msg.session_id, msg.request_id, msg.code)) break
                 if (msg.request_id) store.failAsyncQuestionDismissal(msg.request_id).catch(error => console.warn('Failed to reconcile async question dismissal:', error))
                 if (msg.request_id && store.getFailedSend(msg.session_id, msg.request_id)?.messageKey === 'session.move.heldSnapshot') {
                     store.setMoveSendFailure(msg.session_id, msg.request_id, msg)

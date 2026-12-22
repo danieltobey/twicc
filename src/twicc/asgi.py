@@ -1010,6 +1010,14 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
                 sends = session_move_gate.resume_browser_sends(sender, self._notify_move_send_retained, self.send_json)
                 await self.send_json({"type": "browser_sends_resumed", "sends": sends})
 
+        elif msg_type == "check_continuation_send":
+            draft_id, send_id = content.get("session_id"), content.get("send_id")
+            status = session_move_gate.continuation_send_state(draft_id, send_id, self._browser_sender)
+            await self.send_json({
+                "type": "continuation_send_status", "session_id": draft_id, "send_id": send_id,
+                "request_id": content.get("request_id"), "canonical_session_id": None, **status,
+            })
+
         elif isinstance(msg_type, str) and msg_type.startswith("session_move_"):
             if self._move_socket is not None:
                 await self._move_socket.handle(content)
@@ -1248,7 +1256,12 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
         """Run one admitted send while holding the session's lane."""
         request_id = content.get("request_id")
         if session_move_gate.browser_acknowledged(session_id, request_id):
-            return self.send_json({"type": "send_ack", "session_id": session_id, "request_id": request_id})
+            ack = {"type": "send_ack", "session_id": session_id, "request_id": request_id}
+            if "continuation" in content:
+                receipt = session_move_gate.continuation_send_state(session_id, request_id, self._browser_sender)
+                if receipt["state"] == "accepted":
+                    ack["canonical_session_id"] = receipt["canonical_session_id"]
+            return self.send_json(ack)
         try:
             return session_move_gate.dispatch(
                 session_id, lambda: self._send_message_in_lane(session_id, content, attachment_refs),
@@ -1346,6 +1359,10 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
         request_id = content.get("request_id")
 
         async def send_error(message: str, *, code: str, **extra) -> None:
+            if "continuation" in content and code not in ("send_uncertain", "send_failed"):
+                session_move_gate.remember_recovered_ack(
+                    session_id, request_id, "browser", sender=self._browser_sender, rejection=code,
+                )
             frame: dict = {"type": "error", "code": code, "message": message, **extra}
             if request_id:
                 frame["request_id"] = request_id
@@ -1368,6 +1385,13 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
 
         session_row = await get_session_provider_and_project_id(session_id)
         exists = session_row is not None
+        if "continuation" in content and (exists or images or documents or attachment_refs
+                                          or "async_questions" in content):
+            from twicc.core.services.continuation import refused
+
+            error = refused("invalid")
+            await send_error(_exception_message(error), code=error.code)
+            return
         if exists:
             if admission is not None:
                 creation_claims.release(admission)
@@ -1594,9 +1618,14 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
                     **agent_settings_kwargs_from_frontend_payload(content),
                 }
 
-                result = await create_session_from_payload(
-                    payload, admission=admission, validated_attachment_refs=attachment_refs,
-                )
+                if "continuation" in content:
+                    from twicc.core.services.continuation import dispatch
+
+                    result = await dispatch(payload, content["continuation"], admission)
+                else:
+                    result = await create_session_from_payload(
+                        payload, admission=admission, validated_attachment_refs=attachment_refs,
+                    )
                 if not result.success:
                     # Translate the first error to the WS-specific error frame shape.
                     # The frontend already understands the error codes the service emits
@@ -1647,12 +1676,16 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
         # since a delivered send is never retried.
         try:
             if delivered and request_id:
-                session_move_gate.remember_browser_ack(session_id, request_id)
-                await self.send_json({
-                    "type": "send_ack",
-                    "request_id": request_id,
-                    "session_id": session_id,
-                })
+                ack = {"type": "send_ack", "request_id": request_id, "session_id": session_id}
+                if "continuation" in content:
+                    ack["canonical_session_id"] = result.session_id
+                    session_move_gate.remember_recovered_ack(
+                        session_id, request_id, "browser", sender=self._browser_sender,
+                        canonical_session_id=result.session_id,
+                    )
+                else:
+                    session_move_gate.remember_browser_ack(session_id, request_id)
+                await self.send_json(ack)
         finally:
             if delivered and attachment_refs:
                 attachment_lifecycle.delivery_release(attachment_refs)()

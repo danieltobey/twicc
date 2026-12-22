@@ -17,6 +17,7 @@ const attachmentDeps = (records = []) => ({
     composerRecords: { value: records }, legacyAttachmentCount: { value: 0 }, attachmentsReady: { value: true },
     composerAttachmentsReady: () => true, setAttachmentPayloadFields, sendComposerMessage, snapshotAttachments,
     effectiveSendMode, canChooseSendMode: { value: false }, settingsStore: { getSendMode: 'queue' },
+    continuation: { value: null }, continuationSendBlocked: { value: false },
 })
 
 const batch = (id = 'q1') => ({ item_id: id, status: 'ready', questions: [{ index: 3, title: 'Choose?', options: ['Yes'] }] })

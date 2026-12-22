@@ -146,3 +146,48 @@ def test_widening_model_output_keeps_the_existing_sqlite_table_and_rows():
     SessionItem.objects.filter(pk=item.pk).update(model_output=packed_and_agent)
     [metadata] = serialize_session_items_metadata(SessionItem.objects.filter(pk=item.pk))
     assert orjson.loads(orjson.dumps(metadata))["model_output"] == packed_and_agent
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("provider", [Provider.CLAUDE_CODE, Provider.CODEX])
+def test_commentary_updates_preview_without_announcing_a_reply(provider, tmp_path):
+    if provider == Provider.CLAUDE_CODE:
+        compute = ClaudeCodeSessionCompute()
+        progress = [
+            claude_message({"type": "text", "text": "Checking"}, None),
+            claude_message({"type": "text", "text": "Still checking"}, "tool_use"),
+        ]
+        final = claude_message({"type": "text", "text": "Done"}, "end_turn")
+        for i, record in enumerate([*progress, final]):
+            record["uuid"] = record["message"]["id"] = f"message-{i}"
+    else:
+        compute = CodexSessionCompute()
+        progress = [codex_message("commentary")]
+        final = codex_message("final_answer")
+    session = Session.objects.create(id="quiet", provider=provider, project=Project.objects.create(id="quiet"))
+    path = tmp_path / "quiet.jsonl"
+
+    def append(record):
+        with path.open("ab") as stream:
+            stream.write(orjson.dumps(record) + b"\n")
+        drain_live_sync(compute, session, path)
+
+    for record in progress:
+        append(record)
+        assert session.latest_message_preview
+        assert session.latest_message_role == "commentary"
+        assert session.latest_message_at is not None
+        assert session.last_new_content_at is None
+
+    queue = Queue()
+    compute.compute_session_metadata(session.id, queue, run_id=0)
+    messages = [orjson.loads(queue.get_nowait()) for _ in range(queue.qsize())]
+    done = next(message for message in messages if message["type"] == "session_complete")
+    assert compute.apply_session_complete(done).outcome == "applied"
+    session.refresh_from_db()
+    assert session.latest_message_role == "commentary"
+    assert session.last_new_content_at is None
+
+    append(final)
+    assert session.latest_message_role == "assistant"
+    assert session.last_new_content_at == session.latest_message_at

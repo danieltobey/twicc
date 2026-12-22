@@ -3003,7 +3003,7 @@ defineExpose({
             </Transition>
         </div>
 
-        <div class="session-footer" :class="{ 'has-async-message-pins': showAsyncMessagePins }">
+        <div class="session-footer" :class="{ 'has-async-message-pins': showAsyncMessagePins, 'has-continuation': session?.continuation }">
             <!-- Footer motion (step 7d): each block mounts and unmounts through a JS-only
                  Transition (height + fade); the banners grow in (v-footer-enter). -->
             <!-- Unavailable history: nothing may write to this session, so the banner replaces
@@ -3069,7 +3069,7 @@ defineExpose({
                 </wa-callout>
             </div>
             <!-- Provider disabled banner (replaces message input when the session's provider is disabled) -->
-            <div v-else-if="!isProviderEnabled && !parentSessionId" v-footer-enter class="provider-disabled-banner">
+            <div v-else-if="!isProviderEnabled && !parentSessionId && !session?.continuation" v-footer-enter class="provider-disabled-banner">
                 <wa-callout variant="warning">
                     <wa-icon slot="icon" name="circle-pause"></wa-icon>
                     <div class="provider-disabled-content">
@@ -3081,7 +3081,7 @@ defineExpose({
                 </wa-callout>
             </div>
             <!-- Missing working directory (replaces message input for stopped main sessions) -->
-            <div v-else-if="directoryBannerStatus" v-footer-enter class="stale-banner">
+            <div v-else-if="directoryBannerStatus && !session?.continuation" v-footer-enter class="stale-banner">
                 <wa-callout variant="warning">
                     <wa-icon slot="icon" name="circle-exclamation"></wa-icon>
                     <div class="stale-banner-content">
@@ -3479,6 +3479,11 @@ defineExpose({
         --width: var(--divider-size);
         --spacing: 0;
     }
+}
+
+.session-footer.has-continuation {
+    max-height: 100%;
+    overscroll-behavior: contain;
 }
 
 /* Keep space for activity and the transcript while an approval is mounted,

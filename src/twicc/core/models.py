@@ -463,7 +463,7 @@ class Session(models.Model):
     title_checked_at = models.DateTimeField(null=True, blank=True)  # Last attempt, successful or not
     user_message_count = models.PositiveIntegerField(default=0)  # Number of user messages (message turns)
     # The most recent user message or assistant text of a main session, as plain text (at most
-    # ``LATEST_MESSAGE_PREVIEW_MAX`` characters), and who wrote it ("user" / "assistant"). Both None
+    # ``LATEST_MESSAGE_PREVIEW_MAX`` characters), and the role (including commentary). Both None
     # when the session has none. Shown in the session list (``twicc.providers.latest_message``).
     latest_message_preview = models.TextField(null=True, blank=True)
     latest_message_role = models.CharField(max_length=10, null=True, blank=True)
@@ -520,7 +520,7 @@ class Session(models.Model):
     last_stopped_at = models.DateTimeField(null=True, blank=True)  # Last time the session process stopped (our processes only)
 
     # Content tracking (for "unread" detection)
-    last_new_content_at = models.DateTimeField(null=True, blank=True)  # Last time an assistant message was synced
+    last_new_content_at = models.DateTimeField(null=True, blank=True)  # Last assistant reply, excluding progress
     last_viewed_at = models.DateTimeField(null=True, blank=True)  # Last time the user viewed this session
 
     # User-controlled fields

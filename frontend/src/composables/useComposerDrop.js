@@ -89,6 +89,10 @@ export function useComposerDrop({ sessionId, insertText, enabled = () => true })
      * @param {Iterable<File>|null} files
      */
     async function attachFiles(files) {
+        if (store.getSession(sessionId())?.continuation) {
+            toast.warning(t('session.continuation.textOnly'))
+            return
+        }
         for (const file of files || []) {
             try {
                 await store.addAttachment(sessionId(), file)

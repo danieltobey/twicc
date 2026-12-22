@@ -1,12 +1,16 @@
 import { nextTick, onScopeDispose, unref, watch } from 'vue'
 import { contentEndVisible } from '../utils/endVisibility.js'
+import { isReducedMotion, reduceEffects, systemReducedMotion } from '../utils/reducedMotion.js'
+
+const FOLLOW_EASE_MS = 45
+const MAX_FRAME_STEP_MS = 34
 
 /**
  * Hold the main chat at its content end across live updates and layout changes.
  * The scroll position can briefly be above the end while rows are measuring.
  * Keep ownership across that gap until a scroll or navigation takes over.
  */
-export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, canCaptureScroll, onFollow }) {
+export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, canCaptureScroll, onFollow, env = globalThis }) {
     // A cached chat keeps the reader's choice when its scroller detaches.
     // The owner and its queued write belong to one visible scrollport.
     let stickToEnd = null
@@ -18,16 +22,25 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, can
     let paused = false
     let pausedTop = null
     let resumeFrame = null
+    let followFrame = null
+    let queuedLayout = null
+
+    function cancelMotion() {
+        if (followFrame !== null) env.cancelAnimationFrame(followFrame)
+        followFrame = null
+    }
 
     function release() {
         owner = null
+        queuedLayout = null
+        cancelMotion()
         lastScroll = null
         inputScroll = null
         touchY = null
         resumePending = false
         paused = false
         pausedTop = null
-        if (resumeFrame !== null) cancelAnimationFrame(resumeFrame)
+        if (resumeFrame !== null) env.cancelAnimationFrame(resumeFrame)
         resumeFrame = null
     }
 
@@ -43,7 +56,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, can
         pausedTop = top
         // Input arrives before the browser moves the scrollport. A row update
         // in that interval must not see the old position and take scroll back.
-        resumeFrame = requestAnimationFrame(() => {
+        resumeFrame = env.requestAnimationFrame(() => {
             paused = false
             pausedTop = null
             resumeFrame = null
@@ -59,6 +72,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, can
         if (owner.scroller === scroller && owner.sessionId === sessionId.value
             && owner.revision === scroller.getScrollRevision()) return true
         owner = null
+        cancelMotion()
         return false
     }
 
@@ -155,7 +169,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, can
         const unchangedTouch = touchMove && currentTouchY === touchY
         if (touchMove || event.type === 'touchstart') touchY = currentTouchY
         if (event.type === 'touchstart' || event.type === 'pointerdown' || downwardKey
-            || downwardWheel || touchTowardsEnd || unchangedTouch || state.scrollTop <= 0) {
+            || downwardWheel || touchTowardsEnd || unchangedTouch || (state.scrollTop <= 0 && followFrame === null)) {
             // The virtualizer counts clicks and touch starts before it knows
             // whether they pan. Keep following through a click or a tap.
             if (owner && owner.scroller === scroller && owner.revision === revision - 1) {
@@ -177,26 +191,65 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, can
         recordScroll(scroller, state)
     }
 
-    let queuedOwner = null
-    function layout() {
-        if (!isFollowing() || queuedOwner === owner) return
-        const requested = owner
-        queuedOwner = requested
-        nextTick(() => {
-            if (queuedOwner !== requested) return
-            queuedOwner = null
+    function position(scroller, state, top) {
+        if (Math.abs(state.scrollTop - top) > 0.5) {
+            scroller.setScrollTop(top)
+            state.scrollTop = scroller.getScrollState().scrollTop
+        }
+        owner.state = state
+        owner.revision = scroller.getScrollRevision()
+        owner.correction = scroller.anchorCorrectionSeq
+    }
+
+    function followFrameToEnd(requested, previousTime) {
+        followFrame = env.requestAnimationFrame(time => {
+            followFrame = null
             const scroller = scrollerRef.value
             if (owner !== requested || !isFollowing(scroller)) return
             const state = scroller.getScrollState()
             if (!state.clientHeight) return
-            const target = Math.max(0, state.scrollHeight - state.clientHeight)
-            if (Math.abs(state.scrollTop - target) > 1) {
-                scroller.setScrollTop(target)
-                state.scrollTop = scroller.getScrollState().scrollTop
+            // A native scrollbar drag may move before its scroll event arrives.
+            if (movedAway(scroller, state)) {
+                stop()
+                recordScroll(scroller, state)
+                return
             }
-            owner.state = state
-            owner.revision = scroller.getScrollRevision()
-            owner.correction = scroller.anchorCorrectionSeq
+            const end = Math.max(0, state.scrollHeight - state.clientHeight)
+            const distance = end - state.scrollTop
+            const elapsed = Math.max(0, Math.min(MAX_FRAME_STEP_MS, time - previousTime))
+            // Ease toward today's end instead of restarting an animation on
+            // every token or row measurement. A pixel minimum settles rounding.
+            const step = Math.max(1, distance * (1 - Math.exp(-elapsed / FOLLOW_EASE_MS)))
+            const instant = systemReducedMotion.value || reduceEffects.value || distance <= step
+            position(scroller, state, instant ? end : state.scrollTop + step)
+            if (!instant && end - state.scrollTop > 1) followFrameToEnd(requested, time)
+        })
+    }
+
+    function layout({ immediate = false } = {}) {
+        if (!isFollowing()) return
+        if (immediate) cancelMotion()
+        if (followFrame !== null) return
+        if (queuedLayout?.owner === owner) {
+            queuedLayout.immediate ||= immediate
+            return
+        }
+        const requested = { owner, immediate }
+        queuedLayout = requested
+        nextTick(() => {
+            if (queuedLayout !== requested) return
+            queuedLayout = null
+            const scroller = scrollerRef.value
+            if (owner !== requested.owner || !isFollowing(scroller)) return
+            const state = scroller.getScrollState()
+            if (!state.clientHeight) return
+            const target = Math.max(0, state.scrollHeight - state.clientHeight)
+            if (!requested.immediate && target - state.scrollTop > 1 && env.requestAnimationFrame && !isReducedMotion(env)) {
+                position(scroller, state, state.scrollTop)
+                followFrameToEnd(owner, env.performance.now())
+            } else {
+                position(scroller, state, target)
+            }
         })
     }
 
@@ -219,7 +272,7 @@ export function useChatEndFollow({ scrollerRef, active, sessionId, canPlace, can
             else if (stickToEnd === null) capture(scroller, state)
             recordScroll(scroller, state)
         }
-        layout()
+        layout({ immediate: true })
     }
 
     watch([active, sessionId, scrollerRef, () => unref(scrollerRef.value?.suspended)],

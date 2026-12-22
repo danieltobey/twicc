@@ -747,6 +747,8 @@ export const useDataStore = defineStore('data', {
         // Local UI state (separate from server data to avoid being overwritten)
         localState: {
             awaitingSendResume: false,
+            continuationErrors: {},
+            continuationBindings: {},
             projectsList: {
                 loading: false,
                 loadingError: false
@@ -2219,7 +2221,7 @@ export const useDataStore = defineStore('data', {
          *   session lists. `materializeDraft` makes it a real draft.
          * @returns {string} The generated session ID (UUID)
          */
-        createDraftSession(projectId, trustState = undefined, initialProvider = null, { virtual = false } = {}) {
+        createDraftSession(projectId, trustState = undefined, initialProvider = null, { virtual = false, continuation = null } = {}) {
             const id = generateUUID()
             const now = Date.now() / 1000  // Unix timestamp in seconds
             this.sessions[id] = {
@@ -2230,11 +2232,98 @@ export const useDataStore = defineStore('data', {
                 last_line: 0,
                 draft: true,
                 ...(virtual ? { virtual: true } : {}),
+                ...(continuation ? { continuation, projectless_folder: continuation.projectless_folder } : {}),
                 ...this._resolveDraftFields(projectId, trustState, initialProvider),
             }
             // Persist to IndexedDB (settings + layout included so the seeded default survives a reload)
             this._saveDraftToIndexedDB(id)
             return id
+        },
+
+        async createContinuationDraft(details, text) {
+            const folder = details.projectless_folder
+            const trust = folder ? this.projectless.trustedFolders.has(folder) : undefined
+            const id = this.createDraftSession(details.project_id, trust, details.target_provider, { continuation: details })
+            if (text) await this.appendDraftMessage(id, text)
+            return id
+        },
+
+        refreshContinuationDraft(sessionId, details) {
+            const session = this.sessions[sessionId]
+            if (!session?.draft || !session.continuation || session.continuation.pending_request_id) return false
+            session.continuation = details
+            session.projectless_folder = details.projectless_folder
+            delete this.localState.continuationErrors[sessionId]
+            this._saveDraftToIndexedDB(sessionId)
+            return true
+        },
+
+        async dispatchContinuationDraft(sessionId, payload, send) {
+            const session = this.sessions[sessionId]
+            const details = session?.continuation
+            if (!session?.draft || !details || details.pending_request_id || details.token !== payload.continuation.token) return false
+            const { request_id: requestId } = payload
+            const pending = { ...details, pending_request_id: requestId }
+            if (this.getDraftMessage(sessionId)?.message !== payload.text) this.setDraftMessage(sessionId, payload.text)
+            debouncedSaves.get(sessionId)?.cancel()
+            session.continuation = pending
+            delete this.localState.continuationErrors[sessionId]
+            try {
+                await this.persistComposerDraft(sessionId)
+                if (this.sessions[sessionId]?.continuation?.pending_request_id !== requestId) return false
+                // Persist before dispatch so a lost ACK can't turn a reload into a second Send.
+                await saveDraftSession(sessionId, serializeDraftSession(session))
+            } catch {
+                this.failContinuationSend(sessionId, requestId, 'storage')
+                return false
+            }
+            if (this.sessions[sessionId]?.continuation?.pending_request_id === requestId && send(payload)) return true
+            this.failContinuationSend(sessionId, requestId, 'connection')
+            return false
+        },
+
+        failContinuationSend(sessionId, requestId, code) {
+            const session = this.sessions[sessionId]
+            if (!requestId || session?.continuation?.pending_request_id !== requestId) return false
+            if (code !== 'send_uncertain') {
+                const { pending_request_id, ...details } = session.continuation
+                session.continuation = details
+                delete this.localState.continuationBindings[sessionId]
+                this._saveDraftToIndexedDB(sessionId)
+            }
+            this.localState.continuationErrors[sessionId] = code || 'send_failed'
+            return true
+        },
+
+        deferContinuationBinding(draftId, canonicalId) {
+            const details = this.sessions[draftId]?.continuation
+            if (!details) return false
+            // A late binding after a launch failure must not discard the reviewed draft.
+            if (details.pending_request_id) this.localState.continuationBindings[draftId] = canonicalId
+            return true
+        },
+
+        clearContinuationDraft(sessionId) {
+            const session = this.sessions[sessionId]
+            if (!session?.continuation) return
+            delete this.localState.continuationErrors[sessionId]
+            delete session.continuation
+            this.clearDraftMessage(sessionId)
+            deleteDraftSessionFromDb(sessionId).catch(error => console.warn('Failed to clear continuation draft:', error))
+        },
+
+        acknowledgeContinuationSend(sessionId, requestId, canonicalId = null) {
+            const session = this.sessions[sessionId]
+            if (!requestId || session?.continuation?.pending_request_id !== requestId) return false
+            const canonical = canonicalId || this.localState.continuationBindings[sessionId]
+            delete this.localState.continuationBindings[sessionId]
+            this.clearContinuationDraft(sessionId)
+            if (canonical && canonical !== sessionId) {
+                this.localState.pendingDraftBindings[sessionId] = canonical
+                if (this.getSession(canonical)) this.bindDraftSession(sessionId, canonical)
+                else this.loadSessionById(canonical).catch(error => console.warn('Could not load the continued chat:', error))
+            }
+            return true
         },
 
         /**
@@ -2298,7 +2387,7 @@ export const useDataStore = defineStore('data', {
          */
         moveDraftToProject(sessionId, projectId) {
             const session = this.sessions[sessionId]
-            if (!session?.draft || session.project_id === projectId) return
+            if (!session?.draft || session.continuation || session.project_id === projectId) return
             Object.assign(session, { project_id: projectId, ...this._resolveDraftFields(projectId) })
             this._saveDraftToIndexedDB(sessionId)
         },
@@ -2402,7 +2491,7 @@ export const useDataStore = defineStore('data', {
          */
         setDraftProvider(sessionId, provider) {
             const session = this.sessions[sessionId]
-            if (!session?.draft) return
+            if (!session?.draft || session.continuation) return
             if (session.provider === provider) return
             session.provider = provider
             // Re-snapshot the agent settings for the NEW provider (the previous
@@ -2445,11 +2534,13 @@ export const useDataStore = defineStore('data', {
          */
         deleteDraftSession(sessionId, { keepInStore = false, releaseAttachments = false } = {}) {
             if (this.sessions[sessionId]?.draft) {
+                if (this.sessions[sessionId].continuation?.pending_request_id) return
                 // A discarded draft never becomes a session, so a peer delivery
                 // waiting on it waits forever: drop it. `keepInStore` is the
                 // opposite case — the draft was just SENT and is about to
                 // become the very session we are waiting for.
                 if (!keepInStore) {
+                    if (this.sessions[sessionId].continuation) delete this.localState.continuationErrors[sessionId]
                     delete this.localState.pendingPeerDeliveries[sessionId]
                     // Removing the MRU entry is the navigational half of "this
                     // session leaves the store" — keep it paired with the delete
@@ -5277,9 +5368,10 @@ export const useDataStore = defineStore('data', {
             for (const entry of inflightSends.values()) delete entry.movePending
             const checks = this.localState.sharedSendChecks
             for (const [id, check] of Object.entries(checks || {})) checks[id] = { ...check, reading: false, matched: false }
-            for (const { session_id: session, request_id: id, state } of sends) {
+            for (const { session_id: session, request_id: id, state, canonical_session_id: canonical } of sends) {
                 delete this.localState.sharedSendChecks?.[id]
                 if (state === 'accepted') {
+                    this.acknowledgeContinuationSend(session, id, canonical)
                     this.acknowledgeInflightSend(session, id).catch(error => console.warn('Failed to persist send acceptance:', error))
                 } else if (state === 'held') {
                     this.retainMoveSends(session, [{ origin: 'browser', request_id: id }])
@@ -7997,6 +8089,7 @@ export const useDataStore = defineStore('data', {
          * @param {string} message
          */
         setDraftMessage(sessionId, message) {
+            if (this.sessions[sessionId]?.continuation?.pending_request_id) return
             this.localState.draftMessageEdits[sessionId] = true
             if (!message) {
                 // Message is empty - clear the draft
@@ -8067,6 +8160,7 @@ export const useDataStore = defineStore('data', {
          * @param {string} sessionId
          */
         clearDraftMessage(sessionId) {
+            if (this.sessions[sessionId]?.continuation?.pending_request_id) return
             this.localState.draftMessageEdits[sessionId] = true
             delete this.localState.draftMessages[sessionId]
 
@@ -8123,6 +8217,10 @@ export const useDataStore = defineStore('data', {
                         // with the user's edits). Undefined for legacy drafts → ensureSessionLayout
                         // seeds an empty (single-pane) intention.
                         layout: draft.layout,
+                        ...(draft.continuation ? {
+                            continuation: draft.continuation,
+                            projectless_folder: draft.continuation.projectless_folder,
+                        } : {}),
                         // A record written before the list holds one scalar.
                         peerMessageIds: restorePeerMessageIds(draft),
                         ...settings,

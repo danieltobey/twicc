@@ -45,7 +45,11 @@ function position() {
     const right = row?.getBoundingClientRect().right ?? anchor.right
     const start = props.entry ? Math.min(right - 22, anchor.right - 4) : right - 22
     overlay.value.style.left = `${Math.max(bounds.left, Math.min(start, bounds.right - overlay.value.offsetWidth))}px`
-    overlay.value.style.top = `${Math.max(bounds.top, Math.min(anchor.top, bounds.bottom - overlay.value.offsetHeight))}px`
+    // A details card adds padding above its first line. Use the summary label
+    // as the vertical anchor so opening the body cannot move this reference.
+    const summaryLabel = props.entry && props.anchor.querySelector(':scope > [slot="summary"] .items-details-summary-name')
+    const top = summaryLabel ? summaryLabel.getBoundingClientRect().top : anchor.top
+    overlay.value.style.top = `${Math.max(bounds.top, Math.min(top, bounds.bottom - overlay.value.offsetHeight))}px`
 }
 
 function show(event) {

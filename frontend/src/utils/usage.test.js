@@ -77,7 +77,7 @@ const weeklyRef = (offset, utilization) => ({
     fetched_at: isoOffset(offset), seven_day_utilization: utilization,
 })
 
-test('weekly lookbacks measure weekly utilization over their actual spans', () => {
+test('weekly lookbacks average observed utilization over their named durations', () => {
     const { fiveHour, sevenDay } = computeUsageData({
         fetched_at: isoOffset(0),
         five_hour_utilization: 50, five_hour_resets_at: isoOffset(3 * HOUR),
@@ -97,11 +97,11 @@ test('weekly lookbacks measure weekly utilization over their actual spans', () =
         ['2h', 'Last 2 h', 'Measured over 1 h 10 min'],
         ['30m', 'Last 30 min', 'Measured over 30 min'],
     ])
-    assert.deepEqual(weekly.map(({ rate }) => formatPace(rate)), ['0.4×', '0.6×', '1.4×', '3.4×'])
+    assert.deepEqual(weekly.map(({ rate }) => formatPace(rate)), ['0.4×', '0.6×', '0.8×', '3.4×'])
     assert.deepEqual(getRecentPaceOptions(fiveHour).map(({ key, rate }) => [key, rate]), [['30m', 1.5]])
 })
 
-test('weekly labels stay fixed for the partial 24-hour and 6-hour readings in the usage popover', () => {
+test('partial weekly readings preserve measured hints and use the full bucket duration', () => {
     const { sevenDay } = computeUsageData({
         fetched_at: isoOffset(0),
         seven_day_utilization: 32,
@@ -114,25 +114,26 @@ test('weekly labels stay fixed for the partial 24-hour and 6-hour readings in th
         },
     })
     assert.deepEqual(getRecentPaceOptions(sevenDay).map(({ label, measured, rate }) => [label, measured, formatPace(rate)]), [
-        ['Last 24 h', 'Measured over 19 h 50 min', '0.8×'],
-        ['Last 6 h', 'Measured over 3 h 10 min', '4.9×'],
-        ['Last 2 h', 'Measured over 1 h 58 min', '4.3×'],
-        ['Last 30 min', 'Measured over 27 min', '15×'],
+        ['Last 24 h', 'Measured over 19 h 50 min', '0.6×'],
+        ['Last 6 h', 'Measured over 3 h 10 min', '2.6×'],
+        ['Last 2 h', 'Measured over 1 h 58 min', '4.2×'],
+        ['Last 30 min', 'Measured over 27 min', '13×'],
     ])
+    assert.equal(formatPace(sevenDay.burnRate), '0.8×')
 })
 
-test('weekly rates count consumption on both sides of a reset and keep zero rates selectable', () => {
+test('partial weekly rates count observed consumption across a reset and keep zero rates selectable', () => {
     const { sevenDay } = computeUsageData({
         fetched_at: isoOffset(0),
         seven_day_resets_at: isoOffset(7 * 24 * HOUR - 10 * MIN),
         seven_day_utilization: 1,
         references: {
-            cross_sd_two_hours: { prev_ref: weeklyRef(-2 * HOUR, 90), prev_end: weeklyRef(-11 * MIN, 92) },
+            cross_sd_two_hours: { prev_ref: weeklyRef(-95 * MIN, 90), prev_end: weeklyRef(-11 * MIN, 92) },
             seven_day_thirty_min: weeklyRef(-4 * MIN, 1),
         },
     })
     assert.deepEqual(getRecentPaceOptions(sevenDay).map(({ key, measured, rate }) => [key, measured, formatPace(rate)]),
-        [['2h', 'Measured over 2 h', '2.5×'], ['30m', 'Measured over 4 min', '0.0×']])
+        [['2h', 'Measured over 1 h 35 min', '2.5×'], ['30m', 'Measured over 4 min', '0.0×']])
 })
 
 test('sparse weekly readings omit missing or invalid data and keep equal spans selectable', () => {
@@ -149,12 +150,12 @@ test('sparse weekly readings omit missing or invalid data and keep equal spans s
         },
     })
     assert.deepEqual(getRecentPaceOptions(sevenDay), [
-        { key: '2h', label: 'Last 2 h', measured: 'Measured over 20 min', rate: 5.04 },
-        { key: '30m', label: 'Last 30 min', measured: 'Measured over 20 min', rate: 5.04 },
+        { key: '2h', label: 'Last 2 h', measured: 'Measured over 20 min', rate: 0.84 },
+        { key: '30m', label: 'Last 30 min', measured: 'Measured over 20 min', rate: 3.36 },
     ])
 })
 
-test('five-hour lookbacks can share the same measured interval', () => {
+test('five-hour lookbacks can share the same measured interval at different rates', () => {
     const partial = { fetched_at: isoOffset(-21 * MIN), five_hour_utilization: 43 }
     const { fiveHour } = computeUsageData({
         fetched_at: isoOffset(0),
@@ -163,25 +164,38 @@ test('five-hour lookbacks can share the same measured interval', () => {
         references: { two_hours: partial, thirty_min: partial },
     })
     assert.deepEqual(getRecentPaceOptions(fiveHour).map(({ key, label, measured, rate }) => [key, label, measured, formatPace(rate)]), [
-        ['2h', 'Last 2 h', 'Measured over 21 min', '1.0×'],
-        ['30m', 'Last 30 min', 'Measured over 21 min', '1.0×'],
+        ['2h', 'Last 2 h', 'Measured over 21 min', '0.2×'],
+        ['30m', 'Last 30 min', 'Measured over 21 min', '0.7×'],
     ])
 })
 
-test('five-hour pace still uses its two-hour cross-reset reading', () => {
+test('five-hour cross-reset pace uses the named duration and requires previous readings', () => {
     const { fiveHour } = computeUsageData({
         fetched_at: isoOffset(0),
         five_hour_resets_at: isoOffset(5 * HOUR - 10 * MIN),
         five_hour_utilization: 2,
         references: {
             cross_fh_two_hours: {
-                prev_ref: { fetched_at: isoOffset(-2 * HOUR), five_hour_utilization: 45 },
+                prev_ref: { fetched_at: isoOffset(-100 * MIN), five_hour_utilization: 45 },
                 prev_end: { fetched_at: isoOffset(-11 * MIN), five_hour_utilization: 63 },
             },
             thirty_min: { fetched_at: isoOffset(-4 * MIN), five_hour_utilization: 1 },
         },
     })
     assert.deepEqual(getRecentPaceOptions(fiveHour).map(({ key, rate }) => [key, rate]), [['2h', 0.5]])
+})
+
+test('a named duration cannot supply a rate without two readings in time order', () => {
+    const { fiveHour } = computeUsageData({
+        fetched_at: isoOffset(0),
+        five_hour_resets_at: isoOffset(2 * HOUR),
+        five_hour_utilization: 50,
+        references: {
+            two_hours: { fetched_at: isoOffset(0), five_hour_utilization: 43 },
+            thirty_min: { fetched_at: isoOffset(MIN), five_hour_utilization: 43 },
+        },
+    })
+    assert.deepEqual(getRecentPaceOptions(fiveHour), [])
 })
 
 test('moments: time today, weekday on another day, date a week away', () => {

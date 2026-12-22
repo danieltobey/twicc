@@ -346,6 +346,7 @@ class _Service:
 
     def cancel(self, session_id: str) -> None:
         """Drop the series of ``session_id`` (loop only; no DB work without a series)."""
+        _paused_continuations.pop(session_id, None)
         value = self.series.pop(session_id, None)
         if value is None:
             return
@@ -656,11 +657,54 @@ def forget_on_commit(session_ids) -> None:
         transaction.on_commit(forget, robust=True)
 
 
+_paused_continuations: dict[str, dict] = {}
+
+
+async def pause_for_continuation(session_id: str, expected: dict) -> bool:
+    """Called inside the source send lane. A reset that won the race must not be cleared."""
+    if expected.get("phase") != SCHEDULED:
+        return False
+    # A manual cancellation during the write also vetoes reinstatement after a refusal.
+    _paused_continuations[session_id] = expected
+    paused = False
+    try:
+        paused = await _service._write(session_id, expected, None)
+        return paused
+    finally:
+        if not paused:
+            _paused_continuations.pop(session_id, None)
+
+
+async def finish_continuation(session_id: str, expected: dict, line: int, *, restore: bool) -> None:
+    """Restore only a definite refusal, never a newer series or an explicitly cancelled timer."""
+    from twicc.core.models import Session
+    from twicc.providers.db_writer import run_under_db_write_lock
+
+    if _paused_continuations.get(session_id) is not expected:
+        return
+    try:
+        if not restore:
+            return
+
+        def reinstate():
+            return Session.objects.filter(pk=session_id, last_line=line, auto_resume__isnull=True,
+                                          hidden=False, archived=False).update(auto_resume=expected)
+
+        if await run_under_db_write_lock(lambda: asyncio.to_thread(reinstate)):
+            if _paused_continuations.get(session_id) is expected:
+                _service.apply(session_id, expected, True)
+            else:
+                await _clear_if(session_id, expected)
+    finally:
+        _paused_continuations.pop(session_id, None)
+
+
 async def cancel_and_clear(session_id: str) -> bool:
     """Cancel action: clear the column even if this process holds no timer. Returns whether one was set."""
     from twicc.core.models import Session
     from twicc.providers.db_writer import run_under_db_write_lock
 
+    _paused_continuations.pop(session_id, None)
     _service.series.pop(session_id, None)
     _service._drop_timers(session_id)
 

@@ -25,6 +25,7 @@ from .android_push import views as android_push_views
 from .mcp.owner_views import management as mcp_management
 from .core.services import worktree_management
 from .core.services import worktree_discussion
+from .core.services import continuation
 
 urlpatterns = [
     path("api/android-push/", android_push_views.enrollment),
@@ -144,6 +145,7 @@ urlpatterns = [
     path("api/projects/<str:project_id>/sessions/<str:session_id>/async-messages/", views.session_async_messages),
     path("api/projects/<str:project_id>/sessions/<str:parent_session_id>/subagent/<str:session_id>/async-messages/", views.session_async_messages),
     path("api/projects/<str:project_id>/sessions/<str:session_id>/async-questions/reconcile/", views.reconcile_session_async_questions),
+    path("api/projects/<str:project_id>/sessions/<str:session_id>/continuation/", continuation.preview),
     path("api/projects/<str:project_id>/sessions/<str:session_id>/items/", views.session_items),
     path("api/projects/<str:project_id>/sessions/<str:session_id>/items/metadata/", views.session_items_metadata),
     path("api/projects/<str:project_id>/sessions/<str:session_id>/items/<int:line_num>/tool-results/<str:tool_id>/", views.tool_results),

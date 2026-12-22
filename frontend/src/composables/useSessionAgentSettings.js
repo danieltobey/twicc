@@ -344,7 +344,7 @@ export function useSessionAgentSettings(sessionIdSource) {
     const providerSwitcherOptions = computed(() => {
         const current = session.value?.provider
         return getProviderOptions()
-            .filter(opt => opt.value === current || store.isProviderAvailable(opt.value))
+            .filter(opt => opt.value === current || (!session.value?.continuation && store.isProviderAvailable(opt.value)))
             .map(opt => ({
                 value: opt.value,
                 label: opt.label,
@@ -403,7 +403,7 @@ export function useSessionAgentSettings(sessionIdSource) {
     // session would use); an existing session's provider is fixed, so it marks
     // that provider's default. Stays put as the user picks other cells.
     const matrixDefaultCell = computed(() => {
-        const provider = session.value?.draft
+        const provider = session.value?.draft && !session.value.continuation
             ? settingsStore.getDefaultProvider
             : session.value?.provider
         if (!provider) return null

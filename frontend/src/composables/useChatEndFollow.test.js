@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { effectScope, nextTick, reactive, ref, shallowRef } from 'vue'
 import { useChatEndFollow } from './useChatEndFollow.js'
 
-function fixture(t, { scrollTop = 400, sendOwnsScroll = false } = {}) {
+function fixture(t, { scrollTop = 400, sendOwnsScroll = false, env } = {}) {
     let revision = 0
     const state = { scrollTop, scrollHeight: 800, clientHeight: 400 }
     const writes = []
@@ -23,7 +23,7 @@ function fixture(t, { scrollTop = 400, sendOwnsScroll = false } = {}) {
     t.after(() => scope.stop())
     const sessionId = ref('s')
     const follow = scope.run(() => useChatEndFollow({
-        scrollerRef: shallowRef(scroller), active, sessionId,
+        scrollerRef: shallowRef(scroller), active, sessionId, env,
         canPlace: () => true,
         canCaptureScroll: () => !sendOwnsScroll,
         onFollow: () => { sendOwnsScroll = false },
@@ -40,6 +40,105 @@ async function settle() {
     await nextTick()
     await nextTick()
 }
+
+function animationClock({ reduced = false } = {}) {
+    const frames = new Map()
+    let time = 0
+    let sequence = 0
+    const env = {
+        performance: { now: () => time },
+        matchMedia: () => ({ matches: reduced }),
+        requestAnimationFrame(callback) {
+            const id = ++sequence
+            frames.set(id, callback)
+            return id
+        },
+        cancelAnimationFrame: id => frames.delete(id),
+    }
+    function advance(count = 1) {
+        for (let i = 0; i < count; i++) {
+            time += 16
+            const callbacks = [...frames.values()]
+            frames.clear()
+            for (const callback of callbacks) callback(time)
+        }
+    }
+    return { env, advance, pending: () => frames.size }
+}
+
+test('overlapping messages and measurements use one animation that follows the current end', async t => {
+    const clock = animationClock()
+    const { follow, scroller, state, writes } = fixture(t, { env: clock.env })
+    await settle()
+    assert.equal(follow.followArrival(scroller), true)
+    state.scrollHeight += 160
+    await settle()
+    assert.deepEqual(writes, [])
+    assert.equal(clock.pending(), 1)
+
+    clock.advance()
+    assert.ok(state.scrollTop > 400 && state.scrollTop < 560)
+    assert.equal(follow.isFollowing(), true)
+    state.scrollHeight += 240
+    assert.equal(follow.followArrival(scroller), true)
+    follow.layout()
+    await settle()
+    assert.equal(clock.pending(), 1)
+
+    clock.advance(22)
+    assert.ok(state.scrollTop >= 799 && state.scrollTop <= 800)
+    assert.ok(writes.every((top, index) => index === 0 || top > writes[index - 1]))
+    assert.equal(clock.pending(), 0)
+})
+
+test('wheel up cancels an active follow immediately and new messages leave the reading position in place', async t => {
+    const clock = animationClock()
+    const { follow, scroller, state, writes, navigate } = fixture(t, { env: clock.env })
+    await settle()
+    assert.equal(follow.followArrival(scroller), true)
+    state.scrollHeight += 160
+    await settle()
+    clock.advance(2)
+
+    navigate()
+    follow.onInput({ type: 'wheel', deltaY: -80 })
+    state.scrollTop -= 80
+    follow.onScroll()
+    const reading = state.scrollTop
+    const writeCount = writes.length
+    clock.advance(10)
+    assert.equal(follow.followArrival(scroller), false)
+    assert.equal(state.scrollTop, reading)
+    assert.equal(writes.length, writeCount)
+    assert.equal(clock.pending(), 0)
+})
+
+test('reduced motion and returning to a pinned chat each place at the end immediately', async t => {
+    const reduced = animationClock({ reduced: true })
+    const instant = fixture(t, { env: reduced.env })
+    await settle()
+    assert.equal(instant.follow.followArrival(instant.scroller), true)
+    instant.state.scrollHeight += 160
+    await settle()
+    assert.deepEqual(instant.writes, [560])
+    assert.equal(reduced.pending(), 0)
+
+    const clock = animationClock()
+    const returning = fixture(t, { env: clock.env })
+    await settle()
+    assert.equal(returning.follow.followArrival(returning.scroller), true)
+    returning.state.scrollHeight += 160
+    await settle()
+    clock.advance()
+    returning.active.value = false
+    await settle()
+    assert.equal(clock.pending(), 0)
+    returning.state.scrollHeight += 100
+    returning.active.value = true
+    await settle()
+    assert.equal(returning.state.scrollTop, 660)
+    assert.equal(clock.pending(), 0)
+})
 
 test('keeps the end visible across rapid arrivals, late row measurements and a viewport shrink', async t => {
     const { state, scroller, writes, follow } = fixture(t)

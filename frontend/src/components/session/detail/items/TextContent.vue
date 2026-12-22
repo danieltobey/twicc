@@ -64,12 +64,17 @@ const tagSlashCommand = computed(() =>
     font-family: var(--wa-font-sans);
 }
 
+.text-content--commentary :deep(.markdown-body),
+.text-content--commentary :deep(.markdown-raw) {
+    font-size: 0.92rem;
+}
+
 .text-content--commentary :deep(.markdown-body) {
-    color: color-mix(in oklab, var(--fgColor-default) 72%, var(--fgColor-muted));
+    color: color-mix(in oklab, var(--fgColor-default) 60%, var(--fgColor-muted));
 }
 
 .text-content--commentary :deep(.markdown-raw) {
-    color: color-mix(in oklab, var(--wa-color-text-normal) 72%, var(--wa-color-text-quiet));
+    color: color-mix(in oklab, var(--wa-color-text-normal) 60%, var(--wa-color-text-quiet));
 }
 
 /* In user messages, code blocks should wrap instead of scrolling horizontally,

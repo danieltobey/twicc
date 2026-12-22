@@ -10,6 +10,7 @@ import { useComposerMarkdown } from '../../composables/useComposerMarkdown.js'
 import { composerAttachmentsReady, sendComposerMessage, setAttachmentPayloadFields, snapshotAttachments } from '../../utils/composerAttachments.js'
 import { formatAsyncMessageReply } from '../../utils/asyncMessagePins.js'
 import { canFitAutomaticTitle } from '../../utils/titleFit.js'
+import { continuationSendFields } from '../../utils/continuation.js'
 
 // Execute the actual composer methods with real Vue reactivity and a stubbed transport.
 // The rest of MessageInput's pickers and visual controls do not participate in this flow.
@@ -19,7 +20,7 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
     const names = new Set(['handleSend', 'sendMessage', 'insertTextAtCursor', 'updateTextareaContent',
         'startSelectionCommentSend', 'attemptSelectionCommentSend', 'observeSelectionScreenshot',
         'selectionCommentSendController', 'selectionCommentSendPending', 'selectionScreenshotId',
-        'selectionScreenshotState', 'sendInProgress', 'isDisabled', 'composerUnmounted'])
+        'selectionScreenshotState', 'sendInProgress', 'isDisabled', 'composerUnmounted', 'continuationSendBlocked'])
     const selected = ast.filter(node => (node.type === 'FunctionDeclaration' && names.has(node.id.name))
         || (node.type === 'VariableDeclaration' && node.declarations.some(d => names.has(d.id.name))))
         .map(node => source.slice(node.start, node.end)).join('\n')
@@ -38,6 +39,7 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
         clearDraftMessage: () => events.push('cleared'), applyDraftCreationSettings: () => {},
         deleteDraftSession: () => {}, getDraftMessage: () => null,
         getPendingAsyncQuestionIds: () => [], reserveAsyncQuestionSend: () => true,
+        isProviderAvailable: () => true,
     }
     for (const name of ['isStarting', 'isDraft', 'isProjectless', 'isContextMaxForced', 'isComposerCommand']) values[name] = ref(false)
     for (const name of ['selectedModel', 'selectedPermissionMode', 'selectedEffort', 'selectedThinking', 'selectedClaudeInChrome', 'selectedFastMode', 'selectedContextMax',
@@ -49,6 +51,10 @@ function fixture({ collapsed = false, text = 'draft ', connected = true, overrid
         ref, computed, watch, nextTick, props, store, createSelectionCommentSendController, t: createAppI18n().global.t,
         composerAttachmentsReady, sendComposerMessage, setAttachmentPayloadFields, snapshotAttachments,
         messageText, collapsed: ref(collapsed), textareaRef, markdown,
+        continuation: ref(null), continuationPending: ref(null), continuationRecheckError: ref(''),
+        checkingContinuation: ref(false), continuationNeedsRecheck: ref(false), retryConfirmed: ref(false),
+        continuationProviderAvailable: ref(true),
+        continuationSendFields, attachmentCount: computed(() => records.value.length),
         effectiveSendMode, canChooseSendMode: ref(false), settingsStore: { getSendMode: 'queue' },
         session: ref({ provider: 'codex', title: 'Test' }),
         getProviderHelpers: () => ({ canSendMessage: () => true }),
@@ -108,6 +114,44 @@ test('regular composer sends include the measured automatic title budget only wh
         await f.handleSend()
         assert.equal('title_max_chars' in f.frames[4], false)
         assert.deepEqual(measuredSessions, ['s1', 'no-sidebar-row'])
+    } finally { f.cleanup() }
+})
+
+test('a continuation requires its own confirmation, sends reviewed text through the guarded path and keeps the draft', async () => {
+    const f = fixture({ text: 'These are my edits.' })
+    try {
+        f.values.isDraft.value = true
+        f.values.selectedPermissionMode.value = 'target-permission'
+        f.values.continuation.value = { source_session_id: 'claude', target_provider: 'codex', token: 'review', retry_due_at: 'date' }
+        const dispatched = []
+        f.store.dispatchContinuationDraft = async (id, payload, send) => {
+            dispatched.push(id)
+            return send(payload)
+        }
+
+        await f.handleSend()
+        f.values.retryConfirmed.value = true
+        f.records.value = [{ id: 'attachment' }]
+        await f.handleSend()
+        f.records.value = []
+        f.messageText.value = '/clear'
+        await f.handleSend()
+        assert.deepEqual(f.frames, [])
+
+        f.messageText.value = 'These are my edits.'
+        await f.handleSend()
+        assert.deepEqual(dispatched, ['s1'])
+        assert.equal(f.frames[0].text, 'These are my edits.')
+        assert.equal(f.frames[0].permission_mode, 'target-permission')
+        assert.deepEqual(f.frames[0].continuation, { source_session_id: 'claude', token: 'review', pause_retry: true })
+        assert.equal('async_questions' in f.frames[0], false)
+        assert.equal(f.events.includes('cleared'), false)
+        assert.equal(f.events.includes('registered'), false)
+        assert.equal(f.messageText.value, 'These are my edits.')
+
+        f.values.continuationPending.value = 'request-1'
+        await f.handleSend()
+        assert.equal(f.frames.length, 1)
     } finally { f.cleanup() }
 })
 

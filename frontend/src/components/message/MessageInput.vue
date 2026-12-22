@@ -17,7 +17,8 @@ import { useResizeObserver } from '@vueuse/core'
 import { useDataStore } from '../../stores/data'
 import { useSettingsStore } from '../../stores/settings'
 import { getProviderHelpers, getProviderLabel } from '../../providers'
-import { interruptSession, sendWsMessage, notifyUserDraftUpdated } from '../../composables/useWebSocket'
+import { interruptSession, sendWsMessage, notifyUserDraftUpdated, checkContinuationSend } from '../../composables/useWebSocket'
+import { isContinuationProviderAvailable, prepareSessionContinuation } from '../../composables/useSessionContinuation.js'
 import { PROCESS_STATE } from '../../constants'
 import { useSessionAgentSettings } from '../../composables/useSessionAgentSettings'
 import { useAttachFile } from '../../composables/useAttachFile'
@@ -60,6 +61,9 @@ import { formatAsyncMessageReply } from '../../utils/asyncMessagePins.js'
 import { padInsertion } from '../../utils/sessionLink.js'
 import { SHORTCUT, commandActivationShortcutId, isGoPendingChord } from '../../utils/shortcutRegistry.js'
 import { isShortcutEnabled } from '../../utils/shortcutGate.js'
+import { continuationErrorKey, continuationSendFields } from '../../utils/continuation.js'
+import { sessionRouteLocation } from '../../utils/sessionRoute.js'
+import ContinuationDraftNotice from './ContinuationDraftNotice.vue'
 
 const { t, locale } = useI18n()
 
@@ -178,6 +182,93 @@ const emit = defineEmits(['needs-title', 'request-expand', 'request-collapse', '
 // Get session data to check if it's a draft
 const session = computed(() => store.getSession(props.sessionId))
 const isDraft = computed(() => session.value?.draft === true)
+const continuation = computed(() => session.value?.continuation || null)
+const continuationProviderAvailable = computed(() => isContinuationProviderAvailable(store, continuation.value?.target_provider))
+const continuationPending = computed(() => continuation.value?.pending_request_id || null)
+const retryConfirmed = ref(false)
+const checkingContinuation = ref(false)
+const continuationRecheckError = ref('')
+const continuationFailure = computed(() => !continuation.value ? null : store.localState.continuationErrors[props.sessionId])
+const continuationNeedsRecheck = computed(() => !!continuationFailure.value
+    && !['connection', 'storage', 'invalid_title'].includes(continuationFailure.value))
+const continuationNoticeError = computed(() => {
+    if (!continuation.value) return ''
+    if (continuationRecheckError.value) return continuationRecheckError.value
+    if (!continuationProviderAvailable.value) return 'backend.continuation.unavailable'
+    if (continuationFailure.value === 'connection') return 'composer.errors.connectionUnavailable'
+    if (continuationFailure.value === 'storage') return 'session.continuation.storageError'
+    if (continuationFailure.value === 'invalid_title') return 'session.notifications.invalidTitle'
+    if (continuationFailure.value) return continuationErrorKey(continuationFailure.value)
+    if (messageText.value.trimStart().startsWith('/')) return 'session.continuation.plainText'
+    if (attachmentCount.value) return 'session.continuation.textOnly'
+    return ''
+})
+
+watch(() => [props.sessionId, continuation.value?.token, continuationFailure.value], () => {
+    retryConfirmed.value = false
+    continuationRecheckError.value = ''
+})
+
+function continuationSource(details) {
+    return { id: details.source_session_id, project_id: details.project_id, provider: details.source_provider }
+}
+
+async function recheckContinuation() {
+    const details = continuation.value
+    if (!details || continuationPending.value || checkingContinuation.value) return
+    const draftId = props.sessionId
+    checkingContinuation.value = true
+    continuationRecheckError.value = ''
+    retryConfirmed.value = false
+    try {
+        const { details: updated } = await prepareSessionContinuation(continuationSource(details), details.target_provider)
+        if (props.sessionId !== draftId || continuation.value?.token !== details.token) return
+        const refreshed = {
+            ...updated, source_line: details.source_line, omitted: details.omitted, has_history: details.has_history,
+        }
+        if (!store.refreshContinuationDraft(draftId, refreshed) && !isDraft.value) {
+            // A provider can create a row before rejecting its first message.
+            // Retry through a new draft and keep the reviewed prompt editable.
+            const id = await store.createContinuationDraft(refreshed, messageText.value)
+            if (props.sessionId === draftId) {
+                store.clearContinuationDraft(draftId)
+                markdown.applyExternal('')
+                await router.push(sessionRouteLocation({ id, project_id: refreshed.project_id }, route))
+            }
+        }
+    } catch (error) {
+        if (props.sessionId === draftId) continuationRecheckError.value = error?.uiMessage?.key || 'session.continuation.prepareError'
+    } finally {
+        checkingContinuation.value = false
+    }
+}
+
+async function checkContinuationDelivery() {
+    const requestId = continuationPending.value
+    const sessionId = props.sessionId
+    if (!requestId || checkingContinuation.value) return
+    checkingContinuation.value = true
+    try {
+        const receipt = await checkContinuationSend(sessionId, requestId)
+        if (receipt?.state === 'accepted') store.acknowledgeContinuationSend(sessionId, requestId, receipt.canonical_session_id)
+        else if (receipt?.state === 'rejected') store.failContinuationSend(sessionId, requestId, receipt.code || 'send_failed')
+        else if (props.sessionId === sessionId && continuationPending.value === requestId) {
+            continuationRecheckError.value = receipt?.state === 'pending'
+                ? '' : 'session.continuation.uncertain'
+        }
+    } finally {
+        checkingContinuation.value = false
+    }
+}
+
+async function copyContinuationDraft() {
+    try {
+        await navigator.clipboard.writeText(messageText.value)
+        toast.success(t('markdown.tools.copy.markdown.success'))
+    } catch {
+        toast.error(t('markdown.tools.copy.markdown.failed'))
+    }
+}
 // A virtual draft (the home composer's empty slot, see store.createDraftSession)
 // is not a draft for the user yet: nothing to cancel nor to keep.
 const isVirtualDraft = computed(() => isDraft.value && session.value?.virtual === true)
@@ -452,6 +543,11 @@ const hasUnappliedChanges = computed(() => !isDraft.value && hasSettingsChanged.
 const isComposerCommand = computed(() => messageText.value.trim().startsWith('/')
     && (getProviderHelpers(session.value?.provider)?.getBuiltInCommands('/') || [])
         .some(command => command.name === messageText.value.trim().slice(1).trim().split(/\s+/u)[0]))
+const continuationSendBlocked = computed(() => !!continuation.value && (
+    !!continuationPending.value || checkingContinuation.value || continuationNeedsRecheck.value || !!continuationRecheckError.value
+    || !isDraft.value || !continuationProviderAvailable.value
+    || (continuation.value.retry_due_at && !retryConfirmed.value) || messageText.value.trimStart().startsWith('/') || attachmentCount.value > 0
+))
 const asyncQuestionSendClassification = computed(() => classifyAsyncQuestionSend({
     text: messageText.value,
     answers: asyncQuestionAnswers.value,
@@ -499,6 +595,7 @@ function composerSendKeyMode(event) {
     })
 }
 const buttonLabel = computed(() => {
+    if (continuationPending.value) return t('session.continuation.pending')
     const state = processState.value?.state
     if (state === 'starting') return t('session.process.starting')
     if (isSettingsOnlyButton.value) return t('composer.actions.applySettings')
@@ -598,18 +695,23 @@ watch(messageText, (newText) => {
     store.setDraftMessage(props.sessionId, newText)
 })
 
+watch(continuation, (details, previous) => {
+    if (!details && previous?.pending_request_id && !store.getDraftMessage(props.sessionId)?.message) {
+        markdown.applyExternal('')
+    }
+})
+
 // Autofocus textarea for draft sessions (only once)
 const hasAutoFocused = ref(false)
 
-// A draft sent from another composer (the home's) stays a draft until the
-// backend confirms it, but it already has a process state (STARTING, set at
-// send). It waits for no first message: on a touch device, focusing it would
-// open the keyboard for nothing.
-const isSentDraftOnTouch = () => settingsStore.isTouchDevice && !!store.processStates[props.sessionId]
+// Leave the touch keyboard closed during continuation review and while an
+// already-sent Home draft waits for the backend to confirm its new session.
+const skipDraftAutofocusOnTouch = () => settingsStore.isTouchDevice
+    && (!!store.processStates[props.sessionId] || !!continuation.value)
 
 // Watch both isDraft and textareaRef - focus when both are ready
 watch([isDraft, textareaRef], async ([isDraftSession, textarea]) => {
-    if (props.autofocus && isDraftSession && !hasAutoFocused.value && textarea && !isSentDraftOnTouch()) {
+    if (props.autofocus && isDraftSession && !hasAutoFocused.value && textarea && !skipDraftAutofocusOnTouch()) {
         hasAutoFocused.value = true
         // Wait for Vue's next tick
         await nextTick()
@@ -925,7 +1027,7 @@ function onSourceInput(newText, cursorPos) {
     adjustTextareaHeight()
     // Notify server that user is actively preparing a message (debounced)
     // This prevents auto-stop of the process due to inactivity timeout
-    notifyUserDraftUpdated(props.sessionId)
+    if (!continuation.value) notifyUserDraftUpdated(props.sessionId)
 }
 
 /**
@@ -934,6 +1036,7 @@ function onSourceInput(newText, cursorPos) {
  * and the inner shadow DOM textarea.
  */
 function updateTextareaContent(newText, position) {
+    if (continuationPending.value) return
     markdown.write(newText, position == null ? undefined : { anchor: position, head: position })
 }
 
@@ -1435,6 +1538,10 @@ async function onPaste(event) {
     if (files.length === 0) return
 
     event.preventDefault()
+    if (continuation.value) {
+        toast.warning(t('session.continuation.textOnly'))
+        return
+    }
     for (const file of files) {
         await addFile(file, sessionId)
     }
@@ -1507,7 +1614,7 @@ const selectionScreenshotId = ref(null)
 const sendInProgress = ref(false)
 let composerUnmounted = false
 onBeforeUnmount(() => { composerUnmounted = true })
-const selectionCommentSendAvailable = computed(() => true)
+const selectionCommentSendAvailable = computed(() => !continuation.value)
 const selectionCommentSendController = createSelectionCommentSendController({
     insert: text => insertTextAtCursor(text, { focus: false }),
     attemptSend: attemptSelectionCommentSend,
@@ -1538,7 +1645,7 @@ function startSelectionCommentSend(text, options) {
 }
 
 async function attemptSelectionCommentSend() {
-    if (sendInProgress.value || props.sendingLocked || isDisabled.value || attachmentsBlockSend.value
+    if (continuation.value || sendInProgress.value || props.sendingLocked || isDisabled.value || attachmentsBlockSend.value
         || !asyncQuestionSendClassification.value.canSend) {
         toast.warning(t('composer.errors.sendUnavailable'))
         return
@@ -1566,7 +1673,8 @@ async function handleSend(mode = settingsStore.getSendMode, { includeAsyncMessag
     try {
         // Sending is locked while a pending request shares the footer: the composer
         // is for *preparing* only. Guards both the click and the keyboard shortcut.
-        if (props.sendingLocked) return
+        if (props.sendingLocked || continuationSendBlocked.value) return
+        const continuationDetails = continuation.value
         const rawText = messageText.value
         const text = rawText.trim()
         const classification = asyncQuestionSendClassification.value
@@ -1685,6 +1793,22 @@ async function handleSend(mode = settingsStore.getSendMode, { includeAsyncMessag
 
         store.applyDraftCreationSettings(payload)
 
+        if (continuationDetails) {
+            // An awaited trust dialog may outlive the draft or the reviewed text.
+            if (composerUnmounted || props.sessionId !== sendingSessionId || messageText.value !== rawText
+                || continuation.value?.token !== continuationDetails.token || continuationSendBlocked.value) return
+            const fields = continuationSendFields(continuationDetails, {
+                text: rawText, attachments: records.length + legacyCount, confirmed: retryConfirmed.value,
+            })
+            if (!fields) return
+            payload.text = rawText
+            payload.continuation = fields
+            payload.request_id = requestId
+            // Keep the message and the guard together until provider acceptance.
+            await store.dispatchContinuationDraft(sendingSessionId, payload, frame => sendWsMessage(frame, { buffer: false }))
+            return
+        }
+
         // For draft sessions without a title, open the rename dialog (non-blocking)
         // The message is still sent, allowing the agent to start working
         if (isDraft.value && !session.value?.title) {
@@ -1792,10 +1916,17 @@ async function handleSend(mode = settingsStore.getSendMode, { includeAsyncMessag
  * Navigates to 'projects-all' if in All Projects mode, otherwise to 'project'.
  */
 function handleCancel() {
+    if (continuationPending.value) return
+    const source = continuation.value && continuationSource(continuation.value)
     // Clear draft message from store and IndexedDB. The user abandons the
     // draft: its staged attachments are released.
     store.clearDraftMessage(props.sessionId)
     store.deleteDraftSession(props.sessionId, { releaseAttachments: true })
+
+    if (source) {
+        router.push(sessionRouteLocation(source, route))
+        return
+    }
 
     if (props.stayOnCancel) {
         emit('cancelled')
@@ -1902,6 +2033,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
 
 <template>
     <div class="message-input" ref="rootRef" :class="{ collapsed, 'message-input--has-panel-above': hasPanelAbove,
+        'message-input--continuation': !!continuation,
         'message-input--has-questions': readyAsyncQuestionCount > 0 && !hideAsyncQuestions,
         'message-input--has-question-block': readyAsyncQuestionCount > 0 && !hideAsyncQuestions }">
         <!-- Collapsed bar: single line shown in place of the whole composer.
@@ -1934,6 +2066,12 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             <wa-icon name="chevron-down" variant="classic"></wa-icon>
         </wa-button>
         <AppTooltip v-if="isTall && !collapsed" :for="collapseButtonId">{{ $t('composer.actions.collapse') }}</AppTooltip>
+
+        <ContinuationDraftNotice v-if="continuation"
+            :details="continuation" v-model:retry-confirmed="retryConfirmed"
+            :error-key="continuationNoticeError" :busy="checkingContinuation"
+            :class="{ 'continuation-draft-notice--collapse': isTall && !collapsed }"
+            :checkable="store.wsConnected" @refresh="recheckContinuation" @check="checkContinuationDelivery" @copy="copyContinuationDraft" />
 
         <div v-if="commentsWithContentCount > 0" class="code-comments-bar">
             <wa-button
@@ -1993,6 +2131,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             :value.prop="messageText"
             :placeholder="placeholderText"
             :enterkeyhint="enterKeyHint"
+            :readonly="!!continuationPending"
             rows="3"
             resize="none"
             @input="onInput"
@@ -2013,6 +2152,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             :label="$t('composer.input.label')"
             :placeholder="placeholderText"
             :enter-key-hint="enterKeyHint"
+            :inert="!!continuationPending"
             :handlers="formattedHandlers"
             @ready="markdown.editorReady"
             @failed="markdown.fail()"
@@ -2083,7 +2223,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
         <div ref="toolbarRef" class="message-input-toolbar" :class="{ 'message-input-toolbar--compact': compactFormatting }">
             <ComposerMarkdownToolbar
                 :formatted="formattedReady"
-                :busy="formattedBusy"
+                :busy="formattedBusy || !!continuationPending"
                 :compact="compactFormatting"
                 @mode="markdown.switchMode"
                 @format="markdown.format"
@@ -2104,6 +2244,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
 
                 <!-- Attach button: always shown -->
                 <wa-button
+                    v-if="!continuation"
                     variant="neutral"
                     appearance="plain"
                     size="small"
@@ -2112,7 +2253,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                 >
                     <wa-icon name="paperclip"></wa-icon>
                 </wa-button>
-                <AppTooltip :for="attachButtonId">{{ $t('composer.attachments.add') }}</AppTooltip>
+                <AppTooltip v-if="!continuation" :for="attachButtonId">{{ $t('composer.attachments.add') }}</AppTooltip>
 
                 <!-- Attachment badge + popover -->
                 <template v-if="attachmentCount > 0">
@@ -2210,6 +2351,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                     variant="neutral"
                     appearance="outlined"
                     @click="handleCancel"
+                    :disabled="!!continuationPending"
                     size="small"
                     class="cancel-button"
                 >
@@ -2252,7 +2394,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                     v-if="!sendingLocked || sendingLockedPresentation === 'disabled'"
                     :id="sendingLocked ? sendingLockedId : sendButtonId"
                     variant="brand"
-                    :disabled="sendInProgress || sendingLocked || isDisabled || attachmentsBlockSend || !asyncQuestionSendClassification.canSend"
+                    :disabled="sendInProgress || sendingLocked || isDisabled || attachmentsBlockSend || continuationSendBlocked || !asyncQuestionSendClassification.canSend"
                     :aria-label="buttonLabel"
                     :title="activeSendMode && !sendingLocked ? undefined : buttonLabel"
                     @click="handleSend()"
@@ -2374,6 +2516,13 @@ wa-textarea.composer-raw-editor::part(textarea) {
 
 .composer-formatted-editor--has-questions {
     max-height: 20dvh;
+}
+
+@media (max-height: 600px) {
+    .message-input--continuation > wa-textarea::part(textarea),
+    .message-input--continuation > .composer-formatted-editor {
+        max-height: max(4rem, 22dvh);
+    }
 }
 
 .composer-formatted-editor:focus-within {

@@ -164,13 +164,14 @@ open an issue first).
 
 **Backend (shared by F8 and F9):**
 - Two new `Session` columns: `latest_message_preview` (plain text, at most 300
-  characters) and `latest_message_role` (`user` / `assistant` / `subagent` / `agent`). Migration adds them;
+  characters) and `latest_message_role` (`user` / `assistant` / `commentary` / `subagent` / `agent`). Migration adds them;
   existing sessions are filled by the existing background compute (bump its version)
   rather than in the migration, so startup isn't blocked.
 - Updated **incrementally** by the sessions watcher when it saves new items: only the
   newly appended items are looked at (cost follows what changed, per upstream rules),
   never a re-scan of the session.
-- Exposed in the session payload and its live updates; nothing else reads them.
+- Exposed in the session payload and its live updates. F37 also uses these
+  fields to keep progress text out of reply alerts.
 - The install runs the migration automatically when TwiCC starts.
 
 ### F9. Hover shows the latest message *(fork default; PR only as a setting)*
@@ -282,7 +283,10 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
   severity colour. 1× = using quota exactly as fast as time passes. A recent window with
   no data is left out, as today. Keep labels fixed at the selected nominal
   duration even if history is partial. Show the actual measured interval
-  on hover or keyboard focus. Use the measured duration for the rate.
+  on hover or keyboard focus. For each recent choice, divide the observed
+  quota use by the fraction of the quota window covered by the choice's
+  full named duration, even when the readings span less time. Leave gaps
+  unfilled. Quota Window keeps its rate since the start of the quota period.
   Present these choices as one row of selectable vertical bars. Give each
   window equal width regardless of its duration. Use a shared nonlinear
   height scale based on log(1 + rate) and a visible 1× reference line.
@@ -290,8 +294,9 @@ this popover body is used (sidebar, home page). Mockup: session artifact `quota-
   scale accommodate large rates without clipping. Keep labels legible,
   selection distinct from focus, and mouse, keyboard and touch targets
   working at desktop and phone widths. Verify zero, 1× and a 15× spike.
-  Verify 24h and 6h stay identifiable with 19h50m and 3h10m of data,
-  including matching measured spans, and keep the sidebar label consistent.
+  Verify 24h and 6h use their named durations with 19h50m and 3h10m of data.
+  Matching measured spans can produce different rates when the choices
+  have different named durations. Keep the sidebar rate and label consistent.
   Verified in isolated Chromium on desktop and at 360px on 2026-12-20 with
   simulated history, including distinct selections for identical samples.
   Both themes passed 0×, 1×, 15× and reference-line alignment checks.
@@ -318,8 +323,9 @@ their bars for consistency."
   Verify independent choices, missing data and invalid or unavailable storage
   on desktop and mobile. **Each provider and
   period has its own selection** (Daniel, 2026-12-15). **It also drives the
-  mini panel's gauges** (F18), row by row: each recent selection shows that row's own
-  rate; a row without a real recent measure falls back to its whole-window pace (Daniel, 2026-12-15).
+  mini panel's gauges** (F18), row by row: each recent selection uses that row's
+  named-duration rate from F13. A row without a real recent measure falls back
+  to its whole-window pace (Daniel, 2026-12-15).
 - **Bars:** the labels move inside the bars, which are taller (1.5 rem), with the same
   wording ("Quota 97% used" / "3% left", "Time 4h 33m gone" / "27m left"). The text is ink
   white over the fill and normal text colour over the empty part (the fill's edge cuts
@@ -375,8 +381,8 @@ should change color." Extends F14.
 - The gauge is a short track with a **centre line = on pace (1×)** and a **marker**. Left of
   the centre = using quota slower than time passes; right = faster.
 - Scale ½× to 2×, logarithmic, so ½× and 2× sit equally far from the centre:
-  marker position = 0.5 + log2(rate) / 2, clamped to 0–1. Rate is the quota's burn rate
-  (used share ÷ elapsed share of the window), as in F13.
+  marker position = 0.5 + log2(rate) / 2, clamped to 0–1. Use the selected
+  pace rate from F13.
 - Marker colour = the row's F13 severity colour.
 - **Pegged:** when the rate is ≤ ½× or ≥ 2×, the whole track takes the severity colour
   (green at the left end, red at the right end), the marker stays at the end.
@@ -438,9 +444,11 @@ end of the chat is visible in the chat window."
   Remove the extra half-window of scrollable blank space. Short messages stay at
   the bottom in a full chat. Preserve normal edge padding and allow a long message
   to show its beginning. Check wheel, touch, End, resize, switching and streaming.
-  When the end was visible before a received message, jump directly to the new
-  bottom. Keep following continuously across rapid messages, streaming text,
-  tool rows, delayed measurements and changes to the visible chat height.
+  When the end was visible before a received message, smoothly follow the new
+  bottom. During rapid messages, streaming text, tool rows, delayed measurements
+  and changes to the visible chat height, move toward the current end without
+  queuing a separate scroll for each update. If the system requests reduced motion
+  or **Reduce effects** is enabled, follow immediately.
   Content growth and the program's own scroll adjustments must never cancel
   follow. Use the actual end of the messages. Scrolling up stops the follow
   immediately. Returning to the end allows the next update to follow again (Q7).
@@ -455,8 +463,14 @@ end of the chat is visible in the chat window."
 - Verify repeated switches between a following chat and one scrolled up.
   Include incoming rows and streaming growth while away, a delayed resize,
   a new arrival after return, manual re-arming, and explicit jump targets.
-  Verified with both providers in isolated Chromium on 2026-12-20, including
-  the hidden-tab case and viewport clamping while reading older messages.
+  Check intermediate positions during a follow animation, interruption by wheel
+  or touch, rapid arrivals while already moving, and immediate following with
+  reduced motion on desktop and mobile.
+  Smooth follow, interruption and both reduced-motion paths were verified for
+  Claude Code and Codex in isolated desktop and touch Chromium on 2026-12-21.
+  The cached switch behavior was verified with both providers in isolated
+  Chromium on 2026-12-20, including the hidden-tab case and viewport clamping
+  while reading older messages.
 - A setting "Only scroll on new messages when the end of the chat is visible", per device, **on by
   default in the `daniel` branch** (off = a send always scrolls). The setting uses `scrollOnlyAtEnd`
   and replaces the earlier "Scroll the chat when I send" setting.
@@ -630,7 +644,10 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Apply the same right-column overlay independently to each visible entry
   inside an expanded Thinking group. Show that entry’s own time where
   supplied, and the usual actions applicable to that content, including
-  Show Markdown for Markdown bodies. Preserve the individual disclosure
+  Show Markdown for Markdown bodies. Vertically align the desktop overlay
+  with the entry’s first visible summary line, using the same offset as
+  the first line of a user or agent message. Keep this anchor when the
+  entry’s body opens. Preserve the inline touch controls, individual disclosure
   states and lazy rendering. Avoid duplicate overlays. Verify tool,
   thinking and subagent rows, hover, focus and narrow touch layouts.
 - Hide persistent times beneath messages in the app transcript. The overlay
@@ -727,7 +744,8 @@ near the column edge, where the width adjuster can intercept the pointer.
 ### F37. Agent reply notification preview — requested 2026-12-15
 
 - In the in-app notification for an agent finishing its turn, show the latest
-  assistant message preview from the session. Update it when session data arrives.
+  assistant reply preview from the session. Update it when session data arrives.
+  Omit the preview while the latest message is commentary (F40).
 - Use only the chat name as the session notification title in every language.
   Keep the existing unnamed-chat fallback and omit separate project and
   session lines in the body. Verify the preview and actions remain unchanged.
@@ -750,7 +768,7 @@ near the column edge, where the width adjuster can intercept the pointer.
 - Verify that switching the setting hides and restores the complete panel, including
   at narrow widths, and that the choice persists after reloading.
 
-### F40. Thinking section and inline commentary *(fork)* — revised 2026-12-20
+### F40. Thinking section and inline commentary *(fork)* — revised 2026-12-21
 
 The **Thinking section** is the expandable transcript group identified by
 its tool and subagent message counts. It is distinct from the live activity
@@ -774,10 +792,22 @@ indicator and from a provider's individual thinking summary.
    including independent disclosure, reopening, live arrivals, keyboard,
    touch, attachments and Markdown copying. Reload resets the choices.
 
+- **Quiet commentary (2026-12-21).** Keep progress updates visible in the
+  transcript and latest-message line. Identified commentary must not advance
+  chat unread time, supply a finished-reply preview, or create a toast,
+  notification-panel entry, sound, browser or external alert. Preserve real
+  turn completion, final replies, questions, approvals and separate opt-ins.
+  Preserve existing notification preferences. No new switch or replay.
+  Verified both providers in live ingestion and recompute fixtures and in
+  isolated desktop and touch Chromium. Checked retained alerts, questions,
+  approvals, final replies, reload and resync with simulated sound and browser alerts.
 - Show Claude and Codex commentary as regular assistant messages in transcript
-  order in all modes, with slightly faded, readable text in both themes.
-  Preserve Markdown, links, copy and age tint. Keep final replies and F48
-  messages at normal contrast. Never collapse or count commentary with tools.
+  order in all modes. Use slightly dimmer and smaller text than final replies
+  in both themes, including live streams, saved transcripts and shared chats.
+  Keep normal-sized commentary text readable at 4.5:1 contrast or better.
+  Preserve Markdown, links, code, copy and age tint. Keep final replies and
+  F48 messages at normal size and contrast. Never collapse or count commentary
+  with tools.
 - Collapse subagent reports and replies to subagents in the same group as
   tools, in order. Preserve sender, recipient and message body on
   expansion when provided by the source. Label standalone entries “1 subagent
@@ -1525,6 +1555,8 @@ and `~/.twicc/.env`). Untouched.
 - F18: screenshots in light/dark: unpegged and pegged (both ends), no-pace row, narrow sidebar.
 - F20: verify five-hour 2 h / 30 min and weekly 24 h / 6 h / 2 h / 30 min
   lookbacks with recorded usage, including a recent rate change and a reset.
+  Verify that partial readings use the full named duration, while the hover
+  or focus hint shows the actual measured duration.
   Check that changing Claude's five-hour pace leaves Claude's seven-day
   selection and the Codex selections independent.
 - F23: open an existing conversation at the end and append a reply, then grow

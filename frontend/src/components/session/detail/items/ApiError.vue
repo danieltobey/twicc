@@ -11,6 +11,8 @@ import { getParsedContent } from '../../../../utils/parsedContent'
 import { userMessageResendText } from '../../../../utils/attachmentStrip'
 import { PROCESS_STATE } from '../../../../constants'
 import AutoResumeNotice from '../AutoResumeNotice.vue'
+import ContinueSessionButton from '../ContinueSessionButton.vue'
+import { isQuotaError } from '../../../../utils/continuation.js'
 
 const props = defineProps({
     data: {
@@ -240,6 +242,7 @@ function retry() {
                 placement="card"
             />
             <div v-if="recoveryMode" class="recovery-actions">
+                <ContinueSessionButton v-if="!showAutoResume && isQuotaError(errorInfo.status, errorInfo.type)" :session-id="sessionId" />
                 <wa-button
                     v-if="recoveryMode === 'resend'"
                     size="small"

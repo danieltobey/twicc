@@ -20,7 +20,7 @@ from itertools import chain
 from typing import NamedTuple
 
 from twicc.cli._drop_request.sender_header import SENDER_HEADER_PREFIX, has_subagent_sender_header
-from twicc.core.enums import ItemKind
+from twicc.core.enums import ItemKind, ModelOutput
 
 LATEST_MESSAGE_PREVIEW_MAX = 300
 
@@ -117,25 +117,47 @@ def _subagent_message_of(parsed: dict) -> LatestMessage | None:
     return LatestMessage(preview, role) if preview else None
 
 
-def message_of(helpers, kind, parsed) -> LatestMessage | None:
+_PROGRESS = int(ModelOutput.INTERMEDIATE | ModelOutput.TOOL)
+_FINAL = int(ModelOutput.FINAL)
+
+
+def is_commentary(model_output: int, parsed: dict) -> bool:
+    """Use F40 metadata before publishing an unread timestamp or a finished-reply preview.
+
+    Claude can send text with a null stop reason before a separate tool block.
+    Older records without the field keep their original reply behavior.
+    """
+    if model_output & _FINAL:
+        return False
+    if model_output & _PROGRESS:
+        return True
+    if parsed.get("type") == "assistant":
+        message = parsed.get("message")
+        return isinstance(message, dict) and "stop_reason" in message and message["stop_reason"] is None
+    return False
+
+
+def message_of(helpers, kind, parsed, model_output=0) -> LatestMessage | None:
     """The preview of one item, or None when it is not a chat message with text."""
     role = ROLE_BY_KIND.get(str(kind))
     if role is None or not isinstance(parsed, dict):
         return None
     if role == 'user' and (routed := _subagent_message_of(parsed)) is not None:
         return routed
+    if role == 'assistant' and is_commentary(model_output, parsed):
+        role = 'commentary'
     text = helpers.extract_indexable_text_from_parsed(parsed)
     preview = plain_preview(text) if text else ''
     return LatestMessage(preview, role) if preview else None
 
 
 def latest_message_of(helpers, records: Iterable[tuple]) -> LatestMessage | None:
-    """The latest message among ``records`` (``(kind, parsed)`` in line order), or None.
+    """The latest message among ``records`` (``(kind, parsed, model_output)`` in line order), or None.
 
     Read from the end: only the items after the latest message with text are looked at.
     """
-    for kind, parsed in reversed(tuple(records)):
-        message = message_of(helpers, kind, parsed)
+    for record in reversed(tuple(records)):
+        message = message_of(helpers, *record)
         if message is not None:
             return message
     return None
@@ -156,14 +178,13 @@ class LatestMessageTracker:
         self._candidates: deque = deque()
         self._evicted: LatestMessage | None = None
 
-    def add(self, kind, parsed) -> None:
+    def add(self, kind, parsed, model_output=0) -> None:
         if str(kind) not in ROLE_BY_KIND:
             return
         if len(self._candidates) == self.KEEP:
-            old_kind, old_parsed = self._candidates.popleft()
             # Read on its way out: it stays the answer only if every later candidate is text-less.
-            self._evicted = message_of(self._helpers, old_kind, old_parsed) or self._evicted
-        self._candidates.append((kind, parsed))
+            self._evicted = message_of(self._helpers, *self._candidates.popleft()) or self._evicted
+        self._candidates.append((kind, parsed, model_output))
 
     def result(self) -> LatestMessage | None:
         return latest_message_of(self._helpers, self._candidates) or self._evicted

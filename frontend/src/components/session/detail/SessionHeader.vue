@@ -43,6 +43,7 @@ import { isProjectlessSession } from '../../../utils/projectless.js'
 import { isBlocking, treeParentId } from '../../../utils/sessionTree.js'
 import { SHORTCUT } from '../../../utils/shortcutRegistry.js'
 import { isShortcutEnabled } from '../../../utils/shortcutGate.js'
+import { useSessionContinuation } from '../../../composables/useSessionContinuation.js'
 
 const { t, locale } = useI18n()
 
@@ -95,6 +96,8 @@ const showCosts = computed(() => settingsStore.areCostsShown)
 
 // Session data from store
 const session = computed(() => store.getSession(props.sessionId))
+const { target: continuationProvider, loading: preparingContinuation, open: openContinuation } =
+    useSessionContinuation(() => props.mode === 'session' ? session.value : null)
 
 const parentSessionId = computed(() => {
     if (props.mode !== 'session' || !session.value || isBlocking(session.value)) return null
@@ -556,6 +559,7 @@ function handleMenuSelect(event) {
         case 'rename': openRenameDialog(); break
         case 'debug': toggleSessionDebug(); break
         case 'share': openShare(); break
+        case 'continue-provider': openContinuation(); break
     }
 }
 
@@ -771,6 +775,10 @@ defineExpose({
                     <wa-dropdown-item v-if="!session.draft" value="timeline" :title="$t('session.timeline.openTooltip')">
                         <wa-icon slot="icon" name="clock-rotate-left"></wa-icon>
                         {{ $t('session.timeline.viewLabel') }}
+                    </wa-dropdown-item>
+                    <wa-dropdown-item v-if="continuationProvider" value="continue-provider" :disabled="preparingContinuation">
+                        <wa-icon slot="icon" name="arrow-right"></wa-icon>
+                        {{ $t('session.continuation.action', { provider: getProviderLabel(continuationProvider) }) }}
                     </wa-dropdown-item>
 
                     <!-- Pin: the submenu holds the choices of the old pin dropdown -->
