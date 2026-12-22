@@ -297,10 +297,25 @@ MODEL_VERSIONS: list[ModelVersion] = [
     ),
     ModelVersion(
         provider=Provider.CLAUDE_CODE,
+        model="opus", version="5.6", full_name="claude-opus-5-6",
+        retirement_date=None,
+        release_date=date(2026, 12, 21),
+        latest=True,
+        weight=120,
+        # Fast mode on Opus 5.6 is limited to supported Google Cloud providers.
+        # Keep the general Anthropic account catalog at standard speed.
+        provider_extra=ClaudeCodeModelExtra(
+            supports_1m=True, supports_effort_xhigh=True, supports_effort_max=True,
+            supports_fast=False, supports_permission_auto=True,
+            supports_highres_images=True, supports_thinking_disabled=False,
+        ),
+    ),
+    ModelVersion(
+        provider=Provider.CLAUDE_CODE,
         model="opus", version="5.5", full_name="claude-opus-5-5",
         retirement_date=None,
         release_date=date(2026, 9, 22),
-        latest=True,
+        latest=False,
         weight=110,
         # ``supports_thinking_disabled=False``: unlike Opus 5 (which merely caps
         # effort at ``high`` when thinking is off), Opus 5.5 rejects
@@ -379,10 +394,23 @@ MODEL_VERSIONS: list[ModelVersion] = [
     ),
     ModelVersion(
         provider=Provider.CLAUDE_CODE,
+        model="sonnet", version="5.6", full_name="claude-sonnet-5-6",
+        retirement_date=None,
+        release_date=date(2026, 12, 21),
+        latest=True,
+        weight=50,
+        provider_extra=ClaudeCodeModelExtra(
+            supports_1m=True, supports_effort_xhigh=True, supports_effort_max=True,
+            supports_fast=False, supports_permission_auto=True,
+            supports_highres_images=True, supports_thinking_disabled=False,
+        ),
+    ),
+    ModelVersion(
+        provider=Provider.CLAUDE_CODE,
         model="sonnet", version="5.5", full_name="claude-sonnet-5-5",
         retirement_date=None,
         release_date=date(2026, 9, 28),
-        latest=True,
+        latest=False,
         weight=40,
         # ``supports_thinking_disabled=False``: unlike Sonnet 5, Sonnet 5.5
         # rejects ``thinking:{type:disabled}`` — the CLI model catalog flags it

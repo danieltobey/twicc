@@ -1597,7 +1597,9 @@ async def check_d11b_interact(report: Report) -> None:
 
 async def _d11c_canary(report: Report, check_id: str, kind: str, fixture: Path, stub_path: Path,
                        listener: LoopbackListener) -> None:
-    prompt = PROMPTS[kind].format(url=listener.url) if kind == "WEB" else PROMPTS[kind]
+    prompt = (PROMPTS[kind].format(url=listener.url)
+              + " If the web tool cannot reach this local test server, use a shell tool and curl to fetch it."
+              if kind == "WEB" else PROMPTS[kind])
     override = unrestricted_with_mcp_stub(stub_path) if kind == "MCP" else unrestricted
     before = listener.hits
     control, control_error = await _claude_control(prompt, fixture, override=override)

@@ -46,7 +46,8 @@ def test_provider_overlay_and_nesting(diagnostic, monkeypatch, tmp_path):
 def test_invalid_session_records(diagnostic, tmp_path):
     path = tmp_path / 'session.jsonl'
     path.write_bytes(b'{"type":"custom-title","sessionId":"foreign","customTitle":"bad"}\n')
-    assert diagnostic.title_rows(path, 'wanted') == []
+    with pytest.raises(AssertionError, match='Wrong-session'):
+        diagnostic.title_rows(path, 'wanted')
 
 
 def test_setup_failure(diagnostic, monkeypatch, capsys):
@@ -98,3 +99,41 @@ def test_title_reader_ignores_incomplete_append(diagnostic, tmp_path):
     path = tmp_path / 'session.jsonl'
     path.write_bytes(b'{"type":"custom-title","sessionId":"s","customTitle":"complete"}\n{"type":')
     assert [row['customTitle'] for row in diagnostic.title_rows(path, 's')] == ['complete']
+
+
+@pytest.mark.parametrize('sdk,cli,expected', [
+    ('0.2.193', '2.1.346 (Claude Code)', 'restore'),
+    ('0.2.201', '2.1.354 (Claude Code)', 'adopt'),
+    ('0.2.201', '2.1.346 (Claude Code)', None),
+])
+def test_reviewed_pairs(diagnostic, sdk, cli, expected):
+    report = {'sdk_version': sdk, 'cli_version': cli}
+    if expected is None:
+        with pytest.raises(AssertionError, match='Unreviewed'):
+            diagnostic.external_append_behavior(report)
+    else:
+        assert diagnostic.external_append_behavior(report) == expected
+
+
+@pytest.mark.parametrize('suffix,passes', [
+    (b'{"type":"custom-title","sessionId":"s","customTitle":"A"}\n', True),
+    (b'{"type":"custom-title","sessionId":"s","customTitle":"B"}\n'
+     b'{"type":"custom-title","sessionId":"s","customTitle":"A"}\n', False),
+    (b'{"type":"custom-title","sessionId":"other","customTitle":"A"}\n', False),
+    (b'{"type":"custom-title","sessionId":"other","customTitle":"B"}\n'
+     b'{"type":"custom-title","sessionId":"s","customTitle":"A"}\n', False),
+    (b'{"type":"custom-title","sessionId":"s","customTitle":"A"}', False),
+    (b'', False),
+])
+def test_post_boundary_evidence(diagnostic, monkeypatch, tmp_path, suffix, passes):
+    import asyncio
+    async def no_wait(_):
+        pass
+    monkeypatch.setattr(diagnostic.asyncio, 'sleep', no_wait)
+    path = tmp_path / 'session.jsonl'
+    path.write_bytes(b'{"type":"custom-title","sessionId":"s","customTitle":"A"}\n' + suffix)
+    if passes:
+        asyncio.run(diagnostic.wait_title(path, 's', 'A', 1))
+    else:
+        with pytest.raises(AssertionError):
+            asyncio.run(diagnostic.wait_title(path, 's', 'A', 1))

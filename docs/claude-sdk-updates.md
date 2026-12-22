@@ -41,7 +41,13 @@ It verifies all six SDK checks from section 12 of
 
 The diagnostic creates the UUID before the first prompt with `extra_args['session-id']`.
 It also reproduces the unsafe active-session file append in its own disposable transcript.
-The CLI must restore its in-memory title on the next metadata flush.
+After that append, a fresh same-session record must show the reviewed behavior:
+SDK 0.2.193 / CLI 2.1.346 restores the host title; SDK 0.2.201 / CLI 2.1.354
+adopts the external title. For adoption, the host must reassert the original
+title with an acknowledgement and fresh record, and the next forced flush and
+cold resume must each append fresh matching evidence. The injected record never
+counts. Mixed, missing, incomplete, wrong-session, or unreviewed behavior blocks
+release, as does an unreviewed SDK/CLI pair.
 This deliberate diagnostic mutation is not a production publication route.
 Unit fixtures do not replace live CLI evidence.
 Do not weaken attribution to make the diagnostic pass.

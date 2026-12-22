@@ -334,6 +334,16 @@ These checks supplement the existing required hermetic LLM diagnostic; they do n
 Record the tested SDK and bundled CLI versions.
 An SDK update must not ship with a failed or inconclusive title-control compatibility check.
 
+The disposable external-append reproduction has version-specific reviewed behavior:
+SDK 0.2.193 / CLI 2.1.346 restores the host title on a forced metadata flush;
+SDK 0.2.201 / CLI 2.1.354 adopts the external title. The latter was observed in
+an isolated CLI fixture and a live diagnostic; its complete update gate remains
+required. For adoption, explicitly reassert the host title and require fresh
+matching records after acknowledgement, a further forced flush, and cold resume.
+The injected record itself is not evidence. Reject mixed or incomplete suffixes,
+wrong-session-only evidence, and unreviewed version pairs or behavior. Direct
+file mutation is diagnostic-only and is not the managed publication route.
+
 ## 13. Implementation-plan responsibilities
 
 After user approval, the implementation plan must identify:

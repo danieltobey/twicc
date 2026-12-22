@@ -67,9 +67,15 @@ def isolated_environment(parent, token):
 def title_rows(path, session_id):
     if not path.exists():
         return []
-    return [row for line in path.read_bytes().split(b'\n')[:-1] if line
-            and (row := orjson.loads(line)).get('type') == 'custom-title'
-            and row.get('sessionId') == session_id]
+    return parse_title_rows(path.read_bytes(), session_id)
+
+
+def parse_title_rows(data, session_id):
+    rows = [row for line in data.split(b'\n')[:-1] if line
+            and (row := orjson.loads(line)).get('type') == 'custom-title']
+    if any(row.get('sessionId') != session_id for row in rows):
+        raise AssertionError('Wrong-session title record in canonical transcript')
+    return rows
 
 
 def transcript(root, session_id):
@@ -81,18 +87,35 @@ def transcript(root, session_id):
 
 async def wait_title(path, session_id, title, boundary=0):
     for _ in range(100):
-        rows = title_rows(path, session_id)
-        if len(rows) > boundary and rows[-1]['customTitle'] == title:
-            return rows
+        data = path.read_bytes() if path.exists() else b''
+        if data.endswith(b'\n'):
+            rows = parse_title_rows(data, session_id)
+            suffix = rows[boundary:]
+            if suffix:
+                assert all(row.get('customTitle') == title for row in suffix), 'Unexpected post-dispatch title sequence'
+                return rows
         await asyncio.sleep(.1)
-    raise AssertionError('No matching post-dispatch title record')
+    raise AssertionError('No complete post-dispatch title record')
+
+
+def external_append_behavior(report):
+    reviewed = {
+        ('0.2.193', '2.1.346 (Claude Code)'): 'restore',
+        ('0.2.201', '2.1.354 (Claude Code)'): 'adopt',
+    }
+    behavior = reviewed.get((report['sdk_version'], report['cli_version']))
+    assert behavior, 'Unreviewed SDK/CLI title behavior'
+    return behavior
 
 
 async def sdk_probe(root, env, report):
+    if not __debug__:
+        raise RuntimeError('Optimized Python cannot run the title diagnostic')
     from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, SystemMessage
     from twicc.providers.claude_code.hermetic import check_claude_init
     from twicc.providers.claude_code.title_control import rename_running_session, TitleControlError
 
+    behavior = external_append_behavior(report)
     session_id = str(uuid.uuid4())
     options = ClaudeAgentOptions(model='haiku', effort='low', cwd=str(root / 'cwd'), env=env,
         setting_sources=[], tools=[], allowed_tools=[], strict_mcp_config=True,
@@ -138,9 +161,18 @@ async def sdk_probe(root, env, report):
         with path.open('ab') as stream:
             stream.write(orjson.dumps({'type': 'custom-title', 'sessionId': session_id,
                                       'customTitle': 'EXTERNAL-FILE'}) + b'\n')
+        boundary = len(title_rows(path, session_id))
         await turn(client, 'Reply OK.' + ' ' * 70000)
-        assert title_rows(path, session_id)[-1]['customTitle'] == 'TITLE-A'
-        passed('file_append_reproduction', 'Active CLI metadata restores its title after external append.')
+        expected = 'TITLE-A' if behavior == 'restore' else 'EXTERNAL-FILE'
+        await wait_title(path, session_id, expected, boundary)
+        if behavior == 'adopt':
+            boundary = len(title_rows(path, session_id))
+            await rename_running_session(client, session_id, 'TITLE-A')
+            await wait_title(path, session_id, 'TITLE-A', boundary)
+            boundary = len(title_rows(path, session_id))
+            await turn(client, 'Reply OK.' + ' ' * 70000)
+            await wait_title(path, session_id, 'TITLE-A', boundary)
+        passed('file_append_reproduction', f'Reviewed external append behavior: {behavior}; host title verified.')
         await turn(client, 'Write the integers from 1 to 150, separated by spaces.', 'TITLE-B')
         passed('streaming_control', 'Control during text delta; matching record and completed response.')
         boundary = len(title_rows(path, session_id))

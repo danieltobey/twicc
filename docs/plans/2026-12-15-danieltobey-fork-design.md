@@ -1441,6 +1441,16 @@ Resizing will remember the set width and the chat will grow and shrink to fit if
   2026-09-03; Sol 6.2 2026-11-17, 6.1 2026-09-29, 6 2026-09-22; Terra 6.1 2026-10-26;
   Luna 6 2026-09-22, 5.6 2026-07-09. To recheck against the page text during the build:
   Fable 5 and 5.1, Opus 4.8 and 5, Sonnet 5 (read through a summary only).
+- Add Claude Opus 5.6 and Sonnet 5.6, released 2026-12-21, as the newest
+  choices for their families. Keep Opus 5.5 and Sonnet 5.5 as explicit versions
+  and preserve the existing floating family aliases. Both 5.6 models support
+  the 1M context window, five effort levels with a provider default of Medium,
+  high-resolution images and always-on adaptive thinking. Keep TwiCC's
+  existing context-limit controls.
+  Standard Anthropic accounts do not get Fast mode on either new entry.
+  Require Claude Code 2.1.354 or later, bundled by the Agent SDK 0.2.201.
+  [Release notes](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6) and
+  [Claude Code model settings](https://code.claude.com/docs/en/model-config).
 
 ### F17. Effort as a word, not signal bars *(fork)* — approved 2026-12-15
 
