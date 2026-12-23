@@ -78,6 +78,7 @@ from twicc.inline_artifacts.publications import merge_publications
 from twicc.paths import select_project_directory
 from twicc.providers.enrichment_cache import BorrowedEnrichment, EnrichmentCache
 from twicc.providers.latest_message import LatestMessageTracker, is_commentary, latest_message_of
+from twicc.providers.message_tokens import claude_call_total, fold_message_tokens, initial_token_window
 from twicc.providers.live_sync import (
     LiveSyncLimits, LiveSyncResult, LiveSyncUpdates, RawLiveSlice, SearchMessage, WorkflowTimelineSignal,
     read_live_slice,
@@ -3511,6 +3512,9 @@ class BaseSessionCompute:
         state = GroupState()
         items_to_update: list[SessionItem] = []
         all_item_updates: list[dict] = []
+        last_token_item = None
+        last_token_serialized = None
+        last_token_flushed = False
         all_tool_result_links: dict[tuple[str, int], dict] = {}
         all_agent_links: dict[tuple[str, str], dict] = {}
         # Index over ``all_tool_result_links`` (same dicts), per tool_use_id,
@@ -3536,6 +3540,7 @@ class BaseSessionCompute:
                 'async_message_source': item.async_message_source,
                 'async_message_reply_to': item.async_message_reply_to,
                 'message_id': item.message_id,
+                'token_usage': item.token_usage,
                 'cost': str(item.cost) if item.cost is not None else None,
                 'context_usage': item.context_usage,
                 'timestamp': item.timestamp.isoformat() if item.timestamp else None,
@@ -3544,10 +3549,15 @@ class BaseSessionCompute:
             }
 
         def flush_items(items: list[SessionItem]) -> None:
+            nonlocal last_token_serialized, last_token_flushed
             for item in items:
                 serialized = serialize_item(item)
-                if serialized != original_serialized.get(item.id):
+                changed = serialized != original_serialized.get(item.id)
+                if changed:
                     all_item_updates.append(serialized)
+                if item is last_token_item:
+                    last_token_flushed = True
+                    last_token_serialized = serialized if changed else None
 
         def serialize_tool_result_link(link: ToolResultLink) -> dict:
             return {
@@ -3618,6 +3628,8 @@ class BaseSessionCompute:
         last_context_usage: int | None = None
         token_total = None
         reasoning_token_total = None
+        token_window = initial_token_window(known_start=True)
+        shown_claude_calls: set[str] = set()
         latest_output_rate = session.output_token_rate
         latest_output_rate_at = session.output_token_rate_at
         output_rate_changed = False
@@ -3827,6 +3839,26 @@ class BaseSessionCompute:
             self.compute_item_cost_and_usage(
                 item, parsed, seen_message_ids, last_model,
             )
+            token_window, late_token = fold_message_tokens(
+                self, item, parsed, token_window, allow_claude_call=item.message_id not in shown_claude_calls,
+            )
+            if (item.token_usage and item.token_usage.get('message')
+                    and item.token_usage['message']['kind'] == 'api_call'):
+                shown_claude_calls.add(item.message_id)
+            if late_token and last_token_item is not None and last_token_item.line_num == late_token[0]:
+                previous = dict(last_token_item.token_usage or {'message': None})
+                previous['since_user'] = late_token[1]
+                last_token_item.token_usage = previous
+                if last_token_flushed:
+                    if last_token_serialized is None:
+                        last_token_serialized = serialize_item(last_token_item)
+                        all_item_updates.append(last_token_serialized)
+                    else:
+                        last_token_serialized['token_usage'] = previous
+            if token_window is not None and token_window.get('assistant') == item.line_num:
+                last_token_item, last_token_serialized, last_token_flushed = item, None, False
+            elif token_window is None or token_window.get('assistant') is None:
+                last_token_item, last_token_serialized, last_token_flushed = None, None, False
             if sample := self.output_rate_sample(item, parsed):
                 rate, completed_at = sample
                 if latest_output_rate_at is None or completed_at > latest_output_rate_at:
@@ -4217,7 +4249,7 @@ class BaseSessionCompute:
             'item_updates': all_item_updates,
             'item_fields': [
                 'display_level', 'group_head', 'group_tail', 'kind', 'model_output', 'message_id', 'async_message_id', 'async_message_source', 'async_message_reply_to',
-                'cost', 'context_usage', 'timestamp', 'git_directory', 'git_branch',
+                'token_usage', 'cost', 'context_usage', 'timestamp', 'git_directory', 'git_branch',
             ],
             'content_overrides': content_overrides,
             'tool_result_links_to_create': trl_to_create,
@@ -4239,6 +4271,7 @@ class BaseSessionCompute:
                 'token_total': token_total,
                 'token_total_complete': True,
                 'reasoning_token_total': reasoning_token_total,
+                'token_window': token_window,
                 **({'output_token_rate': latest_output_rate, 'output_token_rate_at': latest_output_rate_at.isoformat()}
                    if output_rate_changed else {}),
                 'cwd': cwd_state.last,
@@ -5050,6 +5083,15 @@ class BaseSessionCompute:
         current_line_num = session.last_line
         # The ingestion high-water mark at slice start: the upper bound of the stored lines (R1 range 2).
         start_last_line = session.last_line
+        token_window = (session.token_window if start_last_line and session.token_window is not None
+                        else initial_token_window(known_start=start_last_line == 0))
+        token_items = {}
+        late_token_updates = {}
+        # Read the bounded slice's existing line numbers before folding usage,
+        # so an ignored replay cannot advance the persisted token window.
+        existing_by_line = session_line_contributions(
+            session.id, list(range(start_last_line + 1, start_last_line + len(lines) + 1)),
+        )
         async_question_facts = []
         is_question_root = session.type == SessionType.SESSION and not session.parent_session_id
         question_scope: dict = {}
@@ -5128,6 +5170,8 @@ class BaseSessionCompute:
         # their chronological in-slice set, without materializing history.
         seen_message_ids: set[str] = set()
         checked_message_ids: set[str] = set()
+        shown_claude_calls: set[str] = set()
+        checked_claude_calls: set[str] = set()
 
         # Track items already processed in this batch so ``transform_inline``
         # can resolve ``<twicc:insert-screenshot />`` tags against
@@ -5293,6 +5337,31 @@ class BaseSessionCompute:
             self.compute_item_cost_and_usage(
                 item, parsed, seen_message_ids, last_model or session.model,
             )
+            if current_line_num not in existing_by_line:
+                if (self.provider == Provider.CLAUDE_CODE and item.kind == ItemKind.ASSISTANT_MESSAGE
+                        and item.message_id and claude_call_total(item.message_id, parsed, token_window) is not None
+                        and item.message_id not in checked_claude_calls):
+                    checked_claude_calls.add(item.message_id)
+                    if (getattr(item, 'token_total_delta', None) is None
+                            and message_items(session.id, item.message_id, below=current_line_num)
+                            .filter(kind=ItemKind.ASSISTANT_MESSAGE, token_usage__message__kind='api_call').exists()):
+                        shown_claude_calls.add(item.message_id)
+                token_window, late_token = fold_message_tokens(
+                    self, item, parsed, token_window, allow_claude_call=item.message_id not in shown_claude_calls,
+                )
+                if (item.token_usage and item.token_usage.get('message')
+                        and item.token_usage['message']['kind'] == 'api_call'):
+                    shown_claude_calls.add(item.message_id)
+                if late_token:
+                    previous = token_items.get(late_token[0])
+                    if previous is None:
+                        late_token_updates[late_token[0]] = late_token[1]
+                    else:
+                        value = dict(previous.token_usage or {'message': None})
+                        value['since_user'] = late_token[1]
+                        previous.token_usage = value
+                if token_window is not None and token_window.get('assistant') == current_line_num:
+                    token_items[current_line_num] = item
             item.output_rate_sample = self.output_rate_sample(item, parsed)
             item.cost = persisted_cost(item.cost)
 
@@ -5366,7 +5435,6 @@ class BaseSessionCompute:
             session=session, line_num__in=[item.line_num for item in items_only],
         )
         # One read for both the replays' old contributions and the insertion's existing lines.
-        existing_by_line = session_line_contributions(session.id, [item.line_num for item in items_only])
         before_existing_live = list(existing_by_line.values())
         # The insert runs before the lifecycle write: the slice-start ancestry and cold-policy
         # columns are still current for each batch's cold decision and bindings, which read the
@@ -5409,6 +5477,13 @@ class BaseSessionCompute:
         # Track line_nums of new and updated items
         new_line_nums: set[int] = inserted_line_nums
         modified_line_nums: set[int] = set()
+
+        if late_token_updates:
+            for previous in SessionItem.objects.filter(session_id=session.id, line_num__in=late_token_updates):
+                value = dict(previous.token_usage or {'message': None})
+                value['since_user'] = late_token_updates[previous.line_num]
+                SessionItem.objects.filter(pk=previous.pk).update(token_usage=value)
+                modified_line_nums.add(previous.line_num)
 
         # Second pass: compute group membership, tool_result links, and update cost/usage/timestamp fields
         for item, parsed in items_to_create:
@@ -5681,6 +5756,9 @@ class BaseSessionCompute:
             "git_directory", "git_branch", "model", "slug", "created_at",
             "last_started_at", "last_updated_at", "last_new_content_at", "latest_message_at", "compacted",
         ]
+        if session.token_window != token_window:
+            session.token_window = token_window
+            session_update_fields.append('token_window')
         if output_rate_changed:
             session_update_fields.extend(('output_token_rate', 'output_token_rate_at'))
         if stated_changed:

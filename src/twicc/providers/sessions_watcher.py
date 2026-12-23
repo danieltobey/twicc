@@ -349,7 +349,7 @@ def get_session_items(session: Session, line_nums: list[int]) -> list[dict]:
     ).order_by("line_num")
     items = list(items)
     load_current(items)
-    return [serialize_session_item(item) for item in items]
+    return [serialize_session_item(item, include_token_usage=True) for item in items]
 
 
 @sync_to_async
@@ -360,7 +360,7 @@ def get_items_metadata(session: Session, line_nums: list[int]) -> list[dict]:
     return serialize_session_items_metadata(SessionItem.objects.filter(
         session=session,
         line_num__in=line_nums,
-    ))
+    ), include_token_usage=True)
 
 
 @sync_to_async
@@ -411,7 +411,7 @@ def _read_after_slice(session: Session, project: Project, parent_session: Sessio
         else:
             items = list(SessionItem.objects.filter(session=session, line_num__in=new_line_nums).order_by("line_num"))
             load_current(items)
-            new_items = [serialize_session_item(item) for item in items]
+            new_items = [serialize_session_item(item, include_token_usage=True) for item in items]
         if new_items and modified_line_nums:
             updated_metadata = session_items_metadata(session.id, modified_line_nums)
     if is_subagent and parent_session and refresh_parent:

@@ -146,13 +146,15 @@ def test_codex_replaced_history_discards_old_totals():
     from twicc.providers.codex.rollout_migration import ReplaceCodexHistoryJob, _begin_replace_codex_history
     project = Project.objects.create(id='replaced-token-test')
     session = Session.objects.create(id='replaced-token-session', provider=Provider.CODEX, project=project,
-                                     token_total=100, reasoning_token_total=20, token_total_complete=True)
+                                     token_total=100, reasoning_token_total=20, token_total_complete=True,
+                                     token_window={'boundary': 1, 'total': 100})
     job = ReplaceCodexHistoryJob(Provider.CODEX, session.id, [], 0, 0, 0, None)
     _begin_replace_codex_history(job)
     session.refresh_from_db()
     assert session.token_total is None
     assert session.reasoning_token_total is None
     assert session.token_total_complete is False
+    assert session.token_window is None
 
 
 @pytest.mark.django_db
@@ -160,12 +162,14 @@ def test_raw_initial_sync_append_invalidates_cached_total():
     from twicc.providers.db_writer import UpdateSessionPayload, _apply_update_session_payload
     project = Project.objects.create(id='raw-token-test')
     session = Session.objects.create(id='raw-token-session', provider=Provider.CLAUDE_CODE, project=project,
-                                     token_total=100, token_total_complete=True, compute_version=1)
+                                     token_total=100, token_total_complete=True, compute_version=1,
+                                     token_window={'boundary': 1, 'total': 100})
     payload = UpdateSessionPayload(Provider.CLAUDE_CODE, session, [(1, '{}')], 3, 1, 1.0, True, False)
     _apply_update_session_payload(payload)
     session.refresh_from_db()
     assert session.token_total is None
     assert session.token_total_complete is False
+    assert session.token_window is None
 
 
 @pytest.mark.django_db

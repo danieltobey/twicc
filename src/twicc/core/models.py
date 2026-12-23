@@ -474,6 +474,7 @@ class Session(models.Model):
     token_total = models.PositiveBigIntegerField(null=True, blank=True)
     token_total_complete = models.BooleanField(default=False)
     reasoning_token_total = models.PositiveBigIntegerField(null=True, blank=True)
+    token_window = models.JSONField(null=True, blank=True)
     output_token_rate = models.FloatField(null=True, blank=True)
     output_token_rate_at = models.DateTimeField(null=True, blank=True)
     self_cost = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)  # Own items cost in USD
@@ -1006,6 +1007,7 @@ class SessionItem(models.Model):
     message_id = models.CharField(max_length=100, null=True, blank=True, db_index=True)  # API message ID for deduplication
     cost = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)  # Line cost in USD (null if no usage or duplicate message_id)
     context_usage = models.PositiveIntegerField(null=True, blank=True)  # Total tokens at this point (null if no usage)
+    token_usage = models.JSONField(null=True, blank=True)
 
     # Timestamp from JSONL line (stored as datetime in UTC)
     timestamp = models.DateTimeField(null=True, blank=True)

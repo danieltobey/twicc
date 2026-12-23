@@ -413,7 +413,7 @@ def serialize_usage_snapshot(snapshot, period_costs=None, references=None):
     return data
 
 
-def serialize_session_item(item):
+def serialize_session_item(item, *, include_token_usage=False):
     """
     Serialize a SessionItem model to a dictionary with full content.
 
@@ -421,7 +421,7 @@ def serialize_session_item(item):
     - GET /api/.../items/?range=... endpoint
     - WebSocket item_created messages
     """
-    return {
+    result = {
         "line_num": item.line_num,
         "content": effective_current(item),
         # Display metadata fields
@@ -438,12 +438,15 @@ def serialize_session_item(item):
         # without parsing the raw content (and even before content is loaded).
         "timestamp": item.timestamp.isoformat() if item.timestamp else None,
     }
+    if include_token_usage:
+        result['token_usage'] = item.token_usage
+    return result
 
 
 SESSION_ITEM_METADATA_FIELDS = ("line_num", "display_level", "group_head", "group_tail", "kind", "timestamp", "model_output", "async_message_id", "async_message_source", "async_message_reply_to")
 
 
-def serialize_session_items_metadata(queryset):
+def serialize_session_items_metadata(queryset, *, include_token_usage=False):
     """
     Serialize the SessionItems of a queryset to dictionaries WITHOUT content, ordered by line_num.
 
@@ -456,7 +459,8 @@ def serialize_session_items_metadata(queryset):
     them with ``.values()`` skips building one model instance per row, the main
     cost on sessions with tens of thousands of items.
     """
-    rows = list(queryset.order_by("line_num").values(*SESSION_ITEM_METADATA_FIELDS))
+    fields = (*SESSION_ITEM_METADATA_FIELDS, 'token_usage') if include_token_usage else SESSION_ITEM_METADATA_FIELDS
+    rows = list(queryset.order_by("line_num").values(*fields))
     for row in rows:
         # Item timestamp (ISO 8601, UTC) — surfaced at the metadata level so the
         # frontend has it for every item up front (content stays lazy-loaded),
@@ -470,7 +474,7 @@ def serialize_session_items_metadata(queryset):
 # (``twicc.core.prepared_queries``).
 _LINE_METADATA = PreparedValues(
     lambda session_id, lines: SessionItem.objects.filter(session_id=session_id, line_num__in=lines)
-    .order_by("line_num").values_list(*SESSION_ITEM_METADATA_FIELDS),
+    .order_by("line_num").values_list(*SESSION_ITEM_METADATA_FIELDS, 'token_usage'),
     session_id="\0prepared-session", lines=PreparedList(int),
 )
 
@@ -479,7 +483,7 @@ def session_items_metadata(session_id: str, line_nums) -> list[dict]:
     """:func:`serialize_session_items_metadata` of the session's items at ``line_nums``."""
     rows = []
     for values in _LINE_METADATA(session_id=session_id, lines=line_nums):
-        row = dict(zip(SESSION_ITEM_METADATA_FIELDS, values, strict=True))
+        row = dict(zip((*SESSION_ITEM_METADATA_FIELDS, 'token_usage'), values, strict=True))
         timestamp = row["timestamp"]
         row["timestamp"] = timestamp.isoformat() if timestamp else None
         rows.append(row)
@@ -503,6 +507,7 @@ def serialize_live_session_items(session_id: str, line_nums, contents: Mapping[i
         "async_message_id": row["async_message_id"],
         "async_message_source": row["async_message_source"],
         "async_message_reply_to": row["async_message_reply_to"],
+        "token_usage": row["token_usage"],
         "timestamp": row["timestamp"],
     } for row in session_items_metadata(session_id, line_nums)]
 

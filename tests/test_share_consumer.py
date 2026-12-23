@@ -699,3 +699,24 @@ def test_active_live_to_snapshot_sends_metadata_without_revoking_viewer(session)
         await comm.disconnect()
 
     _run(scenario())
+
+
+def test_live_share_omits_private_token_metadata(session):
+    share = _share(session, options={"mode": "live", "max_display_mode": "normal"})
+
+    async def scenario():
+        comm = _communicator(share.token)
+        connected, _ = await comm.connect()
+        assert connected
+        item = {"line_num": 2, "display_level": 1, "content": "{}", "kind": "assistant_message",
+                "token_usage": {"message": {"kind": "message_output", "total": 42}}}
+        await get_channel_layer().group_send("updates", {"type": "broadcast", "data": {
+            "type": "session_items_added", "session_id": session.id,
+            "items": [item], "updated_metadata": [{**item, "line_num": 1}],
+        }})
+        message = await comm.receive_json_from(timeout=2)
+        assert 'token_usage' not in message['items'][0]
+        assert 'token_usage' not in message['updated_metadata'][0]
+        await comm.disconnect()
+
+    _run(scenario())

@@ -258,6 +258,8 @@ const visibleItems = computed(() => {
 // message without manifest, or more native media than its inline entries),
 // each with its index in the content array.
 const hiddenIndexSet = computed(() => new Set(props.hiddenIndices))
+const firstTextIndex = computed(() => visibleItems.value.find(({ item, index, show }) =>
+    show && item.type === 'text' && item.text && !hiddenIndexSet.value.has(index))?.index)
 
 const allMediaEntries = computed(() => {
     return props.items
@@ -323,6 +325,7 @@ function controlCommentsCount(entry) {
                 :text="entry.item.text"
                 :inline-context="textContexts[entry.index]"
                 :commentary="commentary"
+                :token-usage-anchor="entry.index === firstTextIndex"
                 :role="commentary ? 'assistant' : role"
             />
             <!-- First image or document: render every one of them as one attachment strip -->

@@ -13,6 +13,7 @@ import { asyncMessagePins } from '../utils/asyncMessagePins.js'
 import { attachmentMatchKey, attachmentCountForMessage, matchableUserMessage } from '../utils/attachmentStrip.js'
 import { sweepLoadedSessions } from '../composables/reconcileSweep.js'
 import { createStatisticsRefresh } from '../composables/statisticsRefresh.js'
+import { latestMessageTokenUsage, trackMessageTokenUsageAnchor } from '../utils/messageTokenUsage.js'
 import {
     applyUnavailableRefusal, captureRefusalTarget, getSessionUnavailableReason, noteUnavailableReasonUpdate,
 } from '../utils/sessionAvailability.js'
@@ -62,6 +63,7 @@ function fixture({ fetched = false, lastLine = 2, stallMs = 30000, logger = quie
         attachmentMatchKey, attachmentCountForMessage, matchableUserMessage,
         applyUnavailableRefusal, captureRefusalTarget, getSessionUnavailableReason,
         codexAsyncMessagesInFlight: new Map(), mergeCodexAsyncMessages, mergeCodexAsyncPinEvidence, readCodexAsyncMessage, asyncMessagePins,
+        latestMessageTokenUsage, trackMessageTokenUsageAnchor,
     }
     const names = ['async loadSessionHistory', 'async ensureSessionItemsCoverage', 'async loadSessionItemsRanges',
         'async loadSessionMetadata', 'initSessionItemsFromMetadata', 'updateSessionItemsContent', 'clearOptimisticMessageIfMatched',
@@ -322,6 +324,37 @@ test('coverage checks fresh last_line after a coalesced pass settles', async () 
     assert.deepEqual(await Promise.all([first, second]), [true, true])
     assert.equal(store.sessionItems.s[1].kind, 'assistant_message')
 })
+
+for (const newerFrame of [false, true]) {
+    test(`reconnect recovers a late token patch in the existing gap fetch (newer frame: ${newerFrame})`, async () => {
+        const { store, respond, requests } = fixture({ fetched: true, lastLine: 3 })
+        const initialUsage = {
+            message: { kind: 'message_output', total: 42 },
+            since_user: { total: 100, status: 'partial', reported_through_line: 1 },
+        }
+        store.initSessionItemsFromMetadata('s', [
+            metadata[0], { ...metadata[1], token_usage: initialUsage },
+        ])
+        const lateUsage = { ...initialUsage, since_user: { total: 228, status: 'partial', reported_through_line: 3 } }
+        if (newerFrame) {
+            store.sessions.s.last_line = 4
+            // A live message following the gap has already advanced the
+            // cursor. The already-loaded candidate stays on the placeholder.
+            store.sessionItems.s.push({ line_num: 3, tokenUsageAnchor: 2 },
+                { ...transcript[1], line_num: 4 })
+            trackMessageTokenUsageAnchor(store.localState.sessions.s.tokenUsageCursor, store.sessionItems.s[3])
+        }
+        respond(async () => ({ ok: true, json: async () => [
+            { ...transcript[1], token_usage: lateUsage },
+            { line_num: 3, display_level: DISPLAY_LEVEL.DEBUG_ONLY, kind: 'token_usage', content: '{}' },
+        ] }))
+        assert.equal(await store.ensureSessionItemsCoverage('s'), true)
+        assert.deepEqual(requests, ['/api/projects/p/sessions/s/items/?range=2%3A2&range=3%3A3'])
+        assert.deepEqual(store.sessionItems.s[1].token_usage, lateUsage)
+        assert.equal(await store.ensureSessionItemsCoverage('s'), true)
+        assert.equal(requests.length, 1, 'no later pass reads already covered usage again')
+    })
+}
 
 test('conversation opening and reconnect coverage share one pending initial history load', async () => {
     const { store, respond, requests } = fixture()

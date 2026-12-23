@@ -19,6 +19,7 @@ import { getParsedContent, setParsedContent, hasContent } from '../utils/parsedC
 import { buildBackgroundWorkStatusLines } from '../utils/backgroundWork.js'
 import { isBufferActive } from '../utils/streamingBuffer.js'
 import { isUserMessageBoundary } from '../utils/modelOutput.js'
+import { latestMessageTokenUsage, trackMessageTokenUsageAnchor } from '../utils/messageTokenUsage.js'
 
 const source = readFileSync(new URL('./data.js', import.meta.url), 'utf8')
 function section(startText, endText) {
@@ -57,6 +58,7 @@ function makeStore(body, { items, events = [], mode = DISPLAY_MODE.NORMAL, proce
         useSettingsStore: () => settings, DISPLAY_LEVEL, DISPLAY_MODE, PROCESS_STATE, SYNTHETIC_ITEM, computeVisualItems, visualItemEqual,
         insertDaySeparators, makeBackgroundWorkStatusItem, markLiveTimestampAnchor, markMessageBlocks, sameTextBlockRole, visualTurnIndex, orderCompactItems, getParsedContent, setParsedContent,
         hasContent, buildBackgroundWorkStatusLines, isBufferActive, isUserMessageBoundary, toRaw, normalizeChatTimestamp,
+        latestMessageTokenUsage, trackMessageTokenUsageAnchor,
         visualItemsViews: createVisualItemsViews({ document: null }),
         getProviderHelpers: () => ({ matchesStreamingBlock: () => false }) }
     const actions = new Function(...Object.keys(deps),
@@ -67,7 +69,7 @@ function makeStore(body, { items, events = [], mode = DISPLAY_MODE.NORMAL, proce
     return defineStore(`shortcuts-${++id}`, {
         state: () => ({ sessions: { main: { id: 'main', provider: 'codex', compacted } }, sessionItems: { main: items },
             processStates: processState ? { main: processState } : {},
-            localState: { sessionEventSegments: {}, sessionEventRetired: {}, sessionInternalExpandedGroups: {}, failedSends: {},
+            localState: { sessions: {}, sessionEventSegments: {}, sessionEventRetired: {}, sessionInternalExpandedGroups: {}, failedSends: {},
                 optimisticMessages: optimisticItem ? { main: optimisticItem } : {}, sessionDebugOverride: {},
                 sessionExpandedGroups: { main: expanded }, sessionDetailedBlocks: { main: detailed },
                 streamingBlocks: streaming ? { main: { messageId: 'm', blocks: [{ blockIndex: 0, blockType: 'text', text: 'Part',
@@ -282,4 +284,30 @@ test('a stabilized row still re-renders when only its parsed content changes', a
     await nextTick()
     assert.equal(toRaw(streamingRow()), toRaw(firstRow), 'the row object is reused (same keys)')
     assert.deepEqual(seen, ['Part two'], 'its new parsed content reaches the render')
+})
+
+test('late token usage changes the raw row without rebuilding the visual list', async () => {
+    const reply = { line_num: 1, kind: 'assistant_message', display_level: DISPLAY_LEVEL.ALWAYS,
+        group_head: null, group_tail: null, timestamp: null, content: '{}' }
+    const store = makeStore(actionSource, { items: [reply] })
+    store.recomputeVisualItems('main')
+    const view = store.localState.sessionVisualItems.main
+    const seen = []
+    watch(() => store.sessionItems.main[0].token_usage, value => seen.push(value))
+    const usage = { message: { kind: 'message_output', total: 0 },
+        since_user: { total: 50, status: 'partial', reported_through_line: 2 } }
+    store.addSessionItems('main', [], [{ line_num: 1, token_usage: usage }])
+    await nextTick()
+    assert.deepEqual(seen, [usage])
+    assert.equal(store.sessionItems.main[0].kind, 'assistant_message')
+    assert.equal(store.localState.sessionVisualItems.main, view)
+
+    // A delayed body response can replace content after the WebSocket patch.
+    store.addSessionItems('main', [{ ...reply, token_usage: null }])
+    assert.deepEqual(store.sessionItems.main[0].token_usage, usage)
+
+    const open = store.localState.sessions.main = { tokenUsageCursor: { lineNum: 1, assistantLine: 1 } }
+    store.addSessionItems('main', [{ ...reply, line_num: 3 }])
+    assert.equal(store.sessionItems.main[1].tokenUsageAnchor, 1)
+    assert.deepEqual(open.tokenUsageCursor, { lineNum: 3, assistantLine: 3 })
 })

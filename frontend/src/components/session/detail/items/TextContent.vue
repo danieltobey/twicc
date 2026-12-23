@@ -1,6 +1,6 @@
 <script setup>
 import { MESSAGE_SUMMARY_CONTEXT } from '../../../../composables/useMessageSummary.js'
-import { computed, inject, ref } from 'vue'
+import { computed, inject, ref, useId } from 'vue'
 import MarkdownContent from '../../../ui/MarkdownContent.vue'
 import MessageHoverControls from './MessageHoverControls.vue'
 import { TRANSCRIPT_ENTRY_MARKDOWN } from '../../../../composables/useTranscriptEntryControls.js'
@@ -9,6 +9,7 @@ import { LEADING_SLASH_COMMAND_RE } from '../../../../utils/markdown'
 
 const props = defineProps({
     commentary: Boolean,
+    tokenUsageAnchor: { type: Boolean, default: true },
     inlineContext: { type: Object, default: null },
     text: {
         type: String,
@@ -33,6 +34,9 @@ const entry = inject(TRANSCRIPT_ENTRY_MARKDOWN, null)
 const useMessageControls = computed(() => transcriptControls?.enabled.value && !entry?.enabled.value
     && ['user', 'assistant'].includes(props.role))
 const textRef = ref(null)
+const usageId = `message-token-usage-${useId()}`
+const tokenUsage = computed(() => useMessageControls.value && props.role === 'assistant' && props.tokenUsageAnchor
+    ? transcriptControls.tokenUsage?.value : null)
 
 const display = computed(() => displayInlineText(props.text, props.inlineContext))
 const displayText = computed(() => display.value.source)
@@ -47,11 +51,13 @@ const tagSlashCommand = computed(() =>
 
 <template>
     <div ref="textRef" class="text-content" :class="{ 'assistant-presentation': transcriptControls?.assistantPresentation?.value, 'text-content--commentary': commentary }"
-        :role="role" :tabindex="useMessageControls ? 0 : undefined">
+        :role="role" :tabindex="useMessageControls ? 0 : undefined" :aria-describedby="tokenUsage ? usageId : undefined">
         <MarkdownContent :source="displayText" :summary-context="summaryContext" :summary-active="summaryActive" :speakable="role === 'assistant'" :inline-context="display.inlineContext" :tag-slash-command="tagSlashCommand"
             :spawned-session-report="transcriptControls?.assistantPresentation?.value">
             <template v-if="useMessageControls" #message-controls="{ showRaw, toggleRaw, copySource }">
-                <MessageHoverControls :anchor="textRef" :timestamp="transcriptControls.timestamp.value"
+                <MessageHoverControls v-if="tokenUsage || toggleRaw || copySource" :anchor="textRef"
+                    :timestamp="toggleRaw || copySource ? transcriptControls.timestamp.value : null"
+                    :token-usage="tokenUsage" :token-usage-id="usageId" :token-usage-target="textRef"
                     :show-raw="showRaw" :toggle-raw="toggleRaw" :copy-source="copySource" />
             </template>
         </MarkdownContent>

@@ -176,10 +176,12 @@ class ShareConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
                 return
             if not await _session_is_ready(sid):
                 return
-            items = [it for it in (data.get("items") or []) if self._visible(it)]
+            items = [{k: v for k, v in it.items() if k != 'token_usage'}
+                     for it in (data.get("items") or []) if self._visible(it)]
             # New items can rewrite the group metadata of earlier lines (a growing
             # group's group_tail): relay those rows too, under the same ceiling.
-            updated_metadata = [it for it in (data.get("updated_metadata") or []) if self._visible(it)]
+            updated_metadata = [{k: v for k, v in it.items() if k != 'token_usage'}
+                                for it in (data.get("updated_metadata") or []) if self._visible(it)]
             if not items and not updated_metadata:
                 return
             message = {

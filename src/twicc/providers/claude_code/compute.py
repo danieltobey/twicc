@@ -2694,7 +2694,10 @@ class ClaudeCodeSessionCompute(BaseSessionCompute):
         if msg_id:
             item.message_id = msg_id
         usage = message.get("usage")
-        if not usage:
+        if not isinstance(usage, dict) or not usage:
+            return
+        creation = usage.get('cache_creation')
+        if creation and not isinstance(creation, dict):
             return
 
         # Skip entries whose ``usage`` payload sums to zero tokens. The CLI
@@ -2707,6 +2710,8 @@ class ClaudeCodeSessionCompute(BaseSessionCompute):
         # rule and make the header ring briefly drop to 0% until the
         # next real assistant message lands.
         token_usage = to_token_usage(usage)
+        if any(type(value) is not int or value < 0 for value in token_usage):
+            return
         context_usage = calculate_line_context_usage(token_usage)
         if context_usage == 0:
             return

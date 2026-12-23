@@ -15195,7 +15195,13 @@ var Oh, kh, Ah, jh, Mh, Nh, Ph = o((() => {
 		"session.list.tokenRateUnavailable": "— 토큰/초",
 		"session.list.tokenRateUnavailableTooltip": "이 대화에 사용할 수 있는 신뢰할 만한 측정값이 없습니다.",
 		"session.list.tokensUnavailable": "— 토큰",
-		"session.list.tokensUnavailableTooltip": "아직 토큰 사용량을 확인할 수 없습니다."
+		"session.list.tokensUnavailableTooltip": "아직 토큰 사용량을 확인할 수 없습니다.",
+		"session.messageTokens.message": "메시지 토큰",
+		"session.messageTokens.apiCall": "API 호출 토큰",
+		"session.messageTokens.messageOutput": "메시지 출력 토큰",
+		"session.messageTokens.sinceUser": "마지막 사용자 메시지 이후",
+		"session.messageTokens.sinceUserPartial": "마지막 사용자 메시지 이후 (부분 집계)",
+		"session.messageTokens.unavailable": "확인할 수 없음"
 	};
 })), yg = /* @__PURE__ */ c({ default: () => _g }), bg = o((() => {
 	vg();

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { babelParse, parse } from '@vue/compiler-sfc'
+import { h } from 'vue'
+import { compileComponent, descendants, makeRenderer } from '../../../../../tests/helpers/scrollerComponentHarness.js'
+import { messageTokenUsage } from '../../../../utils/messageTokenUsage.js'
 
 const sfc = readFileSync(new URL('./MessageHoverControls.vue', import.meta.url), 'utf8')
 const { content } = parse(sfc).descriptor.scriptSetup
@@ -46,4 +49,19 @@ test('entry overlays stay inside the viewport and hide when the card leaves it',
     assert.equal(measure({ entry: true, anchorTop: 70, labelTop: 85 }).top, '100px')
     assert.equal(measure({ entry: true, anchorTop: 510, anchorBottom: 575, labelTop: 527 }).hidden, true)
     assert.equal(measure({ entry: true }).top, '220px', 'an entry without a summary label uses the card')
+})
+
+test('the usage readout presents localized counts and the scope of partial reports', t => {
+    const Usage = compileComponent(new URL('./MessageTokenUsage.vue', import.meta.url))
+    const usage = messageTokenUsage({
+        message: null,
+        since_user: { total: 23456, status: 'partial', reported_through_line: 21 },
+    })
+    const { renderer, root } = makeRenderer()
+    const app = renderer.createApp({ render: () => h(Usage, { usage }) })
+    app.mount(root)
+    t.after(() => app.unmount())
+    assert.deepEqual(descendants(root, node => node.type === 'dt' || node.type === 'dd').map(node => node.text), [
+        'Message tokens', 'Unavailable', 'Since last user message (partial)', '23,456',
+    ])
 })

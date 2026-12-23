@@ -5450,5 +5450,11 @@
     "session.list.tokenRateUnavailable": "— Token/s",
     "session.list.tokenRateUnavailableTooltip": "Keine zuverlässige Messung für diesen Chat verfügbar.",
     "session.list.tokensUnavailable": "— Token",
-    "session.list.tokensUnavailableTooltip": "Noch keine Token-Nutzung verfügbar."
+    "session.list.tokensUnavailableTooltip": "Noch keine Token-Nutzung verfügbar.",
+    "session.messageTokens.message": "Nachrichten-Token",
+    "session.messageTokens.apiCall": "Token des API-Aufrufs",
+    "session.messageTokens.messageOutput": "Ausgabetoken der Nachricht",
+    "session.messageTokens.sinceUser": "Seit letzter Nutzernachricht",
+    "session.messageTokens.sinceUserPartial": "Seit letzter Nutzernachricht (teilweise)",
+    "session.messageTokens.unavailable": "Nicht verfügbar"
 }

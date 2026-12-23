@@ -713,6 +713,7 @@ const toolbarToggle = ref(null)
 const { opened: toolbarOpen, toggle: toggleToolbar, close: closeToolbar } = useDisclosureToolbar(toolbar, toolbarToggle)
 // Provided by SessionItem: false when the toolbar is hidden (debug display mode).
 const toolbarEnabled = inject('markdownToolbarEnabled', ref(true))
+const messageActionsEnabled = computed(() => props.showToolbar && toolbarEnabled.value)
 const entryControls = inject(TRANSCRIPT_ENTRY_MARKDOWN, null)
 const entryOwnsToolbar = computed(() => !!entryControls?.enabled.value)
 watch([() => props.showToolbar, toolbarEnabled, entryOwnsToolbar], ([shown, enabled, inEntry]) => {
@@ -1095,7 +1096,8 @@ function handleLinkClick(event) {
             </ul>
         </wa-details>
         <template v-if="$slots['message-controls'] && !entryOwnsToolbar">
-            <slot v-if="showToolbar && toolbarEnabled && !summaryHidden" name="message-controls" :show-raw="showRaw" :toggle-raw="toggleRaw" :copy-source="copySource" />
+            <slot v-if="!summaryHidden" name="message-controls" :show-raw="showRaw"
+                :toggle-raw="messageActionsEnabled ? toggleRaw : null" :copy-source="messageActionsEnabled ? copySource : null" />
         </template>
         <div v-else-if="showToolbar && !entryOwnsToolbar" ref="toolbar" class="markdown-toolbar" :data-open="toolbarOpen">
             <wa-button-group orientation="vertical" :label="$t('markdown.tools.label')">

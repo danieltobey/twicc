@@ -2039,7 +2039,7 @@ async def session_items(request, project_id, session_id, parent_session_id=None)
 
     items = await sync_to_async(list)(session.items.filter(q_filter))
     await aload_current(items)
-    data = [serialize_session_item(item) for item in items]
+    data = [serialize_session_item(item, include_token_usage=True) for item in items]
     return JsonResponse(data, safe=False)
 
 
@@ -2062,7 +2062,7 @@ async def session_items_metadata(request, project_id, session_id, parent_session
         return refused
 
     queryset = session.items.exclude(display_level=ItemDisplayLevel.DEBUG_ONLY)
-    data = await sync_to_async(serialize_session_items_metadata)(queryset)
+    data = await sync_to_async(serialize_session_items_metadata)(queryset, include_token_usage=True)
     return JsonResponse(data, safe=False)
 
 

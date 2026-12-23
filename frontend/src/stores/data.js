@@ -20,6 +20,7 @@ import {
 import { getScopeSessionList, getStableSessionList } from '../utils/sessionLists.js'
 import { sessionMessageTime } from '../utils/sessionSort.js'
 import { getRootSessions } from '../utils/rootSessions.js'
+import { latestMessageTokenUsage, trackMessageTokenUsageAnchor } from '../utils/messageTokenUsage.js'
 import { getUnreadMemos } from '../utils/unreadMemos.js'
 import { getTreeRootWindows } from '../utils/treeRootWindows.js'
 import { getArchivedProjectIds, getWorktreeIdsByParent } from '../utils/projectScopes.js'
@@ -290,6 +291,7 @@ function metadataItem(m) {
         group_tail: m.group_tail,
         kind: m.kind,
         model_output: m.model_output,
+        ...(m.token_usage != null ? { token_usage: m.token_usage } : {}),
         ...(m.async_message_id ? { async_message_id: m.async_message_id, async_message_source: m.async_message_source } : {}),
         timestamp: m.timestamp ?? null,  // ISO 8601; available before content loads
         content: null,  // Will be filled by content fetch
@@ -2733,13 +2735,37 @@ export const useDataStore = defineStore('data', {
          */
         addSessionItems(sessionId, newItems, updatedMetadata = null, { recompute = true } = {}) {
             let targetArray = this.sessionItems[sessionId]
+            const local = this.localState.sessions?.[sessionId]
+            const tokenUsageCursor = local?.tokenUsageCursor && toRaw(local.tokenUsageCursor)
+            const openingTokenUsage = local?.openingTokenUsage
+            let visualMetadataChanged = false
 
             // First, apply metadata updates to pre-existing items
-            if (updatedMetadata?.length && targetArray) {
+            if (updatedMetadata?.length && (targetArray || openingTokenUsage)) {
                 for (const update of updatedMetadata) {
+                    if (openingTokenUsage && update.token_usage != null) {
+                        const current = openingTokenUsage.get(update.line_num)
+                        openingTokenUsage.set(update.line_num, latestMessageTokenUsage(current, update.token_usage))
+                    }
                     const index = update.line_num - 1
-                    const existingItem = targetArray[index]
+                    const existingItem = targetArray?.[index]
                     if (!existingItem) continue
+
+                    // A usage-only patch updates the mounted message control through
+                    // the raw item without rebuilding the visual transcript.
+                    if (update.token_usage !== undefined) {
+                        if (update.token_usage != null) {
+                            existingItem.token_usage = latestMessageTokenUsage(existingItem.token_usage, update.token_usage)
+                        }
+                        if (Object.keys(update).every(key => key === 'line_num' || key === 'token_usage')) continue
+                    }
+                    visualMetadataChanged ||= existingItem.display_level !== update.display_level
+                        || existingItem.group_head !== update.group_head || existingItem.group_tail !== update.group_tail
+                        || existingItem.kind !== update.kind
+                        || (update.model_output !== undefined && existingItem.model_output !== update.model_output)
+                        || (update.async_message_id !== undefined && (existingItem.async_message_id !== update.async_message_id
+                            || existingItem.async_message_source !== update.async_message_source))
+                        || (update.timestamp !== undefined && existingItem.timestamp !== update.timestamp)
 
                     // For user_message or assistant_message that acquires a group_tail,
                     // check if we need to migrate internal suffix expansion to external group
@@ -2770,7 +2796,7 @@ export const useDataStore = defineStore('data', {
             // Then add new items
             if (!newItems?.length) {
                 // Even with no new items, metadata updates may require recompute
-                if (recompute && updatedMetadata?.length) {
+                if (recompute && visualMetadataChanged) {
                     this.recomputeVisualItems(sessionId)
                 }
                 return
@@ -2789,12 +2815,14 @@ export const useDataStore = defineStore('data', {
 
             let extendedOverGap = false
             let asyncItems
-            for (const item of newItems) {
+            for (const received of newItems) {
+                let item = received
                 const index = item.line_num - 1 // line_num is 1-based, array is 0-based
 
                 // Extending by MORE than the item's own slot means placeholders
                 // are created for intermediate lines this iteration won't fill.
-                if (targetArray.length < index) {
+                const firstGap = targetArray.length
+                if (firstGap < index) {
                     extendedOverGap = true
                 }
 
@@ -2803,8 +2831,21 @@ export const useDataStore = defineStore('data', {
                     targetArray.push({ line_num: targetArray.length + 1 })
                 }
 
+                // A report in the gap can have updated the already-loaded
+                // assistant text. Save its line on the first existing placeholder
+                // before advancing the cursor to rows from after the gap.
+                if (firstGap < index && tokenUsageCursor?.assistantLine) {
+                    targetArray[firstGap].tokenUsageAnchor = tokenUsageCursor.assistantLine
+                }
+
                 // Place item at correct index
+                const priorUsage = targetArray[index].token_usage
+                if (priorUsage != null) {
+                    const usage = latestMessageTokenUsage(priorUsage, item.token_usage)
+                    if (usage !== item.token_usage) item = { ...item, token_usage: usage }
+                }
                 targetArray[index] = item
+                if (tokenUsageCursor) trackMessageTokenUsageAnchor(tokenUsageCursor, item)
                 if (item.async_message_id || item.async_message_reply_to) (asyncItems ||= []).push(item)
             }
             if (asyncItems) {
@@ -2857,7 +2898,7 @@ export const useDataStore = defineStore('data', {
             // DEBUG_ONLY lines appended after the last one (a big share of a live turn:
             // token counts, tool results) change no row outside the debug view; the last
             // recompute recorded whether their times can move an event.
-            const debugOnlyAppend = previousLength > 0 && !extendedOverGap && !updatedMetadata?.length && !retired?.length
+            const debugOnlyAppend = previousLength > 0 && !extendedOverGap && !visualMetadataChanged && !retired?.length
                 && debugAppendSafeSessions.has(sessionId)
                 && newItems.every(item => item.display_level === DISPLAY_LEVEL.DEBUG_ONLY && item.line_num > previousLength)
             if (recompute && !debugOnlyAppend) this.recomputeVisualItems(sessionId)
@@ -3608,6 +3649,9 @@ export const useDataStore = defineStore('data', {
             const pending = Promise.resolve().then(async () => {
                 local.itemsFetched = true
                 local.itemsLoading = true
+                // A late provider report can patch an older row while the
+                // opening snapshots are in flight, before its row exists here.
+                const openingTokenUsage = local.openingTokenUsage = new Map()
                 armStallTimer()
                 const first = parentSessionId ? 1 : Math.max(1, lastLine - INITIAL_ITEMS_COUNT + 1)
                 const last = parentSessionId ? Math.min(lastLine, INITIAL_ITEMS_COUNT) : lastLine
@@ -3643,6 +3687,10 @@ export const useDataStore = defineStore('data', {
                     this.initSessionItemsFromMetadata(sessionId, metadata, { recompute: false, lastLine })
                     this.updateSessionItemsContent(sessionId, items, { recompute: false })
                     if (liveItems.length) this.addSessionItems(sessionId, liveItems, null, { recompute: false })
+                    for (const [line, usage] of openingTokenUsage) {
+                        const row = this.sessionItems[sessionId]?.[line - 1]
+                        if (row) row.token_usage = latestMessageTokenUsage(row.token_usage, usage)
+                    }
                     this.recomputeVisualItems(sessionId)
                     if (metadata.some(item => item.async_message_id)) this.loadCodexAsyncMessages(baseUrl, sessionId, metadata)
                     local.itemsLoadingError = false
@@ -3673,6 +3721,7 @@ export const useDataStore = defineStore('data', {
                     // A superseded load leaves the loading state to its successor.
                     if (!controller.signal.aborted && this.localState.sessions[sessionId] === local) {
                         local.itemsLoading = false
+                        delete local.openingTokenUsage
                     }
                 }
             })
@@ -3836,8 +3885,15 @@ export const useDataStore = defineStore('data', {
                 // Tail window: collect missing lines, to fetch with content.
                 const windowStart = Math.max(1, serverLastLine - INITIAL_ITEMS_COUNT + 1)
                 const missingTail = []
+                let tokenUsageAnchors
+                const appendAnchor = this.localState.sessions[sessionId].tokenUsageCursor?.assistantLine
+                const firstUnknown = Math.max(windowStart, items.length + 1)
                 for (let line = windowStart; line <= serverLastLine; line++) {
-                    if (isBare(items[line - 1])) missingTail.push(line)
+                    const item = items[line - 1]
+                    if (!isBare(item) && !item?.tokenUsageAnchor) continue
+                    missingTail.push(line)
+                    const anchor = item?.tokenUsageAnchor ?? (line === firstUnknown ? appendAnchor : null)
+                    if (anchor) (tokenUsageAnchors ||= new Set()).add(anchor)
                 }
 
                 // Before the window: bare placeholders only need their metadata back.
@@ -3852,8 +3908,11 @@ export const useDataStore = defineStore('data', {
 
                 let ok = true
                 if (missingTail.length) {
+                    const lines = tokenUsageAnchors
+                        ? [...new Set([...missingTail, ...tokenUsageAnchors])].sort((a, b) => a - b)
+                        : missingTail
                     const loaded = await this.loadSessionItemsRanges(
-                        projectId, sessionId, lineNumsToRanges(missingTail), parentSessionId,
+                        projectId, sessionId, lineNumsToRanges(lines), parentSessionId,
                     )
                     ok = loaded && ok
                 }
@@ -4189,6 +4248,7 @@ export const useDataStore = defineStore('data', {
         mergeSessionItemsMetadata(sessionId, metadata, { lastLine = 0 } = {}) {
             const targetArray = this.sessionItems[sessionId]
             if (!targetArray) return
+            const tokenUsageCursor = toRaw(this.localState.sessions?.[sessionId]?.tokenUsageCursor)
 
             let changed = false
             const fill = (lineNum, item) => {
@@ -4196,7 +4256,10 @@ export const useDataStore = defineStore('data', {
                     targetArray.push({ line_num: targetArray.length + 1 })
                 }
                 const existing = targetArray[lineNum - 1]
-                if (existing.display_level != null || hasContent(existing)) return
+                if (existing.display_level != null || hasContent(existing)) {
+                    if (item.token_usage != null) existing.token_usage = latestMessageTokenUsage(existing.token_usage, item.token_usage)
+                    return
+                }
                 targetArray[lineNum - 1] = item
                 changed = true
             }
@@ -4205,6 +4268,7 @@ export const useDataStore = defineStore('data', {
             for (const m of metadata) {
                 for (; next < m.line_num; next++) fill(next, debugOnlyStub(next))
                 fill(m.line_num, metadataItem(m))
+                if (tokenUsageCursor) trackMessageTokenUsageAnchor(tokenUsageCursor, m)
                 if (m.async_message_reply_to) (asyncReplies ||= []).push(m)
                 next = m.line_num + 1
             }
@@ -4234,6 +4298,8 @@ export const useDataStore = defineStore('data', {
             if (this.localState.sessions[sessionId]) {
                 this.localState.sessions[sessionId].itemsFetched = false
                 this.localState.sessions[sessionId].itemsLoading = false
+                delete this.localState.sessions[sessionId].tokenUsageCursor
+                delete this.localState.sessions[sessionId].openingTokenUsage
             }
             delete this.sessionItems[sessionId]
             debugAppendSafeSessions.delete(sessionId)
@@ -6012,15 +6078,18 @@ export const useDataStore = defineStore('data', {
          */
         initSessionItemsFromMetadata(sessionId, metadata, { recompute = true, lastLine = 0 } = {}) {
             const items = []
+            const tokenUsageCursor = { lineNum: 0, assistantLine: null }
             let asyncReplies
             for (const m of metadata) {
                 while (items.length < m.line_num - 1) items.push(debugOnlyStub(items.length + 1))
                 items.push(metadataItem(m))
+                trackMessageTokenUsageAnchor(tokenUsageCursor, m)
                 if (m.async_message_reply_to) (asyncReplies ||= []).push(m)
             }
             if (asyncReplies) this.noteCodexAsyncPinEvidence(sessionId, [], asyncReplies)
             while (items.length < lastLine) items.push(debugOnlyStub(items.length + 1))
             this.sessionItems[sessionId] = items
+            if (this.localState.sessions?.[sessionId]) this.localState.sessions[sessionId].tokenUsageCursor = tokenUsageCursor
 
             // Compute visual items after initialization
             if (recompute) this.recomputeVisualItems(sessionId)
@@ -6036,6 +6105,7 @@ export const useDataStore = defineStore('data', {
         updateSessionItemsContent(sessionId, items, { recompute = true } = {}) {
             const sessionItemsArray = this.sessionItems[sessionId]
             if (!sessionItemsArray) return
+            const tokenUsageCursor = this.localState.sessions?.[sessionId]?.tokenUsageCursor
 
             const updatedItems = []
             let asyncItems
@@ -6059,6 +6129,10 @@ export const useDataStore = defineStore('data', {
                         sessionItemsArray[index].kind = item.kind
                     }
                     if (item.model_output !== undefined) sessionItemsArray[index].model_output = item.model_output
+                    if (item.token_usage != null) {
+                        const row = sessionItemsArray[index]
+                        row.token_usage = latestMessageTokenUsage(row.token_usage, item.token_usage)
+                    }
                     if (item.async_message_id !== undefined) {
                         sessionItemsArray[index].async_message_id = item.async_message_id
                         sessionItemsArray[index].async_message_source = item.async_message_source
@@ -6066,6 +6140,7 @@ export const useDataStore = defineStore('data', {
                     if (item.timestamp !== undefined) {
                         sessionItemsArray[index].timestamp = item.timestamp
                     }
+                    if (tokenUsageCursor) trackMessageTokenUsageAnchor(tokenUsageCursor, sessionItemsArray[index])
                     updatedItems.push(sessionItemsArray[index])
                     if (item.async_message_id) (asyncItems ||= []).push(sessionItemsArray[index])
                     else if (item.async_message_reply_to) (asyncItems ||= []).push(item)

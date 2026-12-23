@@ -2070,12 +2070,14 @@ const { dragOverType, onDragEnter, onDragLeave, onDragOver, onDrop, attachFiles 
 const searchHighlightTerms = ref([])
 provide('searchHighlightTerms', searchHighlightTerms)
 
+function holdTranscriptScrollPosition() {
+    noteScrollIntent()
+    scrollerRef.value?.holdScrollPosition()
+}
+provide('holdTranscriptScrollPosition', holdTranscriptScrollPosition)
 provide(MESSAGE_SUMMARY_VISIT, createMessageSummaryVisit(
     lineNum => scrollToLineNum(lineNum, { align: 'start', highlight: false }),
-    () => {
-        noteScrollIntent()
-        scrollerRef.value?.holdScrollPosition()
-    },
+    holdTranscriptScrollPosition,
 ))
 
 // File-link resolution for MarkdownContent rendered inside the session items

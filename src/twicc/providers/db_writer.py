@@ -3244,7 +3244,8 @@ def _apply_update_session_payload(payload: UpdateSessionPayload, *, prepared=_UN
             payload.session.token_total = None
             payload.session.reasoning_token_total = None
             payload.session.token_total_complete = False
-            update_fields.extend(("token_total", "reasoning_token_total", "token_total_complete"))
+            payload.session.token_window = None
+            update_fields.extend(("token_total", "reasoning_token_total", "token_total_complete", "token_window"))
         payload.session.save(update_fields=update_fields)
 
         apply_contribution_changes([], [], before_sessions=[before_session],

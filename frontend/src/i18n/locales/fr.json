@@ -5450,5 +5450,11 @@
     "session.list.tokenRateUnavailable": "— jetons/s",
     "session.list.tokenRateUnavailableTooltip": "Aucune mesure fiable disponible pour cette conversation.",
     "session.list.tokensUnavailable": "— jetons",
-    "session.list.tokensUnavailableTooltip": "Aucune utilisation de jetons disponible pour le moment."
+    "session.list.tokensUnavailableTooltip": "Aucune utilisation de jetons disponible pour le moment.",
+    "session.messageTokens.message": "Jetons du message",
+    "session.messageTokens.apiCall": "Jetons de l’appel API",
+    "session.messageTokens.messageOutput": "Jetons de sortie du message",
+    "session.messageTokens.sinceUser": "Depuis le dernier message utilisateur",
+    "session.messageTokens.sinceUserPartial": "Depuis le dernier message utilisateur (partiel)",
+    "session.messageTokens.unavailable": "Indisponible"
 }

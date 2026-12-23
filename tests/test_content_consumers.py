@@ -65,9 +65,11 @@ def test_metadata_serializer_shape_and_order(owner):
     SessionItem.objects.create(session=owner, line_num=1, content='', display_level=1, kind='user_message')
     assert serialize_session_items_metadata(owner.items.order_by('-line_num')) == [
         {'line_num': 1, 'display_level': 1, 'group_head': None, 'group_tail': None, 'kind': 'user_message',
-         'timestamp': None},
+         'timestamp': None, 'model_output': 0, 'async_message_id': None, 'async_message_source': None,
+         'async_message_reply_to': None},
         {'line_num': 2, 'display_level': 2, 'group_head': 2, 'group_tail': 3, 'kind': 'tool_use',
-         'timestamp': '2026-08-01T00:00:03.300000+00:00'},
+         'timestamp': '2026-08-01T00:00:03.300000+00:00', 'model_output': 0, 'async_message_id': None,
+         'async_message_source': None, 'async_message_reply_to': None},
     ]
 
 

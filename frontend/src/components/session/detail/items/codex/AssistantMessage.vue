@@ -1,12 +1,13 @@
 <script setup>
 import { MESSAGE_SUMMARY_CONTEXT } from '../../../../../composables/useMessageSummary.js'
-import { computed, inject, ref, nextTick, onMounted } from 'vue'
+import { computed, inject, ref, nextTick, onMounted, useId } from 'vue'
 import { useDataStore } from '../../../../../stores/data'
 import { useDetailsClosing } from '../../../../../composables/useDetailsClosing'
 import { segmentInlineTextContext } from '../../../../../inline-artifacts/rendering.js'
 import { splitProposedPlan } from '../../../../../providers/codex/proposedPlan'
 import TextContent from '../TextContent.vue'
 import MarkdownContent from '../../../../ui/MarkdownContent.vue'
+import MessageHoverControls from '../MessageHoverControls.vue'
 
 const props = defineProps({
     commentary: Boolean,
@@ -34,6 +35,12 @@ const summary = inject(MESSAGE_SUMMARY_CONTEXT, null)
 const segments = computed(() => splitProposedPlan(props.text, props.inlineContext ?? {}))
 
 const dataStore = useDataStore()
+
+const transcriptControls = inject('transcriptMessageControls', null)
+const planBody = ref(null)
+const usageId = `message-token-usage-${useId()}`
+const planTokenUsage = computed(() => segments.value && !segments.value.before && !segments.value.after
+    && !summary?.hidden && transcriptControls?.enabled.value ? transcriptControls.tokenUsage?.value : null)
 
 // Persisted open/closed state, mirroring ``Reasoning`` — but INVERTED: the
 // plan is the turn's deliverable, so the details default OPEN. The store
@@ -89,11 +96,14 @@ function onAfterHide() {
             <span slot="summary" class="items-details-summary">
                 <strong class="items-details-summary-name">{{ $t('session.tools.proposedPlan') }}</strong>
             </span>
-            <div v-if="isOpen || isClosing()" class="proposed-plan-body">
+            <div v-if="isOpen || isClosing()" ref="planBody" class="proposed-plan-body"
+                :tabindex="planTokenUsage ? 0 : undefined" :aria-describedby="planTokenUsage ? usageId : undefined">
+                <MessageHoverControls v-if="planTokenUsage" :anchor="planBody"
+                    :token-usage="planTokenUsage" :token-usage-id="usageId" :token-usage-target="planBody" />
                 <MarkdownContent :source="segments.plan" :summary-context="summary" :inline-context="segmentInlineTextContext(inlineContext, segments.planOffset)" />
             </div>
         </wa-details>
-        <TextContent v-if="segments.after" :text="segments.after" :inline-context="segmentInlineTextContext(inlineContext, segments.afterOffset)" :commentary="commentary" role="assistant" />
+        <TextContent v-if="segments.after" :text="segments.after" :inline-context="segmentInlineTextContext(inlineContext, segments.afterOffset)" :commentary="commentary" :token-usage-anchor="!segments.before" role="assistant" />
     </div>
     <TextContent v-else :text="text" :inline-context="inlineContext" :commentary="commentary" role="assistant" />
 </template>

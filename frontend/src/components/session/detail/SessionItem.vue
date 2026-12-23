@@ -22,6 +22,7 @@ import UnknownEntry from './items/UnknownEntry.vue'
 import FailedSendBanner from './items/FailedSendBanner.vue'
 import BackgroundWorkStatus from './items/BackgroundWorkStatus.vue'
 import MessageTimestamp from './items/MessageTimestamp.vue'
+import { messageTokenUsage } from '../../../utils/messageTokenUsage.js'
 import AppTooltip from '../../ui/AppTooltip.vue'
 import BlockDetailsToggle from './BlockDetailsToggle.vue'
 import AgentMessageDetails from './items/AgentMessageDetails.vue'
@@ -296,6 +297,12 @@ provide('transcriptMessageControls', {
     enabled: computed(() => props.overlayMessageControls),
     insideThinkingGroup: computed(() => props.insideThinkingGroup),
     timestamp: computed(() => props.content?.timestamp ?? props.timestamp),
+    tokenUsage: computed(() => {
+        const line = persistedLine.value
+        if (!props.overlayMessageControls || props.kind !== 'assistant_message' || props.syntheticKind
+            || props.content?.syntheticKind || !Number.isInteger(line) || line < 1) return null
+        return messageTokenUsage(dataStore.getSessionItem(props.sessionId, line)?.token_usage)
+    }),
     assistantPresentation,
 })
 

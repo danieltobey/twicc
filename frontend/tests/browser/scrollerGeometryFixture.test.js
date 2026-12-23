@@ -147,7 +147,7 @@ test('missing-content substitution uses the public cache-invalidating action and
     const item = { line_num: 1, kind: 'assistant_message', display_level: DISPLAY_LEVEL.ALWAYS,
         group_head: null, group_tail: null, content: JSON.stringify({ text: 'old content' }) }
     getParsedContent(item)
-    const store = { sessionItems: { main: [item] }, visual: [], ...actions,
+    const store = { sessionItems: { main: [item] }, localState: { sessions: {} }, visual: [], ...actions,
         _retireStreamingBlocks() { return [] }, clearOptimisticMessageIfMatched() {}, resolveMidTurnMessages() {}, recomputeVisualItems(id) { this.visual = computeVisualItems(this.sessionItems[id], DISPLAY_MODE.NORMAL) },
         getSessionVisualItems() { return this.visual } }
     store.recomputeVisualItems('main')

@@ -1046,6 +1046,42 @@ Daniel declined estimated per-chat credit and quota usage.
   restart behavior, unavailable rates and measured interval pairing, plus list
   display and localization. Check live updates, late frames and reload.
 
+#### Message token hover — approved 2026-12-23
+
+- On assistant message hover show available provider-reported usage and the
+  cumulative usage reported since the last visible user message. This running
+  total counts provider reports in transcript order, includes repeated context
+  across model calls and is labelled partial; it is not a claim of causal
+  attribution when a later user message overlaps an earlier call. Missing
+  usage is unavailable, never zero or inferred from text. A later report
+  updates the latest assistant row in the same user-message window, without
+  assigning that report to the message's own count; a new user row closes the
+  prior window.
+- Claude's count is API-call usage keyed by the provider message ID. Multiple
+  displayed blocks can share that call; show it on the first eligible visible
+  text row, including when a thinking or tool block came first, and label it
+  as call usage. Count fresh
+  input, cache reads, cache writes and output once, including neither duplicate
+  blocks nor a fabricated separate thinking count. Codex's optional native
+  completed-message content count is output only (including a sampled footer),
+  not the model-call input or reasoning. Show it as provider-reported message
+  output. Do not attach a separate Codex token-count event to a message by
+  proximity. Count each valid call report once in the running total.
+- Use the existing visible user-message classification for boundaries. Exclude
+  internal messages, tool-result wrappers and copied Codex fork history; the
+  latter still advances the deduplication baseline. Subagent usage belongs to
+  its own transcript, not automatically to the parent. Persist sparse facts and
+  a bounded incremental cursor, backfill existing histories through background
+  computation, and preserve correctness across replay, truncation and restart.
+  No per-hover transcript scan, per-token writes or new setting. Token hover
+  metadata is private to the owner and is omitted from shared-session REST and
+  WebSocket payloads. Existing provider-native raw usage already present in
+  shared transcript content is unchanged; this does not redact that content.
+- Verify deduplication and caches, split Claude messages, missing and zero
+  counts, Codex content counts, prompt boundaries, late reports, fork history,
+  resume, historical recompute and live metadata. Exercise owner and share
+  paths and accessible hover/focus/touch behavior on desktop and mobile.
+
 ### Browser companion connection status
 
 - The plug reflects the currently loaded Browser document. After navigation

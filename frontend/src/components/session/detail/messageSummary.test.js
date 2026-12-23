@@ -7,6 +7,7 @@ import { useSummariesStore, summarySourceKey } from '../../../stores/summaries.j
 import { messageSummaryModule } from '../../../../tests/helpers/messageSummaryHarness.js'
 import { PROVIDER } from '../../../constants.js'
 import { useTextToSpeechStore } from '../../../stores/textToSpeech.js'
+import { messageTokenUsage } from '../../../utils/messageTokenUsage.js'
 import { compileComponent, descendants, flush, makeRenderer, deferred } from '../../../../tests/helpers/scrollerComponentHarness.js'
 
 const descriptor = (fields = {}) => ({ session_id: 's', source_key: 'native', source_hash: 'hash', policy_key: 'p', first_line: 12, text_lines: [12, 14], eligible: true, saved: null, previous: null, ...fields })
@@ -250,6 +251,7 @@ test('Codex before/plan/after segments consume one row context and create no add
         '../../../../../stores/data': { useDataStore: () => ({ isDetailOpen: () => false, setDetailOpen() {} }) },
         '../../../../../composables/useDetailsClosing': details, '../../../../../inline-artifacts/rendering.js': rendering,
         '../../../../../providers/codex/proposedPlan': plan, '../TextContent.vue': Text, '../../../../ui/MarkdownContent.vue': Markdown,
+        '../MessageHoverControls.vue': { render: () => null },
     })
     const { renderer, root } = makeRenderer(); const app = renderer.createApp({ setup() { Vue.provide(module.MESSAGE_SUMMARY_CONTEXT, context); return () => Vue.h(Assistant, { text: 'Before\n\n<proposed_plan>\nPlan\n</proposed_plan>\n\nAfter', sessionId: 's', lineNum: 12 }) } })
     app.mount(root); t.after(() => app.unmount()); await flush()
@@ -258,6 +260,38 @@ test('Codex before/plan/after segments consume one row context and create no add
     assert.ok(segments.every(n => n.props.context === context))
     context.hidden = true; await flush(); assert.ok(segments.every(n => n.props.hidden))
     assert.equal(descendants(root, n => n.type === 'section').length, 0)
+})
+
+test('token usage only resolves the mounted owner assistant row and uses its persisted coordinates', () => {
+    const source = read('./SessionItem.vue')
+    const start = source.indexOf('const persistedLine =')
+    const persistedLine = source.slice(start, source.indexOf('\n', start))
+    const provide = source.slice(source.indexOf("provide('transcriptMessageControls'"), source.indexOf('// Failed-send bubble'))
+    const setup = new Function('props', 'computed', 'provide', 'dataStore', 'assistantPresentation', 'messageTokenUsage',
+        `${persistedLine}\n${provide}`)
+    const reads = []
+    const props = Vue.reactive({ kind: 'assistant_message', overlayMessageControls: false,
+        lineNum: 4, contentLineNum: 7, sessionId: 's' })
+    const dataStore = { getSessionItem(...target) {
+        reads.push(target)
+        return { token_usage: { message: { kind: 'message_output', total: 0 } } }
+    } }
+    let controls
+    setup(props, Vue.computed, (_key, value) => { controls = value }, dataStore, null, messageTokenUsage)
+    assert.equal(controls.tokenUsage.value, null, 'share lacks owner controls')
+    props.overlayMessageControls = true
+    props.syntheticKind = 'streaming_block'
+    assert.equal(controls.tokenUsage.value, null)
+    props.syntheticKind = null
+    props.kind = 'user_message'
+    assert.equal(controls.tokenUsage.value, null)
+    assert.deepEqual(reads, [])
+    props.kind = 'assistant_message'
+    assert.equal(controls.tokenUsage.value.messageTotal, 0)
+    assert.deepEqual(reads, [['s', 7]])
+    props.contentLineNum = null
+    assert.equal(controls.tokenUsage.value, null)
+    assert.deepEqual(reads, [['s', 7]])
 })
 
 test('the actual SessionItem source gate excludes synthetic, user, tool, reasoning and compact rows', async () => {

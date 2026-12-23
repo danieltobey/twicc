@@ -89,7 +89,7 @@ def test_a_slice_broadcasts_what_one_read_pass_returns(provider_home, monkeypatc
     items = list(SessionItem.objects.filter(session=session).order_by("line_num"))
     load_current(items)
     added, = by_type["session_items_added"]
-    assert added["items"] == [serialize_session_item(item) for item in items]
+    assert added["items"] == [serialize_session_item(item, include_token_usage=True) for item in items]
     assert "twicc:context" not in added["items"][0]["content"]
     # The case the read-back metadata covers: a group the slice extended after inserting its head.
     assert any(item.group_tail is not None and item.group_tail > item.line_num for item in items)
@@ -218,7 +218,7 @@ def test_a_codex_slice_broadcasts_the_stored_texts_of_its_rewritten_lines(provid
     monkeypatch.undo()
     items = list(SessionItem.objects.filter(session_id=session_id).order_by("line_num"))
     load_current(items)
-    assert added["items"] == [serialize_session_item(item) for item in items]
+    assert added["items"] == [serialize_session_item(item, include_token_usage=True) for item in items]
     assert "replacement_history" not in added["items"][2]["content"]
 
 
@@ -246,7 +246,7 @@ def test_reads_after_a_slice_send_the_modified_lines_metadata_and_refresh_the_pa
         reads = watcher_module._read_after_slice(child, project, parent, [3], [1], True, {3: "{}"}, **kwargs)
     assert [item["line_num"] for item in reads.new_items] == [3]
     assert reads.updated_metadata == serialize_session_items_metadata(
-        SessionItem.objects.filter(session=child, line_num__in=[1]))
+        SessionItem.objects.filter(session=child, line_num__in=[1]), include_token_usage=True)
     assert [row["line_num"] for row in reads.updated_metadata] == [1]
     # The parent is read back only when the caller says the slice changed it (the default: no read).
     parent_reads = [query["sql"] for query in queries.captured_queries
@@ -274,6 +274,6 @@ def test_live_slice_preserves_async_message_fields():
                                       async_message_reply_to="message-0")
     reads = watcher_module._read_after_slice(session, project, None, [1], [], False,
                                              {1: '{"text": "hello"}'})
-    assert reads.new_items == [serialize_session_item(item)]
+    assert reads.new_items == [serialize_session_item(item, include_token_usage=True)]
     assert (reads.new_items[0]["async_message_id"], reads.new_items[0]["async_message_source"],
             reads.new_items[0]["async_message_reply_to"]) == ("message-1", "delivery", "message-0")
