@@ -55,13 +55,21 @@ test('the usage readout presents localized counts and the scope of partial repor
     const Usage = compileComponent(new URL('./MessageTokenUsage.vue', import.meta.url))
     const usage = messageTokenUsage({
         message: null,
-        since_user: { total: 23456, status: 'partial', reported_through_line: 21 },
+        since_user: { total: 23456, status: 'partial', reported_through_line: 21,
+            breakdown: { new_input: 20000, cached_input: 0, output: 3456, reasoning: 312 } },
     })
     const { renderer, root } = makeRenderer()
     const app = renderer.createApp({ render: () => h(Usage, { usage }) })
     app.mount(root)
     t.after(() => app.unmount())
-    assert.deepEqual(descendants(root, node => node.type === 'dt' || node.type === 'dd').map(node => node.text), [
-        'Message tokens', 'Unavailable', 'Since last user message (partial)', '23,456',
+    const readout = scope => descendants(root, node => node.props['data-token-scope'] === scope)
+        .flatMap(scopeNode => descendants(scopeNode, node => node.type === 'dt' || node.type === 'dd').map(node => node.text))
+    assert.deepEqual(readout('message'), [
+        'Message tokens', 'Unavailable', 'New input', 'Unavailable', 'Cached input', 'Unavailable',
+        'Output', 'Unavailable', 'Reasoning (included in output)', 'Unavailable',
+    ])
+    assert.deepEqual(readout('since-user'), [
+        'Since last user message (partial)', '23,456', 'New input', '20,000', 'Cached input', '0',
+        'Output', '3,456', 'Reasoning (included in output)', '312',
     ])
 })

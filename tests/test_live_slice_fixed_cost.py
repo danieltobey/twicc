@@ -261,7 +261,7 @@ def certified_root_slices(provider: str, tmp_path: Path) -> tuple[list[str], Pat
 # What remains compiled: the two bulk inserts (content row, item row). A Claude line of an API message
 # already seen in an earlier slice adds one indexed read (its usage was counted there).
 SLICE_BUDGETS = {
-    Provider.CLAUDE_CODE: (30, 5),
+    Provider.CLAUDE_CODE: (31, 6),  # Indexed first-valid hover usage deduplication.
     Provider.CODEX: (24, 4),
 }
 

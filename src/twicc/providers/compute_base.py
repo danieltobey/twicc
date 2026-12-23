@@ -3630,6 +3630,7 @@ class BaseSessionCompute:
         reasoning_token_total = None
         token_window = initial_token_window(known_start=True)
         shown_claude_calls: set[str] = set()
+        counted_claude_calls: set[str] = set()
         latest_output_rate = session.output_token_rate
         latest_output_rate_at = session.output_token_rate_at
         output_rate_changed = False
@@ -3841,7 +3842,10 @@ class BaseSessionCompute:
             )
             token_window, late_token = fold_message_tokens(
                 self, item, parsed, token_window, allow_claude_call=item.message_id not in shown_claude_calls,
+                allow_claude_count=item.message_id not in counted_claude_calls,
             )
+            if item.token_usage and item.token_usage.get('_claude_counted'):
+                counted_claude_calls.add(item.message_id)
             if (item.token_usage and item.token_usage.get('message')
                     and item.token_usage['message']['kind'] == 'api_call'):
                 shown_claude_calls.add(item.message_id)
@@ -5172,6 +5176,8 @@ class BaseSessionCompute:
         checked_message_ids: set[str] = set()
         shown_claude_calls: set[str] = set()
         checked_claude_calls: set[str] = set()
+        counted_claude_calls: set[str] = set()
+        checked_claude_counts: set[str] = set()
 
         # Track items already processed in this batch so ``transform_inline``
         # can resolve ``<twicc:insert-screenshot />`` tags against
@@ -5338,6 +5344,13 @@ class BaseSessionCompute:
                 item, parsed, seen_message_ids, last_model or session.model,
             )
             if current_line_num not in existing_by_line:
+                if (self.provider == Provider.CLAUDE_CODE and item.message_id
+                        and item.message_id not in checked_claude_counts
+                        and claude_call_total(item.message_id, parsed, token_window) is not None):
+                    checked_claude_counts.add(item.message_id)
+                    if message_items(session.id, item.message_id, below=current_line_num).filter(
+                            token_usage___claude_counted=True).exists():
+                        counted_claude_calls.add(item.message_id)
                 if (self.provider == Provider.CLAUDE_CODE and item.kind == ItemKind.ASSISTANT_MESSAGE
                         and item.message_id and claude_call_total(item.message_id, parsed, token_window) is not None
                         and item.message_id not in checked_claude_calls):
@@ -5348,7 +5361,10 @@ class BaseSessionCompute:
                         shown_claude_calls.add(item.message_id)
                 token_window, late_token = fold_message_tokens(
                     self, item, parsed, token_window, allow_claude_call=item.message_id not in shown_claude_calls,
+                    allow_claude_count=item.message_id not in counted_claude_calls,
                 )
+                if item.token_usage and item.token_usage.get('_claude_counted'):
+                    counted_claude_calls.add(item.message_id)
                 if (item.token_usage and item.token_usage.get('message')
                         and item.token_usage['message']['kind'] == 'api_call'):
                     shown_claude_calls.add(item.message_id)

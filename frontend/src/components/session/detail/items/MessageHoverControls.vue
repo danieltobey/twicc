@@ -15,7 +15,7 @@ const props = defineProps({
     toggleRaw: { type: Function, default: null },
     copySource: { type: Function, default: null },
     entry: Boolean,
-    tokenUsage: { type: Object, default: null },
+    tokenUsage: { type: Array, default: null },
     tokenUsageId: { type: String, default: null },
     tokenUsageTarget: { type: Object, default: null },
 })
@@ -52,6 +52,9 @@ function position() {
         return
     }
     overlay.value.style.setProperty('--message-hover-available-width', `${bounds.width}px`)
+    if (props.tokenUsage) {
+        overlay.value.style.setProperty('--message-hover-available-height', `${bounds.bottom - bounds.top}px`)
+    }
     // Overlap the row edge so the controls remain reachable across the width handle.
     const right = row?.getBoundingClientRect().right ?? anchor.right
     const start = props.entry ? Math.min(right - 22, anchor.right - 4) : right - 22

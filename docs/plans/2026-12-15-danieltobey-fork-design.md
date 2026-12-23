@@ -1067,6 +1067,19 @@ Daniel declined estimated per-chat credit and quota usage.
   not the model-call input or reasoning. Show it as provider-reported message
   output. Do not attach a separate Codex token-count event to a message by
   proximity. Count each valid call report once in the running total.
+- Show the existing totals and break each scope into separate rows for new
+  input, cached input, output and reasoning. For Claude, new input is fresh
+  input plus cache creation, using the 5-minute and 1-hour write counts or
+  the flat creation count once. Cached input is cache reads, and separately
+  metered reasoning is unavailable. For Codex call reports, new input is
+  input minus cached input, and reasoning is the valid reported subset of
+  output. Label reasoning as included in output and never add it to output
+  or the total. Show zero only when reported or established from complete
+  provider counters. Use “Unavailable” for an unknown category in either
+  scope. A cumulative component is unavailable when any counted report lacks
+  it. Codex message output has no associated input or reasoning categories.
+  Preserve the separate message and partial running scopes on desktop hover,
+  keyboard focus and touch.
 - Use the existing visible user-message classification for boundaries. Exclude
   internal messages, tool-result wrappers and copied Codex fork history; the
   latter still advances the deduplication baseline. Subagent usage belongs to
@@ -1077,8 +1090,9 @@ Daniel declined estimated per-chat credit and quota usage.
   metadata is private to the owner and is omitted from shared-session REST and
   WebSocket payloads. Existing provider-native raw usage already present in
   shared transcript content is unchanged; this does not redact that content.
-- Verify deduplication and caches, split Claude messages, missing and zero
-  counts, Codex content counts, prompt boundaries, late reports, fork history,
+- Verify deduplication and caches, category breakdowns and reasoning as a
+  subset of output, split Claude messages, missing and zero counts, Codex
+  content counts, prompt boundaries, late reports, fork history,
   resume, historical recompute and live metadata. Exercise owner and share
   paths and accessible hover/focus/touch behavior on desktop and mobile.
 

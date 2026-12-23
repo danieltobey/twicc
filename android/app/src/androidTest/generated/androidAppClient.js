@@ -14894,7 +14894,11 @@ var Dh, Oh, kh, Ah, jh, Mh, Nh = o((() => {
 		"session.messageTokens.messageOutput": "메시지 출력 토큰",
 		"session.messageTokens.sinceUser": "마지막 사용자 메시지 이후",
 		"session.messageTokens.sinceUserPartial": "마지막 사용자 메시지 이후 (부분 집계)",
-		"session.messageTokens.unavailable": "확인할 수 없음"
+		"session.messageTokens.unavailable": "확인할 수 없음",
+		"session.messageTokens.newInput": "새 입력",
+		"session.messageTokens.cachedInput": "캐시된 입력",
+		"session.messageTokens.output": "출력",
+		"session.messageTokens.reasoningSubset": "추론 (출력에 포함)"
 	};
 })), vg = /* @__PURE__ */ c({ default: () => gg }), yg = o((() => {
 	_g();

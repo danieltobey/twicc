@@ -5456,5 +5456,9 @@
     "session.messageTokens.messageOutput": "Ausgabetoken der Nachricht",
     "session.messageTokens.sinceUser": "Seit letzter Nutzernachricht",
     "session.messageTokens.sinceUserPartial": "Seit letzter Nutzernachricht (teilweise)",
-    "session.messageTokens.unavailable": "Nicht verfügbar"
+    "session.messageTokens.unavailable": "Nicht verfügbar",
+    "session.messageTokens.newInput": "Neue Eingabe",
+    "session.messageTokens.cachedInput": "Eingabe aus dem Cache",
+    "session.messageTokens.output": "Ausgabe",
+    "session.messageTokens.reasoningSubset": "Denken (in der Ausgabe enthalten)"
 }

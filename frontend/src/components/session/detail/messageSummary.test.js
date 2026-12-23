@@ -287,7 +287,7 @@ test('token usage only resolves the mounted owner assistant row and uses its per
     assert.equal(controls.tokenUsage.value, null)
     assert.deepEqual(reads, [])
     props.kind = 'assistant_message'
-    assert.equal(controls.tokenUsage.value.messageTotal, 0)
+    assert.equal(controls.tokenUsage.value.find(scope => scope.scope === 'message').total, 0)
     assert.deepEqual(reads, [['s', 7]])
     props.contentLineNum = null
     assert.equal(controls.tokenUsage.value, null)

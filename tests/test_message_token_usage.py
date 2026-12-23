@@ -24,6 +24,22 @@ def _usage(input_tokens=10, output_tokens=5):
             'cache_read_input_tokens': 20, 'cache_creation_input_tokens': 3}
 
 
+def _breakdown(new_input, cached_input, output, reasoning):
+    return dict(new_input=new_input, cached_input=cached_input, output=output, reasoning=reasoning)
+
+
+def _since(total, line, breakdown):
+    return {'total': total, 'status': 'partial', 'reported_through_line': line, 'breakdown': breakdown}
+
+
+def _output(total):
+    return {'kind': 'message_output', 'total': total, 'breakdown': _breakdown(None, None, total, None)}
+
+
+def _call(identifier, total=38):
+    return {'kind': 'api_call', 'id': identifier, 'total': total, 'breakdown': _breakdown(13, 20, 5, None)}
+
+
 def _codex_user(text):
     return {'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
         'type': 'UserMessage', 'id': text, 'content': [{'type': 'text', 'text': text}]}}}
@@ -72,8 +88,8 @@ def test_claude_split_messages_restart_and_historical_recompute(tmp_path):
     _append(path, [_claude('user', 'prompt'), _claude('assistant', 'one', message_id='msg1', usage=_usage())])
     drain_live_sync(ClaudeCodeSessionCompute(), session, path)
     first = session.items.get(line_num=2)
-    assert first.token_usage == {'message': {'kind': 'api_call', 'id': 'msg1', 'total': 38},
-        'since_user': {'total': 38, 'status': 'partial', 'reported_through_line': 2}}
+    assert first.token_usage == {'message': _call('msg1'), '_claude_counted': True,
+        'since_user': _since(38, 2, _breakdown(13, 20, 5, None))}
     _append(path, [_claude('assistant', 'split', message_id='msg1', usage=_usage()),
                    _claude('assistant', 'next', message_id='msg2', usage=_usage(20, 5))])
     drain_live_sync(ClaudeCodeSessionCompute(), session, path)
@@ -95,11 +111,9 @@ def test_codex_counts_reports_and_message_content_without_guessing(tmp_path):
                    _codex_usage(35), _codex_assistant('late', 4)])
     drain_live_sync(CodexSessionCompute(), session, path)
     early = session.items.get(line_num=2).token_usage
-    assert early == {'message': {'kind': 'message_output', 'total': 7},
-                     'since_user': {'total': 35, 'status': 'partial', 'reported_through_line': 3}}
+    assert early == {'message': _output(7), 'since_user': _since(35, 3, _breakdown(10, 20, 5, 2))}
     late = session.items.get(line_num=5).token_usage
-    assert late == {'message': {'kind': 'message_output', 'total': 4},
-                    'since_user': {'total': 35, 'status': 'partial', 'reported_through_line': 3}}
+    assert late == {'message': _output(4), 'since_user': _since(35, 3, _breakdown(10, 20, 5, 2))}
     _append(path, [_codex_user('next'), _codex_assistant('unknown')])
     drain_live_sync(CodexSessionCompute(), session, path)
     assert session.items.get(line_num=7).token_usage is None
@@ -120,8 +134,7 @@ def test_late_codex_usage_updates_prior_visible_row_and_recomputes(tmp_path):
     _append(path, [_codex_usage(35)])
     updates = drain_live_sync(CodexSessionCompute(), session, path)
     assert 2 in updates.modified_line_nums
-    assert session.items.get(line_num=2).token_usage['since_user'] == {
-        'total': 35, 'status': 'partial', 'reported_through_line': 3}
+    assert session.items.get(line_num=2).token_usage['since_user'] == _since(35, 3, _breakdown(10, 20, 5, 2))
     before = list(session.items.order_by('line_num').values_list('token_usage', flat=True))
     _recompute(CodexSessionCompute(), session)
     assert list(session.items.order_by('line_num').values_list('token_usage', flat=True)) == before
@@ -150,8 +163,7 @@ def test_late_usage_recompute_across_batch_boundary(tmp_path):
     drain_live_sync(CodexSessionCompute(), session, path)
     assert session.items.get(line_num=2).token_usage['since_user']['total'] == 35
     _recompute(CodexSessionCompute(), session)
-    assert session.items.get(line_num=2).token_usage['since_user'] == {
-        'total': 35, 'status': 'partial', 'reported_through_line': 513}
+    assert session.items.get(line_num=2).token_usage['since_user'] == _since(35, 513, _breakdown(10, 20, 5, 2))
 
 
 @pytest.mark.django_db
@@ -171,8 +183,8 @@ def test_fork_copied_history_does_not_start_or_contribute_window(tmp_path):
     drain_live_sync(CodexSessionCompute(), session, path)
     assert session.items.get(line_num=4).token_usage is None
     assert session.items.get(line_num=7).token_usage == {
-        'message': {'kind': 'message_output', 'total': 6},
-        'since_user': {'total': 35, 'status': 'partial', 'reported_through_line': 8}}
+        'message': _output(6),
+        'since_user': _since(35, 8, _breakdown(10, 20, 5, 2))}
     before = list(session.items.order_by('line_num').values_list('token_usage', flat=True))
     _recompute(CodexSessionCompute(), session)
     assert list(session.items.order_by('line_num').values_list('token_usage', flat=True)) == before
@@ -202,8 +214,7 @@ def test_new_user_boundary_prevents_late_report_patching_earlier_message(tmp_pat
                    _codex_usage(35), _codex_assistant('new', 4)])
     drain_live_sync(CodexSessionCompute(), session, path)
     assert session.items.get(line_num=2).token_usage['since_user'] is None
-    assert session.items.get(line_num=5).token_usage['since_user'] == {
-        'total': 35, 'status': 'partial', 'reported_through_line': 4}
+    assert session.items.get(line_num=5).token_usage['since_user'] == _since(35, 4, _breakdown(10, 20, 5, 2))
     before = list(session.items.order_by('line_num').values_list('token_usage', flat=True))
     _recompute(CodexSessionCompute(), session)
     assert list(session.items.order_by('line_num').values_list('token_usage', flat=True)) == before
@@ -242,7 +253,7 @@ def test_claude_call_anchors_first_text_after_nontext_prefix(tmp_path, prefix):
     drain_live_sync(ClaudeCodeSessionCompute(), session, path)
     _append(path, [_claude('assistant', 'text', message_id='same', usage=_usage())])
     drain_live_sync(ClaudeCodeSessionCompute(), session, path)
-    assert session.items.get(line_num=3).token_usage['message'] == {'kind': 'api_call', 'id': 'same', 'total': 38}
+    assert session.items.get(line_num=3).token_usage['message'] == _call('same')
     _append(path, [_claude('assistant', 'duplicate', message_id='same', usage=_usage())])
     drain_live_sync(ClaudeCodeSessionCompute(), session, path)
     assert session.items.get(line_num=4).token_usage['message'] is None
@@ -289,7 +300,7 @@ def test_claude_prefix_usage_survives_when_text_omits_usage(tmp_path):
     drain_live_sync(ClaudeCodeSessionCompute(), session, path)
     _append(path, [text])
     drain_live_sync(ClaudeCodeSessionCompute(), session, path)
-    assert session.items.get(line_num=3).token_usage['message'] == {'kind': 'api_call', 'id': 'same', 'total': 38}
+    assert session.items.get(line_num=3).token_usage['message'] == _call('same')
     _recompute(ClaudeCodeSessionCompute(), session)
     assert session.items.get(line_num=3).token_usage['message']['total'] == 38
 
@@ -326,3 +337,146 @@ def test_codex_incomplete_snapshot_can_be_completed_later(tmp_path):
     assert session.items.get(line_num=2).token_usage['since_user']['total'] == 70
     _recompute(CodexSessionCompute(), session)
     assert session.items.get(line_num=2).token_usage['since_user']['total'] == 70
+
+
+@pytest.mark.django_db
+def test_codex_breakdown_subtracts_cache_and_accumulates_across_live_restart(tmp_path):
+    project = Project.objects.create(id='breakdown-codex')
+    session = Session.objects.create(id='breakdown-codex', provider=Provider.CODEX, project=project)
+    path = tmp_path / 'codex.jsonl'
+    path.touch()
+    first = _codex_usage(358632, 358494, 138)
+    last = first['payload']['info']['last_token_usage']
+    last.update(cached_input_tokens=356224, reasoning_output_tokens=10)
+    _append(path, [_codex_user('prompt'), _codex_assistant('answer', 22), first])
+    drain_live_sync(CodexSessionCompute(), session, path)
+    usage = session.items.get(line_num=2).token_usage
+    assert usage['message'] == _output(22)
+    assert usage['since_user'] == _since(358632, 3, _breakdown(2270, 356224, 138, 10))
+    _append(path, [_codex_usage(358667)])
+    drain_live_sync(CodexSessionCompute(), session, path)
+    assert session.items.get(line_num=2).token_usage['since_user'] == _since(
+        358667, 4, _breakdown(2280, 356244, 143, 12))
+    before = session.items.get(line_num=2).token_usage
+    _recompute(CodexSessionCompute(), session)
+    assert session.items.get(line_num=2).token_usage == before
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('null_cache', [False, True])
+def test_codex_missing_component_remains_unknown_for_window(tmp_path, null_cache):
+    project = Project.objects.create(id='breakdown-missing')
+    session = Session.objects.create(id='breakdown-missing', provider=Provider.CODEX, project=project)
+    path = tmp_path / 'missing.jsonl'
+    path.touch()
+    first = _codex_usage(35)
+    last = first['payload']['info']['last_token_usage']
+    del last['cached_input_tokens']
+    if null_cache:
+        last['cached_input_tokens'] = None
+    del last['reasoning_output_tokens']
+    _append(path, [_codex_user('prompt'), _codex_assistant('answer', 8), first])
+    drain_live_sync(CodexSessionCompute(), session, path)
+    _append(path, [_codex_usage(70)])
+    drain_live_sync(CodexSessionCompute(), session, path)
+    assert session.items.get(line_num=2).token_usage['since_user'] == _since(
+        70, 4, _breakdown(None, None, 10, None))
+    _recompute(CodexSessionCompute(), session)
+    assert session.items.get(line_num=2).token_usage['since_user']['breakdown'] == _breakdown(None, None, 10, None)
+
+
+@pytest.mark.django_db
+def test_claude_split_cache_creation_is_not_double_counted(tmp_path):
+    project = Project.objects.create(id='breakdown-claude')
+    session = Session.objects.create(id='breakdown-claude', provider=Provider.CLAUDE_CODE, project=project)
+    path = tmp_path / 'claude.jsonl'
+    path.touch()
+    usage = {**_usage(), 'cache_creation_input_tokens': 999,
+             'cache_creation': {'ephemeral_5m_input_tokens': 3, 'ephemeral_1h_input_tokens': 4}}
+    _append(path, [_claude('user', 'prompt'), _claude('assistant', 'answer', message_id='one', usage=usage)])
+    drain_live_sync(ClaudeCodeSessionCompute(), session, path)
+    tokens = session.items.get(line_num=2).token_usage
+    assert tokens['message']['total'] == 42
+    assert tokens['message']['breakdown'] == _breakdown(17, 20, 5, None)
+    assert tokens['since_user'] == _since(42, 2, _breakdown(17, 20, 5, None))
+    _recompute(ClaudeCodeSessionCompute(), session)
+    assert session.items.get(line_num=2).token_usage == tokens
+
+
+@pytest.mark.django_db
+def test_claude_incomplete_split_uses_complete_flat_cache_count_once(tmp_path):
+    project = Project.objects.create(id='breakdown-claude-flat')
+    session = Session.objects.create(id='breakdown-claude-flat', provider=Provider.CLAUDE_CODE, project=project)
+    path = tmp_path / 'claude.jsonl'
+    path.touch()
+    usage = {**_usage(), 'cache_creation_input_tokens': 7,
+             'cache_creation': {'ephemeral_5m_input_tokens': 3}}
+    first = _claude('assistant', 'answer', message_id='one', usage=usage)
+    duplicate = _claude('assistant', 'duplicate', message_id='one', usage=usage)
+    _append(path, [_claude('user', 'prompt'), first, duplicate])
+    drain_live_sync(ClaudeCodeSessionCompute(), session, path)
+    tokens = session.items.get(line_num=2).token_usage
+    assert tokens['message']['total'] == 42
+    assert tokens['message']['breakdown'] == _breakdown(17, 20, 5, None)
+    assert tokens['since_user'] == _since(42, 2, _breakdown(17, 20, 5, None))
+    assert session.items.get(line_num=3).token_usage['since_user']['total'] == 42
+    _recompute(ClaudeCodeSessionCompute(), session)
+    assert session.items.get(line_num=2).token_usage == tokens
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('separate_slices', [False, True])
+def test_claude_first_complete_usage_is_counted_after_incomplete_prefix(tmp_path, separate_slices):
+    project = Project.objects.create(id='breakdown-prefix')
+    session = Session.objects.create(id='breakdown-prefix', provider=Provider.CLAUDE_CODE, project=project)
+    path = tmp_path / 'claude.jsonl'
+    path.touch()
+    first = _claude('assistant', 'prefix', message_id='same', usage={'input_tokens': 10, 'output_tokens': 5})
+    first['message']['content'] = [{'type': 'thinking', 'thinking': 'reasoning'}]
+    text = _claude('assistant', 'answer', message_id='same', usage=_usage())
+    _append(path, [_claude('user', 'prompt'), first])
+    if separate_slices:
+        drain_live_sync(ClaudeCodeSessionCompute(), session, path)
+    _append(path, [text])
+    drain_live_sync(ClaudeCodeSessionCompute(), session, path)
+    assert session.items.get(line_num=3).token_usage['since_user'] == _since(38, 3, _breakdown(13, 20, 5, None))
+    _recompute(ClaudeCodeSessionCompute(), session)
+    assert session.items.get(line_num=3).token_usage['since_user'] == _since(38, 3, _breakdown(13, 20, 5, None))
+
+
+@pytest.mark.django_db
+def test_claude_null_split_uses_flat_even_when_pricing_skips_it(tmp_path):
+    project = Project.objects.create(id='breakdown-null-split')
+    session = Session.objects.create(id='breakdown-null-split', provider=Provider.CLAUDE_CODE, project=project)
+    path = tmp_path / 'claude.jsonl'
+    path.touch()
+    usage = {**_usage(), 'cache_creation_input_tokens': 9,
+             'cache_creation': {'ephemeral_5m_input_tokens': None, 'ephemeral_1h_input_tokens': 4}}
+    _append(path, [_claude('user', 'prompt'), _claude('assistant', 'answer', message_id='one', usage=usage)])
+    drain_live_sync(ClaudeCodeSessionCompute(), session, path)
+    assert session.items.get(line_num=2).token_usage['since_user'] == _since(44, 2, _breakdown(19, 20, 5, None))
+    _recompute(ClaudeCodeSessionCompute(), session)
+    assert session.items.get(line_num=2).token_usage['since_user']['total'] == 44
+
+
+@pytest.mark.django_db
+def test_old_cursor_defers_new_counts_until_backfill(tmp_path):
+    project = Project.objects.create(id='breakdown-upgrade')
+    session = Session.objects.create(id='breakdown-upgrade', provider=Provider.CLAUDE_CODE, project=project)
+    path = tmp_path / 'old.jsonl'
+    path.touch()
+    _append(path, [_claude('user', 'prompt'), _claude('assistant', 'old', message_id='one', usage=_usage())])
+    drain_live_sync(ClaudeCodeSessionCompute(), session, path)
+    session.refresh_from_db()
+    window = session.token_window
+    window.pop('breakdown')
+    window.pop('claude_count_ready')
+    Session.objects.filter(pk=session.pk).update(token_window=window)
+    _append(path, [_claude('assistant', 'new', message_id='two', usage=_usage())])
+    drain_live_sync(ClaudeCodeSessionCompute(), session, path)
+    assert session.items.get(line_num=3).token_usage['since_user']['total'] == 38
+    _append(path, [_claude('user', 'next'), _claude('assistant', 'newer', message_id='three', usage=_usage())])
+    drain_live_sync(ClaudeCodeSessionCompute(), session, path)
+    assert session.items.get(line_num=5).token_usage['since_user'] is None
+    _recompute(ClaudeCodeSessionCompute(), session)
+    assert session.items.get(line_num=5).token_usage['since_user'] == _since(38, 5, _breakdown(13, 20, 5, None))

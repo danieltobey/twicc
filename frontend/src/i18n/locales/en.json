@@ -5456,5 +5456,9 @@
     "session.messageTokens.messageOutput": "Message output tokens",
     "session.messageTokens.sinceUser": "Since last user message",
     "session.messageTokens.sinceUserPartial": "Since last user message (partial)",
-    "session.messageTokens.unavailable": "Unavailable"
+    "session.messageTokens.unavailable": "Unavailable",
+    "session.messageTokens.newInput": "New input",
+    "session.messageTokens.cachedInput": "Cached input",
+    "session.messageTokens.output": "Output",
+    "session.messageTokens.reasoningSubset": "Reasoning (included in output)"
 }
