@@ -807,6 +807,12 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
                     "config": presets,
                 })
 
+        if self._should_send("provider_model_registry"):
+            from twicc.providers.model_discovery import registry_frame
+
+            for provider, _ in get_provider_helpers_registry().items():  # noqa: PERF102
+                await self.send_json(registry_frame(provider))
+
         if self._should_send("terminal_config_updated"):
             terminal_config = await sync_to_async(read_terminal_config)()
             await self.send_json({"type": "terminal_config_updated", "config": terminal_config})
@@ -1271,6 +1277,13 @@ class WSConsumer(KeptConnectionConsumerMixin, AsyncJsonWebsocketConsumer):
                 browser_sender=self._browser_sender,
             )
         except session_move_gate.GateError as exc:
+            if exc.code == "move_send_shutdown":
+                return self.send_json({
+                    "type": "error", "code": "stopped_before_delivery",
+                    "session_id": session_id, "request_id": request_id,
+                    "message": ui_message_text("The session was stopped before the message was delivered; it was not sent",
+                                               "backend.claude.stopped_before_delivery"),
+                })
             if exc.code == "move_location_unconfirmed":
                 return self.send_json({
                     "type": "error", "code": exc.code, "session_id": session_id, "request_id": request_id,

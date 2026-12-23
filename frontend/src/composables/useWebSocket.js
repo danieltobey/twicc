@@ -13,6 +13,7 @@ import { ref, watch, h, defineAsyncComponent, onScopeDispose } from 'vue'
 import { useWebSocket as useVueWebSocket, useDebounceFn, useIntervalFn, useThrottleFn } from '@vueuse/core'
 import { useRoute } from 'vue-router'
 import { useDataStore } from '../stores/data'
+import { useProviderUpdatesStore } from '../stores/providerUpdates.js'
 import { applySessionItemsAdded } from './wsSessionItems'
 import { applyBackgroundWork, shouldNotifyProcessState } from './wsProcessState'
 import { useSharesStore } from '../stores/shares'
@@ -2027,6 +2028,9 @@ export function useWebSocket() {
                     })
                 }
                 break
+            case 'provider_model_registry':
+                if (Array.isArray(msg.model_registry)) getProviderStore(msg.provider)?.setModelRegistry?.(msg.model_registry)
+                break
             case 'tips_manifest_pushed':
                 // Read-only manifest pushed by the backend on connect.
                 import('../stores/tips').then(({ useTipsStore }) => {
@@ -2039,6 +2043,9 @@ export function useWebSocket() {
                 import('../stores/tips').then(({ useTipsStore }) => {
                     useTipsStore().applySeenTips(msg.seen_tips)
                 })
+                break
+            case 'provider_updates_updated':
+                useProviderUpdatesStore().applySnapshot(msg)
                 break
             case 'providers_status_updated': {
                 // The whole providers-status file (current status, incident and

@@ -248,6 +248,8 @@ class ModelVersion(NamedTuple):
     weight: int
     enabled: bool = True
     disable_reason: str | None = None
+    discovered: bool = False
+    display_name: str | None = None
 
 
 def assert_unique_weights(model_versions: list[ModelVersion]) -> None:
@@ -1262,7 +1264,12 @@ class BaseProviderHelpers:
         for mv in self.MODEL_VERSIONS:
             if mv.full_name == identifier:
                 return mv
-        return None
+        return self._find_discovered_model(identifier)
+
+    def _find_discovered_model(self, identifier: str) -> ModelVersion | None:
+        from twicc.providers.model_discovery import find_discovered_model
+
+        return find_discovered_model(getattr(self, "provider", None), identifier)
 
     def is_model_version_retired(self, mv: ModelVersion) -> bool:
         """Return ``True`` when ``mv`` is past its retirement date.
@@ -1396,6 +1403,11 @@ class BaseProviderHelpers:
             resolved = self.resolve_to_available_model(selected)
             if resolved != selected:
                 settings = settings._replace(selected_model=resolved)
+            mv = self._find_discovered_model(resolved)
+            if mv and mv.discovered and settings.effort is not None:
+                levels = mv.provider_extra.effort_levels
+                if settings.effort not in levels:
+                    settings = settings._replace(effort=levels[0])
         return settings
 
     def selected_model_value(self, mv: ModelVersion) -> str:
@@ -1412,6 +1424,8 @@ class BaseProviderHelpers:
         serialised entry is that the front consumes the registry the
         same way regardless of provider.
         """
+        if mv.discovered:
+            return mv.full_name
         return mv.model if mv.latest else f"{mv.model}-{mv.version}"
 
     def serialize_model_extra(self, mv: ModelVersion) -> dict:
@@ -1447,9 +1461,14 @@ class BaseProviderHelpers:
         Browser boundaries opt into presentation metadata. CLI bootstrap callers
         retain the original plain-string shape.
         """
+        from twicc.providers.model_discovery import discovered_models
+
         entries: list[dict] = []
-        for mv in self.MODEL_VERSIONS:
+        for mv in (*self.MODEL_VERSIONS, *discovered_models(getattr(self, "provider", None))):
             entry = mv._asdict()
+            if not mv.discovered:
+                entry.pop("discovered")
+                entry.pop("display_name")
             entry["provider"] = mv.provider.value
             entry["retirement_date"] = (
                 mv.retirement_date.isoformat() if mv.retirement_date else None

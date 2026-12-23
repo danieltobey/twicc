@@ -45,7 +45,7 @@ test('opening placement stays synchronous and preserves reset/seeding', () => {
     const show = fn('onPopoverShow')
     assert.ok(show.startsWith('function onPopoverShow()'))
     assert.doesNotMatch(show, /\breturn\b|\bawait\b/)
-    assert.match(show, /popoverOpen = true/)
+    assert.match(show, /popoverOpen\.value = true/)
     assert.match(show, /props.placement !== 'top' && popover\?\.anchor/)
     assert.match(show, /popover\.placement = resolveSettingsPlacement\(/)
     assert.match(show, /anchorRight: popover.anchor.getBoundingClientRect\(\).right/)
@@ -53,13 +53,13 @@ test('opening placement stays synchronous and preserves reset/seeding', () => {
     for (const reset of ['benchmarkTaskStore.resetTransientControls()', 'mobileShowContent.value = false', '    afterSwap = null', "seedOriginField('publicBaseUrl')", "seedOriginField('shareBaseUrl')"]) assert.ok(show.includes(reset), reset)
     assert.match(script, /onMounted\(applyAnchor\)/)
     assert.match(script, /watch\(\(\) => props.positionAnchor, applyAnchor\)/)
-    assert.match(fn('onPopoverAfterHide'), /resetTransientControls\(\)[\s\S]*popoverOpen = false[\s\S]*applyAnchor\(\)/)
+    assert.match(fn('onPopoverAfterHide'), /resetTransientControls\(\)[\s\S]*popoverOpen\.value = false[\s\S]*applyAnchor\(\)/)
 })
 
 test('opening Settings bounds the whole popup to the available anchor space', () => {
     const popup = {}
     const context = {
-        popoverRef: { value: { popup } }, popoverOpen: false,
+        popoverRef: { value: { popup } }, popoverOpen: { value: false },
         props: { placement: 'top' }, SETTINGS_POPOVER_MARGIN: 16,
         benchmarkTaskStore: { resetTransientControls() {} },
         mobileShowContent: { value: true }, afterSwap: () => {},
@@ -68,6 +68,7 @@ test('opening Settings bounds the whole popup to the available anchor space', ()
         pendingSection: null, selectSection() {},
     }
     runInNewContext(`${fn('onPopoverShow')}; onPopoverShow()`, context)
+    assert.equal(context.popoverOpen.value, true)
     assert.equal(popup.autoSize, 'vertical')
     assert.equal(popup.autoSizePadding, 16)
     assert.equal(popup.shiftPadding, 16)
@@ -100,7 +101,7 @@ test('anchor waits, reads latest props, defers while open, restores, and guards 
     const popover = { updateComplete: new Promise(resolve => { ready = resolve }) }
     let anchor = oldAnchor
     Object.defineProperty(popover, 'anchor', { get: () => anchor, set: value => { anchor = value; writes.push(value) } })
-    const context = { popoverRef: { value: popover }, props: { positionAnchor: oldAnchor }, popoverOpen: false, document: { getElementById: () => trigger } }
+    const context = { popoverRef: { value: popover }, props: { positionAnchor: oldAnchor }, popoverOpen: { value: false }, document: { getElementById: () => trigger } }
     runInNewContext(`${fn('applyAnchor')}; this.applyAnchor = applyAnchor`, context)
     const pending = context.applyAnchor()
     assert.deepEqual(writes, [])
@@ -108,11 +109,11 @@ test('anchor waits, reads latest props, defers while open, restores, and guards 
     ready()
     await pending
     assert.equal(anchor, latestAnchor)
-    context.popoverOpen = true
+    context.popoverOpen.value = true
     context.props.positionAnchor = null
     await context.applyAnchor()
     assert.equal(anchor, latestAnchor)
-    context.popoverOpen = false
+    context.popoverOpen.value = false
     await context.applyAnchor()
     assert.equal(anchor, trigger)
     await context.applyAnchor()

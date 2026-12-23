@@ -463,11 +463,11 @@ class ClaudeCodeHelpers(BaseProviderHelpers):
             for mv in self.MODEL_VERSIONS:
                 if mv.model == model and mv.version == version:
                     return mv
-            return None
-        for mv in self.MODEL_VERSIONS:
-            if mv.model == identifier and mv.latest:
-                return mv
-        return None
+        else:
+            for mv in self.MODEL_VERSIONS:
+                if mv.model == identifier and mv.latest:
+                    return mv
+        return self._find_discovered_model(identifier)
 
     def _resolve_to_default_model_version(self) -> ModelVersion | None:
         """Return the :class:`ModelVersion` for the synced default model.
@@ -505,7 +505,7 @@ class ClaudeCodeHelpers(BaseProviderHelpers):
         if mv is None:
             logger.warning("Unknown model '%s', passing through to SDK", selected_model)
             base = selected_model
-            supports_1m = True
+            supports_1m = False
         elif mv.latest:
             base = mv.model
             supports_1m = mv.provider_extra.supports_1m
@@ -700,7 +700,10 @@ class ClaudeCodeHelpers(BaseProviderHelpers):
 
     def serialize_model_extra(self, mv: ModelVersion) -> dict:
         """Expose Claude Code's :class:`ClaudeCodeModelExtra` flags on the wire."""
-        return mv.provider_extra._asdict()
+        extra = mv.provider_extra._asdict()
+        if extra["effort_levels"] is None:
+            del extra["effort_levels"]
+        return extra
 
     def extract_indexable_text_from_parsed(self, parsed: dict) -> str:
         text = _extract_text_from_message_content(get_message_content(parsed))

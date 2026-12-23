@@ -534,7 +534,7 @@ class CodexHelpers(BaseProviderHelpers):
         for mv in self.MODEL_VERSIONS:
             if identifier == f"{mv.model}-{mv.version}":
                 return mv
-        return None
+        return self._find_discovered_model(identifier)
 
     def resolve_sdk_model(self, selected_model: str | None) -> str | None:
         """Resolve a ``selected_model`` alias to the Codex SDK model name.
@@ -614,7 +614,12 @@ class CodexHelpers(BaseProviderHelpers):
 
     def serialize_model_extra(self, mv: ModelVersion) -> dict:
         """Expose Codex's :class:`CodexModelExtra` flags on the wire."""
-        return mv.provider_extra._asdict() if mv.provider_extra else {}
+        if not mv.provider_extra:
+            return {}
+        extra = mv.provider_extra._asdict()
+        if extra["effort_levels"] is None:
+            del extra["effort_levels"]
+        return extra
 
     def get_agent_settings_constraints(self) -> dict[str, dict]:
         """Add per-model ``context_max`` restrictions to the flag-based base.

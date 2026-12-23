@@ -547,7 +547,7 @@ export class BaseProviderHelpers {
         let above = null
         let below = null
         for (const cand of registry) {
-            if (cand.provider !== mv.provider || !this.isModelAvailable(cand)) continue
+            if (cand.discovered || cand.provider !== mv.provider || !this.isModelAvailable(cand)) continue
             if (cand.weight > mv.weight) {
                 if (!above || cand.weight < above.weight) above = cand
             } else if (cand.weight < mv.weight) {
@@ -560,6 +560,15 @@ export class BaseProviderHelpers {
         else if (!below) pick = above
         else pick = (above.weight - mv.weight) <= (mv.weight - below.weight) ? above : below
         return pick.selected_model
+    }
+
+    getDiscoveredModel(selectedModel) {
+        return this.getModelRegistry?.()?.find(entry => entry.discovered && entry.selected_model === selectedModel)
+    }
+
+    normalizeDiscoveredEffort(selectedModel, effort) {
+        const levels = this.getDiscoveredModel(selectedModel)?.provider_extra?.effort_levels
+        return levels?.length && effort != null && !levels.includes(effort) ? levels[0] : effort
     }
 
     // ─── Per-field choice catalogue ──────────────────────────────────────

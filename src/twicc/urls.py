@@ -26,6 +26,7 @@ from .mcp.owner_views import management as mcp_management
 from .core.services import worktree_management
 from .core.services import worktree_discussion
 from .core.services import continuation
+from . import provider_updates
 
 urlpatterns = [
     path("api/android-push/", android_push_views.enrollment),
@@ -37,6 +38,9 @@ urlpatterns = [
     path("api/auth/logout/", auth_views.logout),
     # API endpoints
     path("api/bootstrap/", views.bootstrap),
+    path("api/provider-updates/", provider_updates.status_view),
+    path("api/provider-updates/<str:provider>/check/", provider_updates.check_view),
+    path("api/provider-updates/<str:provider>/update/", provider_updates.update_view),
     path("api/worktrees/", worktree_management.inventory_view),
     path("api/worktrees/remove/", worktree_management.remove_view),
     path("api/worktrees/discuss/", worktree_discussion.discuss_view),

@@ -196,6 +196,7 @@ class CodexModelExtra(NamedTuple):
     supports_effort_ultra: bool
     supports_fast: bool
     context_window: int
+    effort_levels: tuple[str, ...] | None = None
 
 
 # Temporary product-wide kill switch for the ``ultra`` reasoning effort

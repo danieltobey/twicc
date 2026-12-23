@@ -111,6 +111,13 @@ _sessions: dict[str, _Session] = {}
 _active: ContextVar = ContextVar("move_send_admission", default=None)
 
 
+def has_work() -> bool:
+    """Include detached sends that have a ticket but have not acquired a lane."""
+    return bool(_native_tasks) or any(
+        slot.tickets or slot.reservation or slot.maintenance or slot.paused_goal for slot in _sessions.values()
+    )
+
+
 def _live_agent(session_id):
     from .registry import get_agent_manager_registry
 
@@ -130,6 +137,9 @@ def _clean(session_id, slot):
 
 
 def reserve(session_id, request_id, *, destination_project_id=None):
+    from twicc.provider_restart import restarting
+    if restarting():
+        raise GateError("move_busy")
     slot = _sessions.setdefault(session_id, _Session())
     if slot.reservation:
         raise GateError("move_busy")
@@ -169,7 +179,8 @@ def _adopt_parked(session_id):
 def maintenance_admission(session_id, *, when_ready):
     """State callbacks may already own the manager lock. Never park that lock."""
     slot = _sessions.setdefault(session_id, _Session())
-    if slot.shutting_down:
+    from twicc.provider_restart import restarting
+    if slot.shutting_down or restarting():
         yield False
         return
     if slot.reservation or not slot.known:
@@ -649,6 +660,9 @@ def before_provider_admission(session_id):
 
 def dispatch(session_id, deliver, *, origin, request_id=None, refs=(), text=None, on_retained=None, browser_sender=None):
     """Take FIFO order in the ingress frame, before the detached task starts."""
+    from twicc.provider_restart import restarting
+    if restarting():
+        raise GateError("move_send_shutdown")
     ticket = new_ticket(session_id, origin, request_id, on_retained=on_retained)
     ticket.browser_sender = browser_sender
     ticket.retryable = True

@@ -35,8 +35,8 @@ def _inside(path, root):
         return False
 
 
-def _tmux_pids():
-    """Return (pane PIDs, unknown). An absent socket differs from query failure."""
+def _tmux_pids(*, include_server=False):
+    """Return pane PIDs, uncertainty and a diagnostic. Restart also needs the server PID."""
     tmux = get_tmux_path()
     socket_dir = os.environ.get('TMUX_TMPDIR') or '/tmp'
     socket = os.path.join(socket_dir, f'tmux-{os.getuid()}', TMUX_SOCKET_NAME)
@@ -49,7 +49,8 @@ def _tmux_pids():
     if not tmux:
         return (), True, 'terminal_inventory_unavailable'
     try:
-        result = subprocess.run([tmux, '-L', TMUX_SOCKET_NAME, 'list-panes', '-a', '-F', '#{pane_pid}'],
+        fields = '#{pid} #{pane_pid}' if include_server else '#{pane_pid}'
+        result = subprocess.run([tmux, '-L', TMUX_SOCKET_NAME, 'list-panes', '-a', '-F', fields],
                                 capture_output=True, text=True, timeout=5)
     except subprocess.TimeoutExpired:
         return (), True, 'terminal_inventory_timeout'
@@ -65,7 +66,13 @@ def _tmux_pids():
             pass
         return (), True, 'terminal_inventory_unavailable'
     try:
-        pids = tuple(int(line) for line in result.stdout.splitlines())
+        lines = result.stdout.splitlines()
+        if include_server:
+            if not lines or any(len(line.split()) != 2 for line in lines):
+                raise ValueError
+            pids = tuple(dict.fromkeys(int(pid) for line in lines for pid in line.split()))
+        else:
+            pids = tuple(int(line) for line in lines)
         if any(pid <= 0 for pid in pids):
             raise ValueError
     except ValueError:

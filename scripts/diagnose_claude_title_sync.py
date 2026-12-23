@@ -27,16 +27,20 @@ def report_exit(statuses):
 
 
 def bundled_cli():
-    from claude_agent_sdk import ClaudeAgentOptions
-    from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
-    return SubprocessCLITransport(prompt='x', options=ClaudeAgentOptions())._find_cli()
+    from twicc.providers.claude_code.bin import resolve_bundled_binary
+    return str(resolve_bundled_binary())
 
 
 def offline_report():
+    from twicc.provider_runtime import selected_directory
+
     cli = bundled_cli()
+    selected = selected_directory("claude_code")
+    sdk_version = (importlib.metadata.Distribution.at(selected / f"claude_agent_sdk-{selected.name}.dist-info").version
+                   if selected else importlib.metadata.version("claude-agent-sdk"))
     version = subprocess.run([cli, '--version'], env={**os.environ, **provider_env_overlay()},
                              capture_output=True, text=True, check=True, timeout=15)
-    return {'sdk_version': importlib.metadata.version('claude-agent-sdk'),
+    return {'sdk_version': sdk_version,
             'cli_version': version.stdout.strip(), 'model_calls': 0,
             'total_cost_usd': 0.0, 'mode': 'offline',
             'checks': [{'name': 'installed_versions', 'status': 'PASS', 'detail': 'No model calls.'}]}
@@ -117,7 +121,7 @@ async def sdk_probe(root, env, report):
 
     behavior = external_append_behavior(report)
     session_id = str(uuid.uuid4())
-    options = ClaudeAgentOptions(model='haiku', effort='low', cwd=str(root / 'cwd'), env=env,
+    options = ClaudeAgentOptions(cli_path=bundled_cli(), model='haiku', effort='low', cwd=str(root / 'cwd'), env=env,
         setting_sources=[], tools=[], allowed_tools=[], strict_mcp_config=True,
         permission_mode='dontAsk', max_turns=1, max_budget_usd=1.0,
         include_partial_messages=True,

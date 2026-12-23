@@ -533,6 +533,12 @@ def cleanup_pty(master_fd: int | None, child_pid: int | None) -> None:
 
 _raw_children: frozenset[int] = frozenset()
 _terminal_reapers: set[asyncio.Task] = set()
+_terminal_connections = 0
+
+
+def has_terminal_work() -> bool:
+    """Include startup before fork, attached clients, and children still exiting."""
+    return bool(_terminal_connections or _raw_children or _terminal_reapers)
 
 
 def raw_terminal_pids() -> frozenset[int]:
@@ -953,6 +959,22 @@ async def terminal_application(scope, receive, send):
             await send({"type": "websocket.close", "code": WS_CLOSE_AUTH_FAILURE})
             return
 
+    # The check and acquisition share the restart coordinator's event loop.
+    # No await may intervene, even for a tmux request that could fall back to raw.
+    from twicc.provider_restart import restarting
+
+    global _terminal_connections
+    if restarting():
+        await send({"type": "websocket.close", "code": 1012})
+        return
+    _terminal_connections += 1
+    try:
+        await _open_terminal(scope, receive, send)
+    finally:
+        _terminal_connections -= 1
+
+
+async def _open_terminal(scope, receive, send):
     # ── Resolve terminal context and working directory ──────────────────
     session_id = scope["url_route"]["kwargs"].get("session_id")
     project_id = scope["url_route"]["kwargs"].get("project_id")

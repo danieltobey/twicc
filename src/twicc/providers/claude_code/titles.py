@@ -7,7 +7,7 @@ from .title_control import canonicalize_claude_title
 
 
 # Keep SDK append/UUID semantics while isolating the runtime provider home.
-_RENAME_SCRIPT = 'from claude_agent_sdk import rename_session; import sys; rename_session(sys.argv[1], sys.argv[2])'
+_RENAME_SCRIPT = 'import twicc; from claude_agent_sdk import rename_session; import sys; rename_session(sys.argv[1], sys.argv[2])'
 
 
 def rename_session_in_jsonl(session_id: str, title: str) -> None:

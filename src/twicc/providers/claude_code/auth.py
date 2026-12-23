@@ -419,6 +419,10 @@ async def check_and_broadcast(*, force: bool = False, probe: bool = False) -> bo
                 "data": _build_auth_message(bool(authenticated)),
             },
         )
+        from twicc.core.enums import Provider
+        from twicc.providers.model_discovery import note_model_auth
+
+        await note_model_auth(Provider.CLAUDE_CODE, bool(authenticated))
 
     return authenticated
 
@@ -446,3 +450,7 @@ async def mark_unauthenticated_and_broadcast() -> None:
                 "data": _build_auth_message(False),
             },
         )
+        from twicc.core.enums import Provider
+        from twicc.providers.model_discovery import note_model_auth
+
+        await note_model_auth(Provider.CLAUDE_CODE, False)

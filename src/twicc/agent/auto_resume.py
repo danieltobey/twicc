@@ -335,6 +335,13 @@ class _Service:
         task.add_done_callback(self.tasks.discard)
 
     def _start_fire(self, session_id: str, anchor: Any) -> None:
+        from twicc.provider_restart import restarting
+
+        if restarting():
+            # The scheduled entry stays durable for the next backend. If the
+            # supervisor declines the restart, try this same timer again.
+            self.timers[session_id] = self.loop.call_later(2, self._start_fire, session_id, anchor)
+            return
         self.timers.pop(session_id, None)
         self._spawn(f"auto-resume:{session_id[:8]}", self.fire(session_id, anchor))
 

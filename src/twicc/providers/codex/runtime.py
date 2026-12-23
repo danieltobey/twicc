@@ -42,10 +42,13 @@ from pathlib import Path
 
 from twicc.blocking_waits import CODEX_WAITS
 from twicc.core.ui_messages import ui_message_text
+from twicc.provider_runtime import selected_directory
 
 logger = logging.getLogger(__name__)
 
-CODEX_VERSION = "0.177.3"
+_SELECTED = selected_directory("codex")
+_BASELINE_VERSION = "0.177.3"
+CODEX_VERSION = _SELECTED.name if _SELECTED else _BASELINE_VERSION
 CODEX_RELEASE_TAG = "rust-v0.177.3"
 _RELEASE_URL = f"https://github.com/openai/codex/releases/download/{CODEX_RELEASE_TAG}"
 
@@ -54,19 +57,19 @@ _RELEASE_URL = f"https://github.com/openai/codex/releases/download/{CODEX_RELEAS
 # bottom of docs/archives/plans/2026-07-09-codex-runtime-download-plan.md).
 _WHEELS: dict[str, tuple[str, str]] = {
     "manylinux_2_17_x86_64": (
-        f"openai_codex_cli_bin-{CODEX_VERSION}-py3-none-manylinux_2_17_x86_64.whl",
+        f"openai_codex_cli_bin-{_BASELINE_VERSION}-py3-none-manylinux_2_17_x86_64.whl",
         "93cb8c342d8a239e10bba41513ac95c715ff8dc653c2cc8ac8a1306d350156a6",
     ),
     "manylinux_2_17_aarch64": (
-        f"openai_codex_cli_bin-{CODEX_VERSION}-py3-none-manylinux_2_17_aarch64.whl",
+        f"openai_codex_cli_bin-{_BASELINE_VERSION}-py3-none-manylinux_2_17_aarch64.whl",
         "f9ee921919674a9593a55024caca3c4352db7d060c42c2249e207e411326d500",
     ),
     "macosx_11_0_arm64": (
-        f"openai_codex_cli_bin-{CODEX_VERSION}-py3-none-macosx_11_0_arm64.whl",
+        f"openai_codex_cli_bin-{_BASELINE_VERSION}-py3-none-macosx_11_0_arm64.whl",
         "b3525bcd9627263e62893005dca0b1d55aa13286a14d4b2995beab95ce23d017",
     ),
     "macosx_10_9_x86_64": (
-        f"openai_codex_cli_bin-{CODEX_VERSION}-py3-none-macosx_10_9_x86_64.whl",
+        f"openai_codex_cli_bin-{_BASELINE_VERSION}-py3-none-macosx_10_9_x86_64.whl",
         "665853973e78c24c77faff32fa64c1ee55884016ec8c7b714878f2e5767d3618",
     ),
 }
@@ -136,7 +139,7 @@ def _cache_root() -> Path:
 
 
 def _store_dir() -> Path:
-    return _cache_root() / CODEX_VERSION
+    return _SELECTED or _cache_root() / CODEX_VERSION
 
 
 def _version_key(value: str) -> tuple[int, ...] | None:
@@ -162,6 +165,10 @@ def codex_path_dir() -> Path:
 
 
 def is_runtime_ready() -> bool:
+    if _SELECTED:
+        # Some releases omit optional helpers (e.g. the bundled zsh on Linux).
+        return all(path.is_file() and os.access(path, os.X_OK)
+                   for path in (codex_binary_path(), codex_path_dir() / "rg"))
     return _ready_marker().is_file() and codex_binary_path().is_file()
 
 
@@ -324,6 +331,10 @@ def ensure_codex_runtime_sync() -> Path:
     scan is short-circuited.
     """
     global _ready_in_process
+    if _SELECTED:
+        if not is_runtime_ready():
+            raise CodexRuntimeIntegrityError("Selected Codex runtime is incomplete")
+        return _SELECTED
     if not is_runtime_ready():
         _download_and_extract()
         _ready_in_process = False

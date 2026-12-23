@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
+from twicc import provider_restart
 from twicc.agent import (
     FINAL_STOP_REASONS,
     AgentInfo,
@@ -566,6 +567,7 @@ class ClaudeCodeAgentManager(BaseAgentManager):
             completion_token=token, completion_cursor=kwargs.get("completion_cursor"), cancel_cron_restart=False,
         )
 
+    @provider_restart.admit
     async def send_to_session(
         self,
         session_id: str,
@@ -896,6 +898,7 @@ class ClaudeCodeAgentManager(BaseAgentManager):
             if release_after_lock is not None:
                 release_after_lock()
 
+    @provider_restart.admit
     async def create_session(
         self,
         session_id: str,

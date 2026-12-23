@@ -2,8 +2,8 @@
 // Model & effort picker with two modes, shared by every surface that picks them
 // (the session popover, the Settings defaults editor, the preset editor):
 // - simple (default): provider (only when several are offered), model (a slider
-//   from the weakest to the strongest latest model, or a select of every model
-//   once older ones are shown) and effort (a slider over the model's efforts);
+//   over latest models with a select when labels collide or older models are
+//   shown) and effort (a slider over the model's efforts);
 // - matrix: the score matrix with its task controls (task type / difficulty /
 //   favor / auto-select).
 // Both read the same ``blocks`` (utils/agentMatrix.js) and emit the same
@@ -155,8 +155,9 @@ function toggleOlder() {
 
 // ─── Label layout ────────────────────────────────────────────────────────
 // A model label is made of two parts (name + version). They sit side by side
-// while every label of the row fits in the room between two neighbouring slider
-// positions, else ALL the labels stack their parts (version under the name).
+// while every label of the row fits between neighbouring slider positions.
+// The labels stack their parts if needed. If even the stacked labels collide,
+// use a select so every model keeps its full label and a distinct hit area.
 // The side-by-side width is read from the parts themselves, so it does not
 // depend on the current layout. An effort label is a single word: no layout.
 // A model label also has details under its name: the age and the release date.
@@ -175,21 +176,23 @@ function labelsLayout(container) {
     const sideBySide = parts.map(widths => widths.reduce((sum, w) => sum + w, 0) + PART_GAP * (widths.length - 1))
     const stacked = !fit(sideBySide)
     const names = stacked ? parts.map(widths => Math.max(...widths)) : sideBySide
+    const useSelect = !fit(names) || names.some(width => width > container.clientWidth - rootPx / 2)
     const details = labels.map(label => label.querySelector('.label-details')?.offsetWidth ?? 0)
     const selectedDetails = window.innerWidth <= PHONE_WIDTH || !fit(names.map((w, i) => Math.max(w, details[i])))
-    return { stacked, selectedDetails }
+    return { stacked, selectedDetails, useSelect }
 }
 
 // Tracks one labels row: re-measures when its box resizes or ``source`` changes.
 function useLabelsLayout(containerRef, source) {
-    const layout = ref({ stacked: false, selectedDetails: false })
+    const layout = ref({ stacked: false, selectedDetails: false, useSelect: false })
     let observer = null
     function measure() {
         const el = containerRef.value
         // Hidden (closed popover): no width to judge by, keep the last answer.
         if (!el || !el.clientWidth) return
         const next = labelsLayout(el)
-        if (next.stacked !== layout.value.stacked || next.selectedDetails !== layout.value.selectedDetails) layout.value = next
+        if (next.stacked !== layout.value.stacked || next.selectedDetails !== layout.value.selectedDetails
+            || next.useSelect !== layout.value.useSelect) layout.value = next
     }
     watch(containerRef, (el, old) => {
         if (old) observer?.unobserve(old)
@@ -206,6 +209,8 @@ function useLabelsLayout(containerRef, source) {
 
 const modelLabelsRef = ref(null)
 const modelLayout = useLabelsLayout(modelLabelsRef, modelRows)
+const useModelSelect = computed(() => olderShown.value || modelLayout.value.useSelect)
+const modelOptions = computed(() => olderShown.value ? block.value?.rows ?? [] : modelRows.value)
 
 // Older models only matter to the matrix scores; the simple picker has no
 // scores, so a leftover "Show older models" would only be a surprise there.
@@ -251,14 +256,15 @@ watch(() => taskStore.pickerMode, (mode) => {
             <AgentSettingNotice v-if="modelWarning" :text="modelWarning" data-usage-warning="model" />
         </span>
         <wa-select
-            v-if="olderShown"
+            v-if="useModelSelect"
+            class="model-select"
             size="small"
             :aria-label="$t('common.labels.model')"
             :value.prop="row?.model ?? ''"
             @change="onModelSelect"
         >
-            <wa-option v-for="r in block.rows" :key="r.model" :value="r.model" :disabled="!r.cells.some(c => c.enabled)">
-                {{ modelOptionLabel(r) }}
+            <wa-option v-for="r in modelOptions" :key="r.model" :value="r.model" :disabled="!r.cells.some(c => c.enabled)">
+                <span class="model-option-label">{{ modelOptionLabel(r) }}</span>
             </wa-option>
         </wa-select>
         <wa-slider
@@ -274,8 +280,14 @@ watch(() => taskStore.pickerMode, (mode) => {
             :value.prop="modelIndex"
             @input="onModelSlider"
         ></wa-slider>
-        <div class="simple-below">
-            <div v-if="!olderShown" ref="modelLabelsRef" class="slider-labels" :class="{ stacked: modelLayout.stacked, 'has-details': hasModelDates, 'selected-details': modelLayout.selectedDetails }">
+        <div class="simple-below model-below">
+            <div
+                v-if="!olderShown"
+                ref="modelLabelsRef"
+                class="slider-labels"
+                :class="{ stacked: modelLayout.stacked, 'has-details': hasModelDates, 'selected-details': modelLayout.selectedDetails, 'measure-only': useModelSelect }"
+                :inert="useModelSelect"
+            >
                 <button
                     v-for="(r, i) in modelRows"
                     :key="r.model"
@@ -397,6 +409,15 @@ watch(() => taskStore.pickerMode, (mode) => {
     justify-self: start;
 }
 
+.model-below {
+    position: relative;
+}
+
+.model-option-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .simple-slider {
     --thumb-width: 1rem;
     --thumb-height: 1rem;
@@ -423,6 +444,15 @@ watch(() => taskStore.pickerMode, (mode) => {
     &.has-details {
         height: calc(var(--names-height) + 2 * 1.2 * var(--wa-font-size-2xs));
     }
+}
+
+/* Keep the label widths measurable while the select is in use so widening
+   the picker can restore the slider. The hidden labels take no space. */
+.slider-labels.measure-only {
+    position: absolute;
+    inset: 0 0 auto;
+    overflow: clip;
+    visibility: hidden;
 }
 
 .slider-label {

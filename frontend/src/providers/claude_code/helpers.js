@@ -393,6 +393,9 @@ export class ClaudeCodeHelpers extends BaseProviderHelpers {
      */
     getModelLabel(selectedModel) {
         if (!selectedModel) return ''
+        const discovered = this.getDiscoveredModel(selectedModel)
+        if (discovered) return discovered.display_name || selectedModel
+        if (selectedModel.startsWith('claude-')) return selectedModel
         if (selectedModel.includes('-')) {
             const [model, version] = selectedModel.split('-', 2)
             return `${model.charAt(0).toUpperCase() + model.slice(1)} ${version}`
@@ -487,6 +490,8 @@ export class ClaudeCodeHelpers extends BaseProviderHelpers {
         }
         const model = result.selectedModel
 
+        if ('effort' in result) result.effort = this.normalizeDiscoveredEffort(model, result.effort)
+
         if (result.contextMax === CONTEXT_MAX.EXTENDED && !this.modelSupports1m(model)) {
             result.contextMax = CONTEXT_MAX.DEFAULT
         }
@@ -546,6 +551,7 @@ export class ClaudeCodeHelpers extends BaseProviderHelpers {
         const store = useClaudeCodeStore()
         const baseValue = session?.context_max ?? store.defaultContextMax
         const model = overrideModel !== undefined ? overrideModel : (session?.selected_model ?? store.defaultModel)
+        if (baseValue === CONTEXT_MAX.EXTENDED && this.getDiscoveredModel(model) && !this.modelSupports1m(model)) return CONTEXT_MAX.DEFAULT
         return this.isContextMaxAutoPromoted(session, baseValue, model) ? CONTEXT_MAX.EXTENDED : baseValue
     }
 
@@ -567,6 +573,8 @@ export class ClaudeCodeHelpers extends BaseProviderHelpers {
             return !this.modelSupports1m(context?.effectiveModel)
         }
         if (field === 'effort') {
+            const levels = this.getDiscoveredModel(context?.effectiveModel)?.provider_extra?.effort_levels
+            if (levels) return !levels.includes(choiceValue)
             if (choiceValue === EFFORT.X_HIGH) return !this.modelSupportsEffortXhigh(context?.effectiveModel)
             if (choiceValue === EFFORT.MAX) return !this.modelSupportsEffortMax(context?.effectiveModel)
         }
@@ -693,16 +701,16 @@ export class ClaudeCodeHelpers extends BaseProviderHelpers {
         const list = registry ?? []
         return [
             {
-                entries: list.filter(e => e.latest).map(e => this.buildModelOption(
-                    e, i18n.global.t('agentSettings.model.latest', { model: this.getModelLabel(e.selected_model), version: e.version }),
-                )),
+                entries: list.filter(e => e.latest || e.discovered).map(e => this.buildModelOption(e, e.latest
+                    ? i18n.global.t('agentSettings.model.latest', { model: this.getModelLabel(e.selected_model), version: e.version })
+                    : this.getModelLabel(e.selected_model))),
             },
             {
                 // An older version usually carries an end-of-service date, but
                 // not always — a freshly superseded model can sit here with
                 // ``retirement_date: null`` until Anthropic announces one, and
                 // formatting that would print "(until Invalid Date)".
-                entries: list.filter(e => !e.latest).map(e => this.buildModelOption(
+                entries: list.filter(e => !e.latest && !e.discovered).map(e => this.buildModelOption(
                     e,
                     e.retirement_date
                         ? i18n.global.t('agentSettings.model.until', { model: this.getModelLabel(e.selected_model), date: formatModelDate(e.retirement_date) })

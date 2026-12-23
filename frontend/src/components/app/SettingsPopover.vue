@@ -56,6 +56,7 @@ import BrandLogo from '../ui/BrandLogo.vue'
 import ChangelogDialog from './ChangelogDialog.vue'
 import LayoutManagerDialog from '../session/layout/LayoutManagerDialog.vue'
 import ProviderSettingsSection from './ProviderSettingsSection.vue'
+import ProviderRuntimeUpdates from './ProviderRuntimeUpdates.vue'
 import ShareManagerDialog from '../share/ShareManagerDialog.vue'
 import TelemetryPayloadDialog from './TelemetryPayloadDialog.vue'
 import { showUpdateToast, sendChangelogSeen, sendValidateUsageDumpPath, sendValidateUsageFile, sendValidateTmuxConfigPath, requestTelemetryInstanceIdReset } from '../../composables/useWebSocket'
@@ -155,7 +156,7 @@ const sections = computed(() => [
 const activeSection = ref('display')
 const mobileShowContent = ref(false)
 const popoverRef = ref(null)
-let popoverOpen = false
+const popoverOpen = ref(false)
 const popoverWidth = computed(() => `${SETTINGS_POPOVER_WIDTH_RATIO * 100}vw`)
 const popoverMaxWidth = computed(() => `${SETTINGS_POPOVER_MAX_WIDTH}px`)
 
@@ -163,7 +164,7 @@ async function applyAnchor() {
     const popover = popoverRef.value
     if (!popover) return
     await popover.updateComplete
-    if (!popoverRef.value || popoverOpen) return
+    if (!popoverRef.value || popoverOpen.value) return
     const anchor = props.positionAnchor ?? document.getElementById('settings-trigger')
     if (anchor && anchor !== popover.anchor) popover.anchor = anchor
 }
@@ -173,7 +174,7 @@ watch(() => props.positionAnchor, applyAnchor)
 
 function onPopoverAfterHide() {
     benchmarkTaskStore.resetTransientControls()
-    popoverOpen = false
+    popoverOpen.value = false
     applyAnchor()
 }
 
@@ -233,7 +234,7 @@ let pendingSection = null
 function handleOpenSectionRequest(event) {
     const section = event.detail?.section
     if (!sections.value.some((entry) => entry.id === section)) return
-    if (popoverOpen) {
+    if (popoverOpen.value) {
         selectSection(section)
         return
     }
@@ -1314,7 +1315,7 @@ function resetTitleSystemPrompt() {
  * restricts it to the popover's own event (target === currentTarget).
  */
 function onPopoverShow() {
-    popoverOpen = true
+    popoverOpen.value = true
     const popover = popoverRef.value
     // Bound the whole body, including the wrapped footer, to the anchor's available space.
     if (popover?.popup) {
@@ -1661,6 +1662,7 @@ function onChangelogClose() {
                                 </div>
                             </div>
                         </div>
+                        <ProviderRuntimeUpdates v-if="popoverOpen && (!isNarrow || mobileShowContent)" />
                         <div class="setting-group settings-before-divider">
                             <label class="setting-group-label">{{ $t('settings.providers.defaultProvider.label') }}</label>
                             <wa-select

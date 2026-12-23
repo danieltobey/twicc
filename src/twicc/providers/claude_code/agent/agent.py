@@ -1548,7 +1548,7 @@ class ClaudeCodeAgent(BaseAgent):
 
             launcher = configure_agent_launcher(resolve_bundled_binary, env_option)
             options = ClaudeAgentOptions(
-                cli_path=launcher,
+                cli_path=launcher or str(resolve_bundled_binary()),
                 system_prompt=system_prompt_option,
                 cwd=self.cwd,
                 add_dirs=work_dirs,

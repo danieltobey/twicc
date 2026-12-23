@@ -89,6 +89,7 @@ class ClaudeCodeModelExtra(NamedTuple):
     # the API (Fable 5), so the ``thinking_enabled=False`` choice is
     # constrained out and the toggle is forced on.
     supports_thinking_disabled: bool
+    effort_levels: tuple[str, ...] | None = None
 
 
 # ⚠ When ADDING a key here, check whether the settings CLI needs it too:

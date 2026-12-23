@@ -41,6 +41,10 @@ class _Lane:
 _lanes: dict[str, _Lane] = {}
 
 
+def has_work() -> bool:
+    return bool(_lanes)
+
+
 def lane_occupied(session_id: str) -> bool:
     """Include draft/canonical aliases when acquiring a second lane would risk waiting on ourselves."""
     return session_id in _lanes

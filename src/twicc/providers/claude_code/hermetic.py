@@ -54,12 +54,14 @@ def _build_options(
     *, model: str, effort: str, cwd: Path, permission_calls: list[str], include_partial_messages: bool = False,
 ) -> ClaudeAgentOptions:
     from twicc.provider_homes import provider_env_overlay
+    from .bin import resolve_bundled_binary
 
     async def deny_all(tool_name, tool_input, context):
         permission_calls.append(tool_name)
         return PermissionResultDeny(message="No tool may run during a hermetic call.", interrupt=True)
 
     return ClaudeAgentOptions(
+        cli_path=str(resolve_bundled_binary()),
         model=model,
         effort=effort,
         permission_mode="dontAsk",

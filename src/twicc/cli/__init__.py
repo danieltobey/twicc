@@ -34,6 +34,26 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _serve():
+    # A staged SDK must be selected before cli.run imports Django and the agents.
+    from twicc.instance_lock import InstanceAlreadyRunning, InstanceLock
+    from twicc.paths import get_data_dir
+    from twicc import provider_runtime
+
+    try:
+        with InstanceLock(get_data_dir()) as lock:
+            provider_runtime.prepare_boot()
+            try:
+                from twicc.cli.run import main as run_main
+            except BaseException:
+                provider_runtime.transition("activating", "failed", "activation_failed")
+                raise
+            run_main(lock)
+    except InstanceAlreadyRunning as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+
+
 @app.callback()
 def _default(
     ctx: typer.Context,
@@ -43,17 +63,13 @@ def _default(
     if ctx.invoked_subcommand is not None:
         return
 
-    from twicc.cli.run import main as run_main
-
-    run_main()
+    _serve()
 
 
 @app.command()
 def run() -> None:
     """Start the TwiCC server (you can commit thr `run` command)."""
-    from twicc.cli.run import main as run_main
-
-    run_main()
+    _serve()
 
 
 projects_app = typer.Typer(

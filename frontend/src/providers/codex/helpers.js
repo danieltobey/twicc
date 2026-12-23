@@ -343,7 +343,13 @@ export class CodexHelpers extends BaseProviderHelpers {
                     .map(e => e?.provider_extra?.context_window)
                     .filter(Boolean),
             )
-            if (supported.size) return choices.filter(c => supported.has(c.value))
+            if (supported.size) {
+                const byValue = new Map(choices.map(choice => [choice.value, choice]))
+                return [...supported].sort((a, b) => a - b).map(value => byValue.get(value) ?? {
+                    value,
+                    label: value % 1000 === 0 ? `${value / 1000}K` : new Intl.NumberFormat(i18n.global.locale.value).format(value),
+                })
+            }
         }
         return choices
     }
@@ -385,6 +391,8 @@ export class CodexHelpers extends BaseProviderHelpers {
      */
     getModelLabel(selectedModel) {
         if (!selectedModel) return ''
+        const discovered = this.getDiscoveredModel(selectedModel)
+        if (discovered) return discovered.display_name || selectedModel
         const [model, ...rest] = selectedModel.split('-')
         return [model.toUpperCase(), ...rest].join(' ')
     }
@@ -397,6 +405,8 @@ export class CodexHelpers extends BaseProviderHelpers {
      */
     getModelShortLabel(selectedModel) {
         if (!selectedModel) return ''
+        const discovered = this.getDiscoveredModel(selectedModel)
+        if (discovered) return discovered.display_name || selectedModel
         if (selectedModel === 'gpt') return 'GPT'
         const suffix = selectedModel.startsWith('gpt-') ? selectedModel.slice(4) : selectedModel
         const match = suffix.match(/^([a-z]+)(?:-(.+))?$/i)
@@ -488,6 +498,8 @@ export class CodexHelpers extends BaseProviderHelpers {
         const result = super.enforceAgentSettingsConsistency(settings)
         const model = result.selectedModel
 
+        if ('effort' in result) result.effort = this.normalizeDiscoveredEffort(model, result.effort)
+
         if (result.effort === EFFORT.ULTRA && !this.modelSupportsEffortUltra(model)) {
             result.effort = this.modelSupportsEffortMax(model) ? EFFORT.MAX : EFFORT.X_HIGH
         }
@@ -509,6 +521,8 @@ export class CodexHelpers extends BaseProviderHelpers {
     isChoiceDisabled(field, choiceValue, context) {
         if (super.isChoiceDisabled(field, choiceValue, context)) return true
         if (field === 'effort') {
+            const levels = this.getDiscoveredModel(context?.effectiveModel)?.provider_extra?.effort_levels
+            if (levels) return !levels.includes(choiceValue)
             if (choiceValue === EFFORT.MAX) return !this.modelSupportsEffortMax(context?.effectiveModel)
             if (choiceValue === EFFORT.ULTRA) return !this.modelSupportsEffortUltra(context?.effectiveModel)
         }
@@ -648,8 +662,8 @@ export class CodexHelpers extends BaseProviderHelpers {
             e, this._modelLabelWithMetadata(e, this.getModelLabel(e.selected_model)),
         )
         return [
-            { entries: list.filter(e => e.latest).map(option) },
-            { entries: list.filter(e => !e.latest).map(option) },
+            { entries: list.filter(e => e.latest || e.discovered).map(option) },
+            { entries: list.filter(e => !e.latest && !e.discovered).map(option) },
         ]
     }
 

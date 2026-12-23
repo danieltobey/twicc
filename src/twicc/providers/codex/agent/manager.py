@@ -25,6 +25,7 @@ from uuid import uuid4
 from asgiref.sync import sync_to_async
 from openai_codex.generated.v2_all import ApprovalsReviewer, SandboxMode
 
+from twicc import provider_restart
 from twicc.agent import AgentState, BaseAgent, BaseAgentManager, SendDeliveryError
 from twicc.agent.semantic_types import ShellExitEvidence
 from twicc.agent.work_dirs import resolve_and_create_work_dirs
@@ -283,6 +284,7 @@ class CodexAgentManager(BaseAgentManager):
         """Same order as ``send_to_session``: the migration gate, then the lock."""
         return gate_for(session_id)
 
+    @provider_restart.admit
     async def send_to_session(
         self,
         session_id: str,
@@ -952,6 +954,7 @@ class CodexAgentManager(BaseAgentManager):
             return
         await agent.notify_goal_continuation_stopped()
 
+    @provider_restart.admit
     async def create_session(
         self,
         session_id: str,

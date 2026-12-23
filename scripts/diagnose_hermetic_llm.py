@@ -195,6 +195,7 @@ def _codex_binary() -> Path:
 
 
 def check_o1_versions(report: Report) -> None:
+    from twicc.provider_runtime import selected_directory
     from openai_codex._version import package_version
 
     from twicc.providers.codex.credentials import _REFRESH_MODEL
@@ -204,7 +205,9 @@ def check_o1_versions(report: Report) -> None:
         cli = _run([str(_codex_binary()), "--version"]).stdout.strip()
     except (OSError, subprocess.TimeoutExpired) as exc:
         cli = f"unavailable ({exc!r})"
-    report.add("O1", PASS, f"codex {cli}; openai_codex {package_version()}; models {TITLE_MODEL}, {_REFRESH_MODEL}")
+    selected = selected_directory("codex")
+    sdk_version = selected.name if selected else package_version()
+    report.add("O1", PASS, f"codex {cli}; openai_codex {sdk_version}; models {TITLE_MODEL}, {_REFRESH_MODEL}")
 
 
 def check_o2_bundled(report: Report) -> None:
@@ -417,7 +420,7 @@ def check_o8_claude_options(report: Report) -> None:
         if options.env.get(name) != "1":
             problems.append(f"{name} not set")
     transport = SubprocessCLITransport(prompt="x", options=options)
-    transport._cli_path = transport._find_cli()
+    transport._cli_path = options.cli_path
     cmd = transport._build_command()
 
     # The SDK passes each option value as one ``--flag=value`` argument (0.2.190+).
@@ -1720,12 +1723,10 @@ async def _runtime_prerequisites(report: Report, want_codex: bool, want_claude: 
             report.abort("the Codex runtime is not ready")
             return
     if want_claude:
-        # Private SDK API: the SDK exposes no public way to locate the CLI it will launch.
-        from claude_agent_sdk import ClaudeAgentOptions
-        from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+        from twicc.providers.claude_code.bin import resolve_bundled_binary
 
         try:
-            SubprocessCLITransport(prompt="x", options=ClaudeAgentOptions())._find_cli()
+            resolve_bundled_binary()
         except Exception as exc:
             report.abort(f"the Claude CLI is not available: {exc!r}")
 

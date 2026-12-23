@@ -132,6 +132,7 @@ async def test_terminal_fork_and_client_cleanup_hold_the_path(tmp_path, monkeypa
 
     def spawn(cwd, *_args, **_kwargs):
         assert cwd == str(checkout)
+        assert terminal.has_terminal_work()
         assert try_reserve_removal(checkout) is None
         return child_pid, os.open(os.devnull, os.O_RDWR)
 
@@ -157,16 +158,19 @@ async def test_terminal_fork_and_client_cleanup_hold_the_path(tmp_path, monkeypa
     with removal:
         await terminal.terminal_application(scope, receive, send)
     spawn.assert_not_called()
+    assert not terminal.has_terminal_work()
     send.assert_awaited_with({"type": "websocket.close", "code": terminal.WS_CLOSE_WORKTREE_REMOVAL})
 
     task = asyncio.create_task(terminal.terminal_application(scope, receive, send))
     try:
         await asyncio.wait_for(started.wait(), 2)
+        assert terminal.has_terminal_work()
         assert (child_pid in terminal.raw_terminal_pids()) is not use_tmux
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         assert closed == [child_pid]
+        assert terminal.has_terminal_work()
         assert try_reserve_removal(checkout) is None
         assert (child_pid in terminal.raw_terminal_pids()) is not use_tmux
     finally:
@@ -176,6 +180,7 @@ async def test_terminal_fork_and_client_cleanup_hold_the_path(tmp_path, monkeypa
         await asyncio.wait_for(asyncio.gather(*terminal._terminal_reapers), 2)
 
     assert child_pid not in terminal.raw_terminal_pids()
+    assert not terminal.has_terminal_work()
     removal = try_reserve_removal(checkout)
     assert removal is not None
     removal.release()

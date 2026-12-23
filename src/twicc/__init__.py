@@ -21,6 +21,11 @@ ensure_env_loaded()
 if not os.environ.get("DJANGO_SETTINGS_MODULE", "").startswith("twicc.settings"):
     os.environ["DJANGO_SETTINGS_MODULE"] = "twicc.settings"
 
+if os.environ["DJANGO_SETTINGS_MODULE"] != "twicc.settings_test":
+    from twicc import provider_runtime
+
+    provider_runtime.bootstrap()
+
 __all__ = ["main"]
 
 

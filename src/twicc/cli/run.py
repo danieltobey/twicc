@@ -94,10 +94,9 @@ logging.getLogger("twicc").addHandler(_startup_console)
 # Now we can import Django-dependent modules
 from twicc.db.migration_process import run_migrations  # noqa: E402
 
-from twicc.instance_lock import InstanceAlreadyRunning, InstanceLock  # noqa: E402
 from twicc.log_retention import log_trim_enabled, trim_log_file  # noqa: E402
 from twicc.orchestrator import get_orchestrator_registry  # noqa: E402
-from twicc.paths import get_backend_log_path, get_data_dir  # noqa: E402
+from twicc.paths import get_backend_log_path  # noqa: E402
 from twicc.pricing_task import start_price_sync_task, sync_all_providers  # noqa: E402
 from twicc.logical_turn_cleanup_task import start_logical_turn_cleanup_task  # noqa: E402
 from twicc.quota_wakeup_task import start_quota_wakeup_task  # noqa: E402
@@ -257,6 +256,14 @@ def _stop_aware_server(config):
     from twicc.backend_stop import mark_backend_stop_requested
 
     class StopAwareServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            if self.started:
+                from twicc import provider_runtime
+
+                await asyncio.to_thread(provider_runtime.transition, "activating", "success")
+                os.environ.pop("TWICC_ACTIVATING", None)
+
         # (loop, event) of the running ``main_loop``: a stop request sets the event.
         _main_loop_wakeup = None
 
@@ -588,11 +595,15 @@ async def run_server(port: int):
         # the shutdown sequence that stops it, whatever ends the server. A plain
         # task, not a thread lane: it checks the shared thread's own connection.
         from twicc.db_connections import check_shared_thread_connection
+        from twicc.provider_restart import wait_for_update
+        update_task = asyncio.create_task(wait_for_update())
         shared_connection_check_task = None
         try:
             shared_connection_check_task = asyncio.create_task(check_shared_thread_connection(shutdown_event))
             await server.serve()
         finally:
+            update_task.cancel()
+            await asyncio.gather(update_task, return_exceptions=True)
             logger.info("Server shutdown initiated...")
             from twicc.agent.session_move_gate import shutdown as shutdown_move_gate
             shutdown_move_gate()
@@ -764,19 +775,8 @@ def _close_log_file_handlers() -> None:
                 handler.close()
 
 
-def main():
-    # Acquire the per-data-dir instance lock before doing anything that
-    # touches state shared by every TwiCC process (DB migrations, Tantivy
-    # writer, ports). The lock is a POSIX flock on <data_dir>/twicc.lock,
-    # released automatically by the kernel on any kind of process death
-    # (including SIGKILL or crash) — no stale-lock cleanup needed.
-    instance_lock = InstanceLock(get_data_dir())
-    try:
-        instance_lock.acquire()
-    except InstanceAlreadyRunning as exc:
-        logger.error("%s", exc)
-        sys.exit(1)
-
+def main(instance_lock):
+    # The CLI acquired this lock before loading the selected SDKs.
     try:
         # Trim backend.log to its retention window. Under the instance lock
         # (no other TwiCC process of this data dir appends to the file) and
@@ -873,4 +873,8 @@ def main():
         # Run async server (initial sync runs as an async task inside run_server)
         asyncio.run(run_server(port_int))
     finally:
-        instance_lock.release()
+        # The CLI holds the instance lock through this failure record.
+        if os.environ.pop("TWICC_ACTIVATING", None):
+            from twicc import provider_runtime
+
+            provider_runtime.transition("activating", "failed", "activation_failed")
