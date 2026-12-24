@@ -381,3 +381,90 @@ async def test_detached_terminal_at_risk_defers_to_manual_restart(data, monkeypa
     assert not restart.restarting()
     assert runtime.get_status()["state"] == "manual_restart"
     assert runtime.get_status()["staged"] == {"codex": path.name}
+
+
+def claude_candidate(version):
+    path = runtime._directory("claude_code", version)
+    sdk = path / "claude_agent_sdk"
+    binary = sdk / "_bundled" / "claude"
+    binary.parent.mkdir(parents=True)
+    (sdk / "__init__.py").touch()
+    binary.write_text("#!/bin/sh\necho fixture\n")
+    binary.chmod(0o700)
+    (binary.parent / "claude.version").write_text("fixture")
+    metadata = path / f"claude_agent_sdk-{version}.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text(f"Name: claude-agent-sdk\nVersion: {version}\n")
+    return path
+
+
+def test_alternating_updates_restart_failure_and_pair_rollback(data, monkeypatch):
+    monkeypatch.setattr(runtime, "_probe", lambda _: None)
+    monkeypatch.setattr(runtime, "_select", lambda paths: setattr(runtime, "_selected", paths))
+
+    def install(path):
+        runtime.stage_candidate(path.parent.name, path.name, path)
+        runtime.prepare_boot()
+        assert runtime.transition("activating", "success")
+        return path
+
+    a1 = install(claude_candidate("0.1.1"))
+    b1 = install(candidate("0.2.1"))
+    a2 = install(claude_candidate("0.1.2"))
+    b2 = install(candidate("0.2.2"))
+    assert runtime.get_status()["backups"] == {"claude_code": a1.name, "codex": b1.name}
+    assert all(p.exists() for p in (a1, b1, a2, b2))
+    a3 = install(claude_candidate("0.1.3"))
+    assert not a1.exists() and b1.exists()
+    bad = candidate("0.2.3")
+    runtime.stage_candidate("codex", bad.name, bad)
+    (bad / "codex_cli_bin/bin/codex").unlink()
+    runtime.prepare_boot()
+    assert runtime.get_status()["backups"] == {"claude_code": a2.name, "codex": b1.name}
+    assert not bad.exists()
+    runtime.stage_rollback()
+    runtime.prepare_boot()
+    assert runtime.transition("activating", "success")
+    assert runtime.get_status()["active"] == {"claude_code": a2.name, "codex": b2.name}
+    assert runtime.get_status()["backups"] == {"claude_code": a3.name, "codex": b1.name}
+    b3 = install(candidate("0.2.3"))
+    assert not b1.exists()
+    assert all(p.exists() for p in (a2, a3, b2, b3))
+
+
+def test_legacy_record_and_in_use_paths_survive_boot(data, monkeypatch):
+    active = candidate("0.3.4")
+    previous = candidate("0.3.3")
+    leased = candidate("0.3.2")
+    selected = candidate("0.3.1")
+    claude = claude_candidate("0.1.0")
+    runtime._save(dict(active={"codex": active.name, "claude_code": claude.name},
+                       previous={"codex": previous.name, "claude_code": claude.name},
+                       state="success", staged={}, error=None))
+    assert runtime.get_status()["backups"] == {"codex": previous.name}
+    runtime._selected["codex"] = selected
+    link = selected.parent / "0.3.0"
+    link.symlink_to(selected, target_is_directory=True)
+    unrelated = selected.parent / "0.2.9"
+    unrelated.mkdir()
+    fd = runtime._lease(leased)
+    try:
+        runtime.prepare_boot()
+        assert leased.exists()
+        with pytest.raises(BlockingIOError):
+            runtime.retire(leased, leased.parent / "replacement")
+    finally:
+        os.close(fd)
+    runtime.prepare_boot()
+    assert not leased.exists()
+    assert all(path.exists() for path in (active, previous, selected, link, unrelated, claude))
+
+
+def test_cleanup_error_does_not_fail_activation(data, monkeypatch):
+    current = candidate()
+    old = candidate("0.1.1")
+    runtime.stage_candidate("codex", current.name, current)
+    monkeypatch.setattr(runtime, "retire", lambda *_: (_ for _ in ()).throw(PermissionError()))
+    assert runtime.transition("waiting", "success")
+    assert runtime.get_status()["active"] == {"codex": current.name}
+    assert old.exists()

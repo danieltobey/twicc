@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from importlib.machinery import SourceFileLoader
 from importlib.util import spec_from_file_location
+import logging
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,10 @@ from twicc.paths import get_data_dir
 _PACKAGES = {"claude_code": "claude_agent_sdk", "codex": "openai_codex"}
 _lock = threading.RLock()
 _selected: dict[str, Path] = {}
+_leases: list[int] = []
+_REFERENCES = ("active", "previous", "staged", "backups")
+_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){2}")
+logger = logging.getLogger(__name__)
 _wake = None
 
 
@@ -22,7 +27,7 @@ def _root():
 
 
 def _directory(provider, version):
-    if provider not in _PACKAGES or not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", version):
+    if provider not in _PACKAGES or not isinstance(version, str) or not _VERSION.fullmatch(version):
         raise ValueError("Invalid provider selection")
     return _root() / provider / version
 
@@ -38,8 +43,12 @@ def get_status():
         try:
             status = orjson.loads((_root() / "selection.json").read_bytes())
         except FileNotFoundError:
-            return dict(active={}, previous={}, staged={}, state="idle", error=None)
-        for field in ("active", "previous", "staged"):
+            return dict(active={}, previous={}, staged={}, backups={}, state="idle", error=None)
+        if "backups" not in status:
+            # Legacy records know only the last pair. Unchanged entries are current.
+            status["backups"] = {key: version for key, version in status["previous"].items()
+                                 if status["active"].get(key) != version}
+        for field in _REFERENCES:
             for provider, version in status[field].items():
                 _directory(provider, version)
         return status
@@ -119,6 +128,7 @@ def cancel_candidate():
             raise RuntimeError("No cancellable update")
         status.update(staged={}, state="idle", error=None)
         _save(status)
+    prune_obsolete()
 
 
 def transition(expected, state, error=None):
@@ -128,11 +138,87 @@ def transition(expected, state, error=None):
             return False
         status.update(state=state, error=error)
         if state == "success":
+            for provider in _PACKAGES:
+                old = status["active"].get(provider)
+                if old != status["staged"].get(provider):
+                    if old is None:  # The previous SDK is bundled with the app.
+                        status["backups"].pop(provider, None)
+                    else:
+                        status["backups"][provider] = old
             status.update(previous=status["active"], active=status["staged"])
         if state in {"success", "failed"}:
             status["staged"] = {}
         _save(status)
-        return True
+    if state in {"success", "failed"}:
+        prune_obsolete()
+    return True
+
+
+def retained(status, provider, version):
+    selected = _selected.get(provider)
+    return (selected is not None and selected.name == version) or any(
+        status.get(field, {}).get(provider) == version for field in _REFERENCES
+    )
+
+
+def _lease(path, *, exclusive=False):
+    """Lock the directory inode without adding files to an SDK installation."""
+    import fcntl
+
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        if not os.path.samestat(os.fstat(fd), path.lstat()):
+            raise OSError("SDK directory changed during selection")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def retire(path, destination):
+    """Caller holds _lock and has rechecked all durable references."""
+    fd = _lease(path, exclusive=True)
+    try:
+        path.rename(destination)
+    finally:
+        os.close(fd)
+
+
+def prune_obsolete():
+    """Move unreferenced installs out of the version namespace before deleting off-lock."""
+    import tempfile
+
+    try:
+        root = _root()
+        if root.is_symlink() or not (root / "selection.json").is_file():
+            return
+        snapshot = get_status()
+    except OSError:
+        logger.warning("Could not read provider selection for cleanup", exc_info=True)
+        return
+    for provider, package in _PACKAGES.items():
+        parent = root / provider
+        try:
+            if parent.is_symlink() or not parent.is_dir():
+                continue
+            for path in parent.iterdir():
+                if not _VERSION.fullmatch(path.name) or retained(snapshot, provider, path.name):
+                    continue
+                try:
+                    sdk = path / package
+                    if path.is_symlink() or sdk.is_symlink() or not (sdk / "__init__.py").is_file():
+                        continue
+                    with tempfile.TemporaryDirectory(prefix=".retired-", dir=parent) as trash:
+                        with _lock:
+                            if not retained(get_status(), provider, path.name):
+                                retire(path, Path(trash) / "sdk")
+                except (BlockingIOError, FileNotFoundError):
+                    continue  # In use or already removed. Retry on the next boot.
+                except OSError:
+                    logger.warning("Could not reclaim %s %s", provider, path.name, exc_info=True)
+        except OSError:
+            logger.warning("Could not reclaim obsolete %s runtime", provider, exc_info=True)
 
 
 class _SourceOnly(SourceFileLoader):
@@ -165,6 +251,18 @@ _finder = _SDKFinder()
 def _select(directories):
     if any(name in sys.modules for name in _PACKAGES.values()):
         raise RuntimeError("Provider SDK imported before runtime selection")
+    leases = []
+    try:
+        for path in directories.values():
+            leases.append(_lease(path))
+    except BaseException:
+        for fd in leases:
+            os.close(fd)
+        raise
+    # Keep locks until process exit, including in spawned Python workers.
+    for fd in _leases:
+        os.close(fd)
+    _leases[:] = leases
     _selected.clear()
     _selected.update(directories)
     if directories and _finder not in sys.meta_path:
@@ -219,6 +317,7 @@ def prepare_boot():
     """Called only by the instance lock holder, before Django or either SDK."""
     status = get_status()
     if status["state"] not in _BUSY:
+        prune_obsolete()
         return
     active = {key: _directory(key, version) for key, version in status["active"].items()}
     try:

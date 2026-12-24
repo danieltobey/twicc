@@ -187,7 +187,7 @@ def test_status_only_marks_changed_provider_pending(monkeypatch):
     assert snapshot['providers']['codex']['latest_version'] == '0.178.0'
 
 
-@pytest.mark.parametrize('field', ['active', 'previous', 'staged'])
+@pytest.mark.parametrize('field', ['active', 'previous', 'staged', 'backups'])
 def test_restage_refuses_to_replace_retained_directory(tmp_path, monkeypatch, field):
     from twicc import provider_runtime
     root = tmp_path / 'provider-updates'

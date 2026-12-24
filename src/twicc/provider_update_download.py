@@ -269,9 +269,7 @@ def stage(provider, release, root):
     target = root / version
 
     def referenced():
-        status = provider_runtime.get_status()
-        return any(status.get(field, {}).get(provider) == version
-                   for field in ('active', 'previous', 'staged'))
+        return provider_runtime.retained(provider_runtime.get_status(), provider, version)
 
     with provider_runtime._lock:
         if referenced():
@@ -309,13 +307,13 @@ def stage(provider, release, root):
         for path in candidate.rglob('__pycache__'):
             shutil.rmtree(path)
         # Recheck under the same lock used by selection. Never rename a path
-        # referenced by the active, previous or staged pair. Refresh even an
+        # referenced by a selection, per-provider backup or live process. Refresh even an
         # apparently complete inactive directory against current metadata.
         with provider_runtime._lock:
             if referenced():
                 raise ValueError('Provider version is already retained')
             if target.exists() or target.is_symlink():
-                target.rename(temp / 'old-candidate')
+                provider_runtime.retire(target, temp / 'old-candidate')
             candidate.rename(target)
             # A failure after selection was persisted must not remove target.
             stage_candidate(provider, version, target)
