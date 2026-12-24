@@ -2007,6 +2007,8 @@
     "session.continuation.uncertain": "Die Zustellung ist unbestätigt. Prüfe den Zielchat, bevor du den Text erneut sendest.",
     "session.continuation.textOnly": "Beim Fortfahren kann nur geprüfter Text gesendet werden.",
     "session.continuation.plainText": "Schreibe eine Nachricht, um diesen Chat fortzusetzen.",
+    "session.approval.generatedSummary": "Generierte Zusammenfassung:",
+    "session.approval.providerExplanation": "Erklärung des Anbieters oder Werkzeugs:",
     "session.approval.addAllowRule": "Erlaubnisregel hinzufügen",
     "session.approval.addAllowRuleHint": "Genehmigen und diesen Befehl zur dauerhaften Erlaubnisliste hinzufügen.",
     "session.approval.additionalPermissions": "Fordert zusätzliche Berechtigungen an",

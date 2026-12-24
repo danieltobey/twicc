@@ -181,3 +181,15 @@ export function permissionSummaryText(t, options, locale) {
     }
     return t(`session.permissionSummary.${key}`, params)
 }
+// Only native Bash defines this field as a command explanation. An arbitrary
+// tool's description argument is data and must stay with the request details.
+export function claudeSuppliedExplanation(tool, input, editing) {
+    const description = input?.description
+    return tool === 'Bash' && !editing && typeof description === 'string' ? description.trim() : ''
+}
+
+export function claudeEditedInput(tool, input) {
+    if (tool !== 'Bash' || !input || typeof input !== 'object' || Array.isArray(input)) return input
+    const { description, ...rest } = input
+    return rest
+}

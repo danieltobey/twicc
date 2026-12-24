@@ -2007,6 +2007,8 @@
     "session.continuation.uncertain": "전달 여부가 확인되지 않았습니다. 텍스트를 다시 보내기 전에 대상 채팅을 확인하세요.",
     "session.continuation.textOnly": "이어서 진행할 때는 검토한 텍스트만 보낼 수 있습니다.",
     "session.continuation.plainText": "이 채팅을 이어 가려면 메시지를 작성하세요.",
+    "session.approval.generatedSummary": "생성된 요약:",
+    "session.approval.providerExplanation": "제공자 또는 도구의 설명:",
     "session.approval.addAllowRule": "허용 규칙 추가",
     "session.approval.addAllowRuleHint": "승인하고 이 명령을 영구 허용 목록에 추가합니다.",
     "session.approval.additionalPermissions": "추가 권한을 요청합니다",

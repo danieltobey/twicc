@@ -84,6 +84,25 @@ from .sdk_logger import patch_client as patch_client_for_logging
 from .streamed_tool_input import StreamedToolInput
 from .tool_label_filter import filter_tool_input
 
+
+def _permission_guidance_hook(resume: bool):
+    pending = resume
+
+    async def hook(input_data: dict, tool_use_id: str | None, context: Any) -> dict:
+        nonlocal pending
+        if not pending:
+            return {}
+        pending = False
+        return {"hookSpecificOutput": {
+            "hookEventName": "UserPromptSubmit",
+            "additionalContext": (
+                "For Bash tool calls, include a concise description of what the command does "
+                "and any material side effect, so the user can review permission requests."
+            ),
+        }}
+
+    return hook
+
 logger = logging.getLogger(__name__)
 
 
@@ -1566,6 +1585,7 @@ class ClaudeCodeAgent(BaseAgent):
                 allowed_tools=mcp_allowed_option,
                 disallowed_tools=disallowed_tools,
                 hooks={
+                    "UserPromptSubmit": [HookMatcher(matcher=None, hooks=[_permission_guidance_hook(resume)])],
                     "PreToolUse": [HookMatcher(matcher=None, hooks=[_pre_tool_use])],
                     "PostToolUse": [
                         HookMatcher(matcher=None, hooks=[self._post_tool_use]),

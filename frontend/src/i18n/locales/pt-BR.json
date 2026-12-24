@@ -2007,6 +2007,8 @@
     "session.continuation.uncertain": "A entrega não foi confirmada. Confira o chat de destino antes de enviar o texto novamente.",
     "session.continuation.textOnly": "A continuação só pode enviar texto revisado.",
     "session.continuation.plainText": "Escreva uma mensagem para continuar este chat.",
+    "session.approval.generatedSummary": "Resumo gerado:",
+    "session.approval.providerExplanation": "Explicação do provedor ou ferramenta:",
     "session.approval.addAllowRule": "Adicionar regra de permissão",
     "session.approval.addAllowRuleHint": "Aprovar e adicionar este comando à lista persistente de permissões.",
     "session.approval.additionalPermissions": "Solicita permissões adicionais",

@@ -594,6 +594,8 @@ class CodexAgent(BaseAgent):
         try:
             self._codex = codex
             self._thread = thread
+            self._approval_guidance_pending = False
+            self._approval_guidance_lock = asyncio.Lock()
             # The manager passes the trust-clamped settings it also sent to
             # thread/start or thread/resume.
             self._codex_policy_mode = settings.permission_mode
@@ -1373,10 +1375,29 @@ class CodexAgent(BaseAgent):
 
         await run_under_db_write_lock(lambda: sync_to_async(ensure)())
 
+    async def _deliver_approval_guidance(self) -> None:
+        if self._approval_guidance_pending:
+            async with self._approval_guidance_lock:
+                if self._approval_guidance_pending:
+                    from twicc.providers.codex.helpers import COMMAND_APPROVAL_GUIDANCE
+
+                    if not COMMAND_APPROVAL_GUIDANCE:
+                        self._approval_guidance_pending = False
+                    else:
+                        try:
+                            await asyncio.wait_for(
+                                self._thread.inject_message(COMMAND_APPROVAL_GUIDANCE, role="developer"), 3,
+                            )
+                        except Exception:
+                            logger.warning("Could not inject Codex approval guidance; will retry", exc_info=True)
+                        else:
+                            self._approval_guidance_pending = False
+
     async def _open_turn(
         self, turn_input: list[InputItem], *, submission: dict | None = None, completion_token: str | None = None,
     ) -> AsyncTurnHandle:
         """Open a turn with current settings; leave delivery errors to the caller."""
+        await self._deliver_approval_guidance()
         effort = self._sdk_effort(self.agent_settings.effort)
         turn_mode = self.agent_settings.permission_mode
         if self._untrusted:

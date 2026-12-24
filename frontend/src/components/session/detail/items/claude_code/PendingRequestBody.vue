@@ -25,7 +25,7 @@ import JsonHumanView from '../../../../json/JsonHumanView.vue'
 import AppTooltip from '../../../../ui/AppTooltip.vue'
 import QuestionMarkdown from '../../../../message/QuestionMarkdown.vue'
 import PermissionExplanation from '../shared/PermissionExplanation.vue'
-import { permissionSummaryText } from '../../../../../utils/permissionExplanation'
+import { claudeEditedInput, claudeSuppliedExplanation, permissionSummaryText } from '../../../../../utils/permissionExplanation'
 import ElicitationFormBody from '../shared/ElicitationFormBody.vue'
 import ElicitationUrlBody from '../shared/ElicitationUrlBody.vue'
 import { getLanguageFromPath } from '../../../../../utils/languages'
@@ -414,8 +414,7 @@ const toolInput = computed(() =>
 
 // The original description applies to the original command, not an edited draft.
 const suppliedExplanation = computed(() => {
-    const description = toolInput.value.description
-    return !isEditing.value && typeof description === 'string' ? description.trim() : ''
+    return claudeSuppliedExplanation(toolName.value, toolInput.value, isEditing.value)
 })
 const explanation = computed(() => suppliedExplanation.value || permissionSummaryText(t, { provider: 'claude', tool: toolName.value, input: toolInput.value }, locale.value))
 
@@ -423,7 +422,7 @@ const explanation = computed(() => suppliedExplanation.value || permissionSummar
 // For tools like Write/Edit/NotebookEdit, detects the language from the file_path/notebook_path
 // in tool input and adds it to the overrides so code gets syntax highlighting.
 const toolOverrides = computed(() => {
-    if (typeof toolInput.value.description === 'string' && toolInput.value.description.trim()) {
+    if (toolName.value === 'Bash' && suppliedExplanation.value) {
         return { ...TOOL_OVERRIDES_BASE[toolName.value], description: { hidden: true } }
     }
     const base = TOOL_OVERRIDES_BASE[toolName.value]
@@ -693,7 +692,7 @@ function onDenyReasonKeydown(event) {
  * Deep-clones the current tool input so the user can modify it.
  */
 function handleStartEdit() {
-    editedToolInput.value = JSON.parse(JSON.stringify(props.pendingRequest.tool_input || {}))
+    editedToolInput.value = claudeEditedInput(toolName.value, JSON.parse(JSON.stringify(props.pendingRequest.tool_input || {})))
     isEditing.value = true
     // Also close the deny reason if it was open
     showDenyReason.value = false
@@ -719,7 +718,7 @@ function cancelEdit() {
  */
 function handleApproveWithChanges() {
     if (props.isResponding) return
-    emit('submit', buildApprovalResponse(editedToolInput.value))
+    emit('submit', buildApprovalResponse(claudeEditedInput(toolName.value, editedToolInput.value)))
 }
 
 /**
@@ -728,7 +727,7 @@ function handleApproveWithChanges() {
  * @param {Object} newValue - The updated tool input object
  */
 function onToolInputUpdate(newValue) {
-    editedToolInput.value = newValue
+    editedToolInput.value = claudeEditedInput(toolName.value, newValue)
 }
 
 // ============================================================================
@@ -976,7 +975,7 @@ usePendingRequestDraft({
         showDenyReason.value = state.showDenyReason === true
         // Edit mode without its edited copy would silently show the original
         // input as editable — restore the pair or neither.
-        editedToolInput.value = state.editedToolInput ?? null
+        editedToolInput.value = claudeEditedInput(toolName.value, state.editedToolInput ?? null)
         isEditing.value = state.isEditing === true && editedToolInput.value != null
         checkedSuggestions.clear()
         for (const index of state.checkedSuggestions || []) checkedSuggestions.add(index)

@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { formatPermissionExplanation, permissionSummary } from './permissionExplanation.js'
+import { claudeEditedInput, claudeSuppliedExplanation, formatPermissionExplanation, permissionSummary } from './permissionExplanation.js'
+
+test('only unedited native Bash description is a supplied explanation', () => {
+    const input = { command: 'true', description: ' Check status ' }
+    assert.equal(claudeSuppliedExplanation('Bash', input, false), 'Check status')
+    assert.equal(claudeSuppliedExplanation('Bash', input, true), '')
+    assert.equal(claudeSuppliedExplanation('mcp__example__Bash', input, false), '')
+    assert.equal(claudeSuppliedExplanation('Write', input, false), '')
+    assert.equal(claudeSuppliedExplanation('Bash', { description: ' ' }, false), '')
+})
+
+test('editing removes stale Bash description but preserves arbitrary tool input', () => {
+    const original = { command: 'old', description: 'Old explanation' }
+    assert.deepEqual(claudeEditedInput('Bash', original), { command: 'old' })
+    assert.equal(original.description, 'Old explanation')
+    assert.deepEqual(claudeEditedInput('mcp__server__Bash', original), original)
+    assert.equal(claudeEditedInput('Bash', null), null)
+})
 import { commandOperations } from './permissionCommandSummary.js'
 
 test('permission explanation keeps at most two sentences', () => {

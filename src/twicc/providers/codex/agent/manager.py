@@ -1333,6 +1333,7 @@ class CodexAgentManager(BaseAgentManager):
                 work_dirs=work_dirs,
             )
             agent._initial_content = initial_content
+            agent._approval_guidance_pending = resume
 
             # Prime the environment-reconciliation baseline (best-effort; the
             # agent methods log-and-swallow on failure). On a fresh start, seed

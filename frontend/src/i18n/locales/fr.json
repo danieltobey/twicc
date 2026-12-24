@@ -2007,6 +2007,8 @@
     "session.continuation.uncertain": "La réception n’est pas confirmée. Vérifiez la conversation de destination avant de renvoyer le texte.",
     "session.continuation.textOnly": "Seul le texte vérifié peut être envoyé pour reprendre la conversation.",
     "session.continuation.plainText": "Écrivez un message pour reprendre cette conversation.",
+    "session.approval.generatedSummary": "Résumé généré :",
+    "session.approval.providerExplanation": "Explication du fournisseur ou de l’outil :",
     "session.approval.addAllowRule": "Ajouter une règle d'autorisation",
     "session.approval.addAllowRuleHint": "Approuver et ajouter cette commande à la liste d'autorisations persistante.",
     "session.approval.additionalPermissions": "Demande des autorisations supplémentaires",

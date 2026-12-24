@@ -934,6 +934,27 @@ passed the reason through direct and nested execution. A justification
 alone was rejected. The advertised tool guidance discourages supplying it
 on ordinary calls. No change to approval policy or startup instructions.
 
+#### F41 revision — request explanations in existing chats (approved 2026-12-24)
+
+Ask Codex 0.177.3 to provide a concise justification for ordinary direct and
+nested `exec_command` calls using explicit `sandbox_permissions: use_default`;
+retain escalation only when independently needed. Revalidate this behavior on
+runtime upgrades. New chats receive the instruction at startup; existing chats
+receive a versioned developer instruction at a safe boundary without interrupting
+work, before the next TwiCC-started turn. Delivery is best effort and retries
+or subsequent resumes may duplicate the instruction. Provider-owned goal
+continuations and compaction can run without that boundary, so they are not
+guaranteed to receive the instruction. Do not
+change permissions or require an extra model call. Retain the existing fallback.
+
+Claude receives corresponding guidance for native Bash descriptions, including
+existing chats. A native Bash description is tool-supplied text, not proof of
+intent; arbitrary tool or MCP description arguments remain exact input, not an
+explanation. Identify generated summaries and provider/tool text truthfully;
+discard supplied descriptions while editing. Preserve all action details and
+approval controls. Verify isolated provider runtimes, retries, concurrent sends,
+resume and permission modes; real-model adherence remains a separate check.
+
 ### F42. Live agent and tool activity in the chat indicator *(fork)* — approved and implemented 2026-12-16
 
 1. While the agent is working, the existing chat indicator shows three live counts,

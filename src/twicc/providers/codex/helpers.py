@@ -30,6 +30,8 @@ from twicc.providers.helpers import (
     humanize_identifier,
 )
 
+from .runtime import CODEX_VERSION
+
 from .constants import (
     AGENT_SETTINGS_ALIASES as _AGENT_SETTINGS_ALIASES,
     AGENT_SETTINGS_CATEGORIES as _AGENT_SETTINGS_CATEGORIES,
@@ -131,6 +133,14 @@ ATTACHMENT_POLICY = AttachmentPolicy(
 )
 
 
+COMMAND_APPROVAL_GUIDANCE = (
+    "For ordinary exec_command calls, including tools.exec_command inside exec, "
+    "set sandbox_permissions to use_default and provide a concise justification "
+    "describing the action and material side effects even if no approval is expected. "
+    "Request require_escalated only when escalation is actually needed."
+    if CODEX_VERSION == "0.177.3" else ""
+)
+
 _SYSTEM_PROMPT_STATIC_ADDENDUM = """\
 ## Asynchronous messages
 
@@ -154,7 +164,7 @@ reason alongside the action details when asking the user for permission.
 Images from the `image_generation` tool are already shown to the user — TwiCC
 renders each inline from its base64. No need to copy them into the artifacts dir
 for the user to see them; only save a copy if the user asks for it.
-"""
+""" + ("\n" + COMMAND_APPROVAL_GUIDANCE + "\n" if COMMAND_APPROVAL_GUIDANCE else "")
 
 
 async def _broadcast_flagged_session(job) -> None:
