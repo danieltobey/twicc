@@ -264,6 +264,8 @@ def _build_rows(inventory, db_rows, agents, terminal_status):
             for sid, hidden, kind, _, updated, latest, title, project_id in sessions
             if not hidden and kind == SessionType.SESSION
         }
+        last_message = max((latest for sid, _, _, _, _, latest, _, _ in sessions
+                            if sid in visible and latest is not None), default=None)
         activity_times = (activity for _, activity, _ in visible.values() if activity is not None)
         last_activity = max(activity_times, default=None)
         latest_sessions = nlargest(
@@ -277,6 +279,7 @@ def _build_rows(inventory, db_rows, agents, terminal_status):
             'project_id': project.id if project else None, 'project_name': project.name if project else None,
             'visible_chat_count': len(visible), 'activity_count': len(visible.keys() & set(active)),
             'archived': project.archived if project else None,
+            'last_visible_message_at': last_message.isoformat() if last_message else None,
             'last_visible_chat_activity_at': last_activity.isoformat() if last_activity else None,
             'visible_sessions': [{'id': sid, 'title': visible[sid][0], 'project_id': visible[sid][2]} for sid in latest_sessions],
             'runtime_diagnostics': runtime_diagnostics,

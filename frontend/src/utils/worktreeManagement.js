@@ -98,7 +98,11 @@ export function worktreeStatus(row, removalRequest) {
     return 'review'
 }
 
-export function visibleWorktrees(entries, filter, search, sort, locale, selected = null, lockedOrder = null) {
+export function worktreeWarningCodes(row) {
+    return new Set(row.blockers?.map(code => WORKTREE_BLOCKERS.includes(code) ? code : 'unknown_safety'))
+}
+
+export function visibleWorktrees(entries, filter, search, sort, locale, selected = null, lockedOrder = null, warning = '') {
     const needle = search.trim().toLocaleLowerCase(locale)
     const collator = new Intl.Collator(locale, { numeric: true })
     const statusOrder = { ready: 0, review: 1, 'in-use': 2 }
@@ -108,12 +112,13 @@ export function visibleWorktrees(entries, filter, search, sort, locale, selected
         branch: compareBranch,
         status: (left, right) => statusOrder[left.status] - statusOrder[right.status] || compareBranch(left, right),
         activity: (left, right) => right.activityAt - left.activityAt || compareBranch(left, right),
+        message: (left, right) => (right.messageAt ?? -Infinity) - (left.messageAt ?? -Infinity) || compareBranch(left, right),
         size: (left, right) => (right.storage?.bytes ?? -1) - (left.storage?.bytes ?? -1) || compareBranch(left, right),
         dependencies: (left, right) => (right.storage?.dependencyBytes ?? -1) - (left.storage?.dependencyBytes ?? -1) || compareBranch(left, right),
     }
     const comparer = sorters[sort] ?? sorters.size
-    return entries.filter(({ row, status }) => (filter === 'all' || status === filter)
-        && (!selected || selected.has(row.path)))
+    return entries.filter(({ row, status, warnings }) => (filter === 'all' || status === filter)
+        && (!warning || (warnings ?? worktreeWarningCodes(row)).has(warning)) && (!selected || selected.has(row.path)))
         .filter(({ row, storage }) => !needle || [row.branch, row.path, ...(storage?.folders.map(folder => folder.path) ?? [])]
             .some(value => value?.toLocaleLowerCase(locale).includes(needle)))
         .sort(lockedOrder ? (left, right) => (lockedOrder.get(left.row.path) ?? Infinity) - (lockedOrder.get(right.row.path) ?? Infinity)
@@ -139,3 +144,27 @@ export const WORKTREE_BLOCKERS = [
     'untracked_files', 'ignored_files', 'submodules', 'operation_in_progress',
     'active_agents', 'active_terminals', 'scheduled_work', 'service_data',
 ]
+
+// A snapshot belongs to the current application store. Never persist chat titles
+// or cleanup receipts to browser storage. Bound retention even on long-lived tabs.
+const inventories = new WeakMap()
+export function worktreeCache(store) {
+    if (inventories.has(store)) return inventories.get(store)
+    const snapshots = new Map()
+    const cache = {
+        get(projectId, root) {
+            const snapshot = snapshots.get(projectId)
+            if (snapshot?.root === root) return snapshot
+        },
+        save(projectId, snapshot) {
+            snapshots.delete(projectId)
+            snapshots.set(projectId, snapshot)
+            if (snapshots.size > 8) snapshots.delete(snapshots.keys().next().value)
+        },
+        invalidate(projectId) {
+            snapshots.delete(projectId)
+        },
+    }
+    inventories.set(store, cache)
+    return cache
+}

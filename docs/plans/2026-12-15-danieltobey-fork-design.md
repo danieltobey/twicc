@@ -1481,7 +1481,13 @@ This revision supersedes the earlier scan and discussion rules.
    folder sizes, the 20 most recently active visible chats and all checks.
    Each chat links to its own project even if its working directory points
    into another checkout. Use stacked rows on phones.
-2. On opening or refreshing this page only, show inventory first and measure
+   Show a Last message time column (stacked on mobile) for the latest visible
+   top-level chat message, independent of other activity. Show a dash when
+   unavailable. Allow sorting newest first and exclude hidden sessions.
+   Filter by individual warning type within the chosen status. Count each
+   matching worktree once per warning, including secondary blockers. Combine
+   with search and Selected only. Reset warning on status or repository change.
+2. On first open or explicit Rescan, show inventory first and measure
    progressively off the request thread. Bound concurrent work and time,
    reuse recent results by checkout identity, and stop obsolete scans. Count
    allocated space, exclude shared Git storage, avoid following symlinks or
@@ -1489,7 +1495,14 @@ This revision supersedes the earlier scan and discussion rules.
    Indicate incomplete, stale and unknown measurements. Never count a
    partial scan as zero or promise that measured bytes will be freed.
    Cache successful measurements with their matching preview for 30 seconds.
-   Explicit refresh bypasses the cache. Use up to two scan workers, five
+   Keep completed inventories and measurements in a bounded per-repository
+   browser memory cache (eight repositories) until Rescan, eviction, reload,
+   a known hidden chat in the snapshot or mutation. Show scan
+   time. Reopening a cached repository makes no scan request. Never restore
+   selection or a dialog. Require Rescan for expired cleanup previews. Keep
+   all server rechecks and invalidate on cleanup or removal including uncertain
+   outcomes. Verify reopen, switching, expiry and forced rescan.
+   Rescan bypasses both caches. Use up to two scan workers, five
    seconds per checkout and 45 seconds per stream. If Linux mount information
    is unavailable, report unknown and keep dependency cleanup disabled.
 3. **Review with agent** opens an editable, unsent draft in the verified
@@ -1503,7 +1516,11 @@ This revision supersedes the earlier scan and discussion rules.
    npm and uv dependency folders ignored by Git at exact paths `node_modules`,
    `frontend/node_modules` and `.venv` with matching project and dependency
    metadata. Offer individual selection across idle linked checkouts.
-   Nothing selected by default. Limit each request to 100 worktrees.
+   Nothing selected by default. Select all and Deselect all act on eligible
+   dependency folders in currently matching rows only. Keep hidden selections,
+   skip pending or blocked folders and never auto-select later scan results.
+   Limit each request to 100 worktrees. Verify filtered selection, partial
+   selection, warning counts and confirmation on desktop and touch.
    Preview exact paths, sizes, the need to reinstall
    and loss of any local edits inside these folders. Require confirmation.
    Keep the checkout and unrelated files, including local databases,
@@ -1513,6 +1530,8 @@ This revision supersedes the earlier scan and discussion rules.
 5. For each cleanup, verify the registration, checkout, folder identities
    and preview again under the existing exclusion mechanism. A preview
    expires after five minutes and must be refreshed after server restart.
+   Disable selection after 4½ minutes from scan start to allow for server
+   measurements cached for up to 30 seconds.
    Refuse busy, protected, uncertain or changed targets, tracked descendants, nested
    repositories, mounts, linked roots and known local data inside. Never
    follow a link, accept an arbitrary path, stop a process or retry silently.
@@ -1526,6 +1545,11 @@ dependency and local data, link swaps, incomplete scans, cancellation,
 partial failure, and surviving source, data, branches and chats. Compare
 matched desktop and 360px touch captures of inventory, details, review,
 confirmation and results. Measure page responsiveness on a large fixture.
+
+Verified filtered bulk selection, late measurements, secondary warnings,
+message sorting, cached reopening and repository switching, expiry and
+Rescan in Chromium on desktop and 360px touch with simulated services.
+Reopening a completed scan sent no inventory or storage requests.
 
 Verified on isolated Git repositories, including archived and external
 checkouts, grants and refusals under concurrent use, hard links, links to

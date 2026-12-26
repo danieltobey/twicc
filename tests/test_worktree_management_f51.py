@@ -203,21 +203,24 @@ async def test_inventory_archived_and_latest_visible_chat_only(environment, monk
 
     e = environment
     visible_time = timezone.now() - timedelta(days=2)
-    latest_message = visible_time + timedelta(hours=2)
+    latest_message = visible_time - timedelta(hours=2)
     e.visible.last_updated_at = visible_time
     e.visible.latest_message_at = latest_message
     await e.visible.asave(update_fields=['last_updated_at', 'latest_message_at'])
     e.hidden.last_updated_at = timezone.now()
-    await e.hidden.asave(update_fields=['last_updated_at'])
+    e.hidden.latest_message_at = e.hidden.last_updated_at
+    await e.hidden.asave(update_fields=['last_updated_at', 'latest_message_at'])
     await Session.objects.acreate(id='fixture-subagent', project=e.linked, provider='codex',
                                   file_path='fixture/subagent.jsonl', type='subagent', last_updated_at=timezone.now())
     response = await snapshot(e.first, e.root.pk)
     row = find(response, e.target)
     assert row['archived'] is True
-    assert row['last_visible_chat_activity_at'] == latest_message.isoformat()
+    assert row['last_visible_chat_activity_at'] == visible_time.isoformat()
+    assert row['last_visible_message_at'] == latest_message.isoformat()
     assert row['runtime_diagnostics'] == []
     assert row['visible_sessions'] == [{'id': e.visible.id, 'title': e.visible.title, 'project_id': e.linked.pk}]
     external = find(response, e.external)
+    assert external['last_visible_message_at'] is None
     assert external['archived'] is None and external['last_visible_chat_activity_at'] is None
     assert e.hidden.pk.encode() not in response.content
     assert e.hidden.last_updated_at.isoformat().encode() not in response.content

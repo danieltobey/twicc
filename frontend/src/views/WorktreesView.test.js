@@ -255,6 +255,99 @@ test('filters and sorts with visible activity dates and a case-insensitive path 
     assert.deepEqual(branches('in-use', '', 'branch'), ['b10'])
 })
 
+test('warning counts include secondary blockers once per checkout and follow status', async t => {
+    const { requests, find, root, choose } = mountPage(t, 'main')
+    const rows = [
+        { ...clean, removable: false, blockers: ['tracked_changes', 'ignored_files', 'ignored_files'] },
+        { ...clean, path: '/busy', removable: false, blockers: ['active_terminals', 'ignored_files'] },
+        { ...clean, path: '/ready' },
+    ]
+    requests[0].resolve(response(inventory(rows)))
+    await flush()
+    const warnings = () => find('worktrees-warning-filter')[0]
+    const ignoredText = () => {
+        const option = warnings().children.find(node => node.props.value === 'ignored_files')
+        return option.text.trim()
+    }
+    const setStatus = status => descendants(root, node => node.props['data-worktree-filter'] === status)[0].props.onClick()
+    const setWarning = value => warnings().props.onChange({ target: { value } })
+    assert.equal(ignoredText(), 'Contains ignored files (2)')
+    setWarning('ignored_files')
+    await flush()
+    assert.equal(find('worktree-row').length, 2)
+    setStatus('review')
+    await flush()
+    assert.equal(warnings().props['.value'], 'all')
+    assert.equal(ignoredText(), 'Contains ignored files (1)')
+    setWarning('ignored_files')
+    await flush()
+    choose('archived')
+    requests[1].resolve(response(inventory(rows, 'archived')))
+    await flush()
+    assert.equal(warnings().props['.value'], 'all')
+})
+
+test('bulk selection applies only to currently displayed eligible folders and preserves hidden selections', async t => {
+    const { requests, storageRequests, find, click, check } = mountPage(t, 'main', { fullStorage: true })
+    const matching = { ...clean, branch: 'scope-match', path: '/match', removable: false, blockers: ['ignored_files'] }
+    const pending = { ...matching, branch: 'scope-pending', path: '/pending' }
+    const hidden = { ...matching, branch: 'outside-search', path: '/hidden' }
+    const blocked = { ...matching, branch: 'scope-blocked', path: '/blocked' }
+    requests[0].resolve(response(inventory([matching, pending, hidden, blocked])))
+    await flush()
+    let controller
+    storageRequests[0].resolve({ ok: true, body: new ReadableStream({ start(value) { controller = value } }) })
+    const add = record => controller.enqueue(encoder.encode(JSON.stringify(record) + '\n'))
+    add(measurement(matching, [nodeFolder, pythonFolder]))
+    add(measurement(hidden, [nodeFolder]))
+    add(measurement(blocked, [{ ...nodeFolder, receipt: null, reason: 'protected' }]))
+    await flush()
+
+    const checkboxIn = branch => find('worktree-select').findIndex(node => node.props['aria-label'].includes(branch))
+    const selectSearch = value => find('worktrees-search')[0].props.onInput({ target: { value } })
+    check('worktree-select', checkboxIn('outside-search'))
+    selectSearch('scope')
+    find('worktrees-warning-filter')[0].props.onChange({ target: { value: 'ignored_files' } })
+    await flush()
+    assert.equal(find('worktree-select').length, 1)
+    assert.equal(find('worktrees-deselect-all')[0].props.disabled, true)
+    click('worktrees-select-all')
+    await flush()
+    assert.equal(find('worktree-select')[0].props.checked, true)
+    assert.equal(find('worktrees-select-all')[0].props.disabled, true)
+
+    add(measurement(pending, [pythonFolder]))
+    controller.close()
+    await flush()
+    assert.equal(find('worktree-select')[checkboxIn('scope-pending')].props.checked, false)
+    click('worktrees-selected-only')
+    await flush()
+    assert.equal(find('worktree-row').length, 1)
+    click('worktrees-deselect-all')
+    selectSearch('')
+    await flush()
+    assert.equal(find('worktree-row').length, 1)
+    assert.ok(checkboxIn('outside-search') >= 0)
+    assert.equal(find('worktree-select')[0].props.checked, true)
+})
+
+test('last message uses its own timestamp, sorts newest first, and puts missing times last', async t => {
+    const { requests, find } = mountPage(t, 'main')
+    const older = '2026-12-24T08:00:00Z'
+    const newer = '2026-12-25T08:00:00Z'
+    requests[0].resolve(response(inventory([
+        { ...clean, branch: 'a', last_visible_message_at: older, last_visible_chat_activity_at: '2026-12-26T20:00:00Z' },
+        { ...clean, branch: 'b', path: '/newer', last_visible_message_at: newer },
+        { ...clean, branch: 'c', path: '/missing', last_visible_message_at: null, last_visible_chat_activity_at: '2026-12-26T23:00:00Z' },
+    ])))
+    await flush()
+    find('worktrees-sort')[0].props.onChange({ target: { value: 'message' } })
+    await flush()
+    assert.deepEqual(find('worktree-last-message').map(cell => cell.children.at(-1).props.datetime ?? cell.children.at(-1).text), [
+        newer, older, '—',
+    ])
+})
+
 test('discussion requires the exact present receipt and allows blocked or detached worktrees', () => {
     const request = row => worktreeManagement.worktreeDiscussionRequest(inventory([row]), row, 'main')
     assert.equal(request({ ...clean, identity: null }), null)
@@ -437,4 +530,52 @@ test('cleanup submits only folders explicitly selected across checkouts and repo
     assert.equal(find('worktree-row').length, 3)
     assert.equal(find('worktrees-selected-only')[0].props['aria-pressed'], false)
     assert.equal(JSON.parse(storageRequests[1].options.body).refresh, true)
+})
+
+test('reopening uses the completed snapshot without selection, and Rescan bypasses both caches', async t => {
+    const { requests, storageRequests, choose, click, find, check } = mountPage(t, 'main', { fullStorage: true })
+    requests[0].resolve(response(inventory([clean])))
+    await flush()
+    storageRequests[0].resolve(storageResponse([measurement(clean, [nodeFolder])]))
+    await flush()
+    check('worktree-select')
+    await flush()
+    assert.equal(find('worktree-select')[0].props.checked, true)
+    choose('archived')
+    requests[1].resolve(response(inventory([], 'archived')))
+    await flush()
+    choose('main')
+    await flush()
+    assert.equal(requests.length, 2)
+    assert.equal(storageRequests.length, 1)
+    assert.equal(find('worktree-select')[0].props.checked, false)
+
+    const now = Date.now()
+    t.mock.method(Date, 'now', () => now + 301_000)
+    choose('archived')
+    await flush()
+    choose('main')
+    await flush()
+    assert.equal(requests.length, 2)
+    assert.equal(find('worktree-row').length, 1)
+    assert.equal(find('worktree-select').length, 0)
+    click('worktrees-refresh')
+    requests[2].resolve(response(inventory([clean])))
+    await flush()
+    assert.equal(JSON.parse(storageRequests[1].options.body).refresh, true)
+    storageRequests[1].resolve(storageResponse([measurement(clean, [nodeFolder])]))
+    await flush()
+    assert.equal(find('worktree-select').length, 1)
+})
+
+test('worktree snapshots are bounded and isolated by application, project and root', () => {
+    const store = {}
+    const cache = worktreeManagement.worktreeCache(store)
+    for (let id = 1; id <= 9; id++) cache.save(id, { root: '/main', id })
+    assert.equal(cache.get(1, '/main'), undefined)
+    assert.equal(cache.get(9, '/changed'), undefined)
+    assert.equal(worktreeManagement.worktreeCache({}).get(9, '/main'), undefined)
+    assert.equal(worktreeManagement.worktreeCache(store).get(9, '/main').id, 9)
+    cache.invalidate(9)
+    assert.equal(cache.get(9, '/main'), undefined)
 })
