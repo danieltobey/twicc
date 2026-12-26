@@ -405,13 +405,13 @@ def _inspect(
         )
 
 
-def list_git_worktrees(repo_root: str, *, check_files: bool = True) -> GitWorktreeInventory:
-    """Return Git's registrations, including the main row, or raise on inventory failure."""
+def list_git_worktrees(repo_root: str, *, check_files: bool = True, only_path: str | None = None) -> GitWorktreeInventory:
+    """Inspect all registrations or one selected checkout against the full registration list."""
     deadline = monotonic() + _INVENTORY_BUDGET
     inventory = _registration_inventory(repo_root, deadline=deadline)
     return inventory._replace(worktrees=tuple(
         _inspect(row, inventory, check_files=check_files, deadline=deadline)
-        for row in inventory.worktrees
+        for row in inventory.worktrees if only_path is None or row.path == only_path
     ))
 
 

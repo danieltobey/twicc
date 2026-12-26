@@ -532,3 +532,45 @@ async def test_visible_chat_uses_its_own_project_when_cwd_points_into_an_externa
     row = find(await snapshot(e.first, e.root.pk), e.external)
     assert row['project_id'] is None
     assert row['visible_sessions'] == [{'id': e.visible.id, 'title': e.visible.title, 'project_id': e.linked.pk}]
+
+
+async def test_batch_items_recheck_only_confirmed_checkout_and_keep_local_changes(environment, monkeypatch):
+    from twicc.core.services import worktree_git
+
+    e = environment
+    preview = await snapshot(e.first, e.root.pk)
+    requests = [selected(preview, e.root, path) | {'batch_item': True} for path in (e.external, e.target)]
+    local = e.external / 'ignored.local'
+    local.write_text('created after preview')
+    inspected = []
+    inspect = worktree_git._inspect
+
+    def record(row, *args, **kwargs):
+        inspected.append(row.path)
+        return inspect(row, *args, **kwargs)
+
+    monkeypatch.setattr(worktree_git, '_inspect', record)
+    refused = await confirm(e.first, requests[0])
+    assert refused.status_code == 409 and refused.json()['code'] == 'blocked'
+    assert set(inspected) == {str(e.external)}
+    inspected.clear()
+    # A new hidden job must be detected even on the single-checkout path.
+    from twicc.agent.states import AgentState
+    from twicc.core.enums import Provider
+
+    manager = e.registry.get(Provider.CLAUDE_CODE)
+    hidden = SimpleNamespace(session_id=e.hidden.pk, state=AgentState.ASSISTANT_TURN,
+                             cwd=str(e.target), _work_dirs=())
+    monkeypatch.setitem(manager._agents, e.hidden.pk, hidden)
+    denied = await confirm(e.first, requests[1])
+    assert denied.status_code == 409 and denied.json()['code'] == 'blocked'
+    assert e.target.exists() and e.hidden.pk.encode() not in denied.content
+    monkeypatch.delitem(manager._agents, e.hidden.pk)
+    removed = await confirm(e.first, requests[1])
+    assert removed.json() == {'removed': True}
+    assert set(inspected) == {str(e.target)}
+    assert not e.target.exists() and local.read_text() == 'created after preview'
+    assert (await sync_to_async(git)(e.repo, 'rev-parse', 'refs/heads/topic')).stdout.strip() == requests[1]['commit']
+    await e.visible.arefresh_from_db()
+    assert e.visible.title == 'Visible fixture'
+    assert (await confirm(e.first, requests[1])).status_code == 409

@@ -290,7 +290,7 @@ def _build_rows(inventory, db_rows, agents, terminal_status):
     return result
 
 
-async def _inventory(project_id, repo_override=None):
+async def _inventory(project_id, repo_override=None, *, only_path=None):
     project = await Project.objects.filter(pk=project_id).afirst()
     if project is None:
         raise WorktreeGitError('project_not_found')
@@ -302,7 +302,7 @@ async def _inventory(project_id, repo_override=None):
             repo = await _resolve_repo_root(parent)
     if not repo:
         raise WorktreeGitError('inventory_failed')
-    inventory = await asyncio.to_thread(list_git_worktrees, repo)
+    inventory = await asyncio.to_thread(list_git_worktrees, repo, only_path=only_path)
     db_rows = await sync_to_async(_database_snapshot)(inventory)
     registry = get_agent_manager_registry()
     async with registry.work_dirs_cleanup_guard():
@@ -411,7 +411,12 @@ async def _remove_operation(data):
     result_error = None
     refresh_repo = None
     try:
-        repo, inventory, rows = await _inventory(data['project_id'])
+        # Batch requests revalidate only this checkout. The caller refreshes
+        # the entire repository once after the sequence settles.
+        if data.get('batch_item') is True:
+            repo, inventory, rows = await _inventory(data['project_id'], only_path=canonical_path)
+        else:
+            repo, inventory, rows = await _inventory(data['project_id'])
         refresh_repo = inventory.main_path
         row = next((row for row in rows if row['path'] == data['path']), None)
         if (row is None or inventory.common_dir != data['common_dir'] or
@@ -459,7 +464,9 @@ async def _remove_operation(data):
         reservation.release()
     for project_id in project_ids:
         await _broadcast_project_updated(project_id)
-    # Always re-read after a completed removal attempt, including failures.
+    if data.get('batch_item') is True:
+        return _error(result_error) if result_error else JsonResponse({'removed': True})
+    # Single removals also return the refreshed inventory on failure.
     try:
         repo, inventory, rows = await _inventory(data['project_id'], repo_override=refresh_repo)
         payload = await _inventory_payload(data['project_id'], repo, inventory, rows)

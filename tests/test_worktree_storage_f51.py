@@ -155,7 +155,7 @@ async def test_replaced_checkout_streams_unknown(checkout, monkeypatch):
     chunks = [orjson.loads(line) async for line in response.streaming_content]
     assert chunks == [{
         "path": str(target), "identity": row["identity"], "bytes": None, "complete": False,
-        "cached": False, "folders": [],
+        "cached": False, "folders": [], "last_modified_at": None,
     }]
 
 
@@ -180,3 +180,22 @@ async def test_cancelled_stream_stops_worker(checkout, monkeypatch):
         await asyncio.gather(task, return_exceptions=True)
         await iterator.aclose()
     assert await asyncio.to_thread(stopped.wait, 1)
+
+
+@pytest.mark.asyncio
+async def test_last_modified_uses_existing_scan_without_link_targets_or_git_data(tmp_path):
+    target = tmp_path / 'checkout'
+    target.mkdir()
+    (target / '.git').touch()
+    (target / 'file').touch()
+    external = tmp_path / 'outside'
+    external.touch()
+    (target / 'link').symlink_to(external)
+    for path in [target, target / 'link']:
+        os.utime(path, (100, 100), follow_symlinks=False)
+    os.utime(target / 'file', (200, 200))
+    measured = storage._scan(str(target), target.stat(), set(), set(), False, Event())
+    row = {'path': str(target), 'identity': 'fixture', 'blockers': []}
+    result = await storage._storage_row(row, measured, {}, False, set())
+    assert result['last_modified_at'] == '1970-01-01T00:03:20+00:00'
+    assert (await storage._storage_row(row, storage._UNKNOWN, {}, False, set()))['last_modified_at'] is None

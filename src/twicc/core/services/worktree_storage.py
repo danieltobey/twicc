@@ -5,6 +5,7 @@ import os
 import stat
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from threading import Event
 from time import monotonic
 from typing import NamedTuple
@@ -44,6 +45,7 @@ class _Measurement(NamedTuple):
     digests: dict[str, int]
     # Multi-link inodes are applied in registration order across the stream.
     links: dict[tuple[int, int], tuple[int, str | None]]
+    last_modified_at: str | None = None
 
 
 class _CachedMeasurement(NamedTuple):
@@ -66,13 +68,16 @@ def _scan(path, expected, excluded, mounts, fingerprint, cancel):
     protected = set()
     links = {}
     digests = {}
+    latest = None
     total = 0
     entries = 0
     complete = True
     candidates = worktree_dependencies.DEPENDENCY_PATHS
 
     def count(info, folder, absolute):
-        nonlocal total
+        nonlocal total, latest
+        if latest is None or info.st_mtime_ns > latest:
+            latest = info.st_mtime_ns
         if fingerprint and folder is not None and folder not in protected:
             digest = worktree_dependencies.folder_entry_digest(absolute, info)
             digests[folder] = digests.get(folder, 0) + digest
@@ -150,7 +155,8 @@ def _scan(path, expected, excluded, mounts, fingerprint, cancel):
             os.close(fd)
     except OSError:
         return _UNKNOWN
-    return _Measurement(total, complete and not cancel.is_set(), folders, protected, digests, links)
+    modified = datetime.fromtimestamp(latest // 1_000_000_000, UTC).isoformat()
+    return _Measurement(total, complete and not cancel.is_set(), folders, protected, digests, links, modified)
 
 
 def _inspect_folders(path, measurement, cancel):
@@ -221,6 +227,7 @@ async def _storage_row(row, measurement, receipts, cached, seen):
     return {
         "path": row["path"], "identity": row["identity"], "bytes": total,
         "complete": complete, "cached": cached, "folders": folders,
+        "last_modified_at": measurement.last_modified_at,
     }
 
 

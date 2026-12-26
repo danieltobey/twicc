@@ -1,19 +1,18 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useNewSessionCreation } from '../composables/useNewSessionCreation'
 import { usePeerSystemConfigured } from '../composables/usePeerSystemConfigured'
-import { ensureProjectTrust } from '../composables/useTrustGate'
 import { useDataStore } from '../stores/data'
 import { usePeersStore } from '../stores/peers'
 import { apiFetch } from '../utils/api'
 import { formatSize } from '../utils/formatSize.js'
 import { sessionRouteLocation } from '../utils/sessionRoute.js'
 import {
-    worktreeCache, eligibleDependencyFolders, readStorageStream, storageMeasurement, visibleWorktrees, worktreeDiscussionRequest,
-    worktreeDiscussionText, worktreeRemovalRequest, worktreeRepositories, worktreeStatus, worktreeWarningCodes, WORKTREE_BLOCKERS,
+    worktreeCache, eligibleDependencyFolders, readStorageStream, storageMeasurement, validTimestamp, visibleWorktrees,
+    worktreeDisplayTime, worktreeRemovalRequest, worktreeRepositories, worktreeStatus, worktreeWarningCodes, WORKTREE_BLOCKERS,
 } from '../utils/worktreeManagement.js'
 import HelpIconButton from '../components/help/HelpIconButton.vue'
 import SidebarRail from '../components/sidebar/SidebarRail.vue'
@@ -33,6 +32,7 @@ const refreshButton = ref(null)
 const dialog = ref(null)
 const cancelButton = ref(null)
 const cleanupResult = ref(null)
+const removalResult = ref(null)
 const inventoryList = ref(null)
 const inventory = shallowRef(null)
 const cache = worktreeCache(store)
@@ -41,17 +41,15 @@ const previewExpired = ref(false)
 let previewTimer
 let previewDeadline = 0
 const measurements = shallowReactive(new Map())
-const selected = shallowReactive(new Map())
+const selected = shallowReactive(new Set())
 const confirmation = shallowRef(null)
 const operation = ref(null)
 const loading = ref(false)
 const scanning = ref(false)
 const inventoryError = ref(false)
 const storageError = ref(false)
-const actionError = ref('')
-const trustUnavailable = ref(false)
-const removed = ref(false)
 const cleanupResults = shallowRef([])
+const removalResults = shallowRef([])
 const filter = ref('all')
 const warning = ref('')
 const selectedOnly = ref(false)
@@ -76,13 +74,10 @@ const PARTS = {
     python: 'worktrees.manager.storage.python',
     other: 'worktrees.manager.storage.other',
 }
-const REMOVE_ERRORS = {
-    invalid_path: 'worktrees.manager.error.changed',
-    worktree_changed: 'worktrees.manager.error.changed',
-    blocked: 'worktrees.manager.error.blocked',
-    remove_timeout: 'worktrees.manager.error.timeout',
+const REMOVE_OUTCOMES = {
+    invalid_path: 'changed', worktree_changed: 'changed', blocked: 'blocked',
+    inventory_failed: 'failed', project_not_found: 'failed', invalid_request: 'failed',
 }
-const DISCUSS_STALE_CODES = new Set(['worktree_changed', 'ambiguous_project', 'checkout_unavailable', 'review_project_unavailable'])
 const FOLDER_REASONS = new Set(['blocked', 'changed', 'unknown', 'protected'])
 const CLEAR_RESULTS = new Set(['cleared', 'blocked', 'changed', 'failed', 'partial'])
 const CLEANUP_LIMIT = 100
@@ -98,19 +93,17 @@ const waitingForProjects = computed(() => !choices.value.length && !store.projec
 const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }))
 const baseEntries = computed(() => (inventory.value?.worktrees ?? []).map(row => {
     const removal = worktreeRemovalRequest(inventory.value, row, repositoryId.value)
-    const messageAt = Date.parse(row.last_visible_message_at)
     return {
-        row, removal,
-        discussion: worktreeDiscussionRequest(inventory.value, row, repositoryId.value),
-        status: worktreeStatus(row, removal),
-        activityAt: Date.parse(row.last_visible_chat_activity_at) || -Infinity,
-        messageAt: Number.isFinite(messageAt) ? messageAt : null,
-        warnings: worktreeWarningCodes(row),
+        row, removal, status: worktreeStatus(row, removal), warnings: worktreeWarningCodes(row),
+        activityAt: validTimestamp(row.last_visible_chat_activity_at) ?? -Infinity,
     }
 }))
 const entries = computed(() => baseEntries.value.map(entry => {
     const storage = measurements.get(entry.row.path)
-    return { ...entry, storage, eligible: previewExpired.value ? [] : eligibleDependencyFolders(entry.row, storage, entry.status) }
+    return {
+        ...entry, storage, timestamp: worktreeDisplayTime(entry.row, storage),
+        eligible: previewExpired.value ? [] : eligibleDependencyFolders(entry.row, storage, entry.status),
+    }
 }))
 const counts = computed(() => {
     const result = { all: baseEntries.value.length, ready: 0, review: 0, 'in-use': 0 }
@@ -156,52 +149,37 @@ const overviewSize = computed(() => {
     }
     return measured
 })
-const rows = computed(() => visibleWorktrees(entries.value, filter.value, search.value, sort.value, locale.value,
-    selectedOnly.value ? selected : null, lockedOrder.value, warning.value))
+const matchingRows = computed(() => visibleWorktrees(entries.value, filter.value, search.value, sort.value, locale.value,
+    null, lockedOrder.value, warning.value))
+const rows = computed(() => selectedOnly.value ? matchingRows.value.filter(({ row }) => selected.has(row.path)) : matchingRows.value)
 const primaryBlocker = ({ row, status }) => {
     const blockers = row.blockers ?? []
     if (status === 'in-use') return blockers.find(code => ['active_agents', 'active_terminals', 'scheduled_work'].includes(code))
     return blockers.find(code => code !== 'ignored_files') ?? blockers[0]
 }
 
-const selectedItems = computed(() => entries.value.flatMap(({ row, eligible }) => {
-    if (!selected.has(row.path)) return []
-    const folders = eligible.filter(folder => selected.get(row.path).has(folder.path))
-    if (!folders.length) return []
-    return [{ path: row.path, branch: row.branch, commit: row.commit, identity: row.identity, folders }]
-}))
-const selectedTotals = computed(() => {
-    let count = 0
+const selectedEntries = computed(() => matchingRows.value.filter(({ row }) => selected.has(row.path)))
+const selectedFolderCount = computed(() => selectedEntries.value.reduce((count, entry) => count + entry.eligible.length, 0))
+const canSelectAll = computed(() => rows.value.some(({ row }) => !selected.has(row.path)))
+const mutating = computed(() => !!operation.value)
+const clearItems = computed(() => {
+    if (confirmation.value?.kind !== 'clear') return []
+    return confirmation.value.entries.flatMap(({ row, eligible }) => {
+        const folders = eligible.filter(folder => confirmation.value.folders.has(folderKey(row.path, folder.path)))
+        if (!folders.length) return []
+        const { path, branch, commit, identity } = row
+        return [{ path, branch, commit, identity, folders }]
+    })
+})
+const clearTotals = computed(() => {
+    let folders = 0
     let bytes = 0
-    for (const item of selectedItems.value) {
-        count += item.folders.length
+    for (const item of clearItems.value) {
+        folders += item.folders.length
         for (const folder of item.folders) bytes += folder.bytes
     }
-    return { count, bytes }
+    return { folders, bytes, worktrees: clearItems.value.length }
 })
-const matchingSelections = computed(() => {
-    let canSelect = false
-    let canDeselect = false
-    for (const { row, eligible } of rows.value) {
-        const folders = selected.get(row.path)
-        canSelect ||= eligible.some(folder => !folders?.has(folder.path))
-        canDeselect ||= eligible.some(folder => folders?.has(folder.path))
-        if (canSelect && canDeselect) break
-    }
-    return { canSelect, canDeselect }
-})
-const tooManySelected = computed(() => selectedItems.value.length > CLEANUP_LIMIT)
-const mutating = computed(() => operation.value === 'remove' || operation.value === 'clear')
-const dialogLabel = computed(() => ({
-    review: 'worktrees.manager.discuss.title',
-    clear: 'worktrees.manager.cleanup.title',
-    remove: 'worktrees.manager.confirmTitle',
-})[confirmation.value?.kind] ?? 'worktrees.manager.confirmTitle')
-const dialogAction = computed(() => ({
-    review: 'worktrees.manager.discuss.openDraft',
-    clear: 'worktrees.manager.cleanup.action',
-    remove: 'worktrees.manager.remove',
-})[confirmation.value?.kind] ?? 'worktrees.manager.remove')
 
 function blockerLabel(code) {
     return t(WORKTREE_BLOCKERS.includes(code) ? `worktrees.manager.blocker.${code}` : 'worktrees.manager.blocker.unknown')
@@ -209,13 +187,6 @@ function blockerLabel(code) {
 
 function folderReason(folder) {
     return FOLDER_REASONS.has(folder.reason) ? folder.reason : 'unknown'
-}
-
-function reviewUnavailable(entry) {
-    if (trustUnavailable.value) return 'worktrees.manager.discuss.trustUnavailable'
-    if (!inventory.value?.review_project_id) return 'worktrees.manager.discuss.mainUnavailable'
-    if (!entry.discussion) return 'worktrees.manager.discuss.targetUnavailable'
-    return ''
 }
 
 function formatCreator(actor) {
@@ -257,7 +228,7 @@ function toggleDetails(path) {
 }
 
 function holdRowOrder() {
-    if (scanning.value && !lockedOrder.value && (sort.value === 'size' || sort.value === 'dependencies')) {
+    if (scanning.value && !lockedOrder.value && ['size', 'dependencies', 'message'].includes(sort.value)) {
         lockedOrder.value = new Map(rows.value.map(({ row }, index) => [row.path, index]))
     }
 }
@@ -284,23 +255,56 @@ function releaseRowFocus(event) {
     if (!pointerOrdering && !event.currentTarget.contains(event.relatedTarget)) lockedOrder.value = null
 }
 
-function toggleFolders(entry, paths, checked) {
+function toggleWorktree(path, checked) {
     if (operation.value || confirmation.value) return
-    const next = new Set(selected.get(entry.row.path))
-    for (const folder of entry.eligible) {
-        if (!paths.includes(folder.path)) continue
-        if (checked) next.add(folder.path)
-        else next.delete(folder.path)
-    }
-    if (next.size) selected.set(entry.row.path, next)
-    else selected.delete(entry.row.path)
+    if (checked) selected.add(path)
+    else selected.delete(path)
 }
 
-function selectMatchingFolders(checked) {
+function selectMatchingWorktrees(checked) {
     if (operation.value || confirmation.value) return
-    for (const entry of rows.value) {
-        if (entry.eligible.length) toggleFolders(entry, entry.eligible.map(folder => folder.path), checked)
+    const visible = rows.value
+    selected.clear()
+    if (checked) {
+        for (const { row } of visible) selected.add(row.path)
     }
+}
+
+function pruneSelection() {
+    const visible = new Set(matchingRows.value.map(({ row }) => row.path))
+    const previousSize = selected.size
+    for (const path of selected) if (!visible.has(path)) selected.delete(path)
+    if (selected.size !== previousSize && confirmation.value && !operation.value) closeConfirmation()
+}
+
+function changeStatus(status) {
+    if (status === filter.value) return
+    filter.value = status
+    warning.value = ''
+    pruneSelection()
+}
+
+function changeWarning(value) {
+    warning.value = value === 'all' ? '' : value
+    pruneSelection()
+}
+
+function changeSearch(value) {
+    search.value = value
+    pruneSelection()
+}
+
+function folderKey(path, folder) {
+    return JSON.stringify([path, folder])
+}
+
+function togglePreviewFolder(path, folder, checked) {
+    if (confirmation.value?.kind !== 'clear' || operation.value) return
+    const folders = new Set(confirmation.value.folders)
+    const key = folderKey(path, folder)
+    if (checked) folders.add(key)
+    else folders.delete(key)
+    confirmation.value = { ...confirmation.value, folders }
 }
 
 function isInventory(data, projectId) {
@@ -310,8 +314,6 @@ function isInventory(data, projectId) {
 
 function expirePreview() {
     previewExpired.value = true
-    selected.clear()
-    selectedOnly.value = false
     if (confirmation.value?.kind === 'clear' && !operation.value) closeConfirmation()
 }
 
@@ -390,7 +392,6 @@ async function refreshInventory(refresh = false) {
     stopStorage()
     inventory.value = null
     inventoryError.value = false
-    trustUnavailable.value = false
     expanded.value.clear()
     const projectId = repositoryId.value
     loading.value = !!projectId
@@ -449,7 +450,8 @@ function afterConfirmationHide() {
     const current = confirmation.value
     const trigger = current?.trigger
     confirmation.value = null
-    if (current?.showResults && cleanupResult.value) cleanupResult.value.focus()
+    if (current?.showResults === 'clear' && cleanupResult.value) cleanupResult.value.focus()
+    else if (current?.showResults === 'remove' && removalResult.value) removalResult.value.focus()
     else if (trigger?.isConnected && !trigger.disabled) trigger.focus()
     else if (repositoryId.value) refreshButton.value?.focus()
     else picker.value?.focus()
@@ -459,115 +461,77 @@ function currentPreview(request, revision) {
     return !disposed && route.name === 'worktrees' && scopeRevision === revision && repositoryId.value === request.project_id
 }
 
-async function confirmRemoval(request, revision) {
-    cache.invalidate(request.project_id)
+function startRemoval(event) {
+    if (!selectedEntries.value.length) return
+    // Keep the exact deletion targets above skipped rows on short screens.
+    const removable = selectedEntries.value.filter(entry => entry.removal)
+    const entries = removable.concat(selectedEntries.value.filter(entry => !entry.removal))
+    const requests = removable.map(entry => entry.removal)
+    openConfirmation({ kind: 'remove', entries, requests }, event.currentTarget)
+}
+
+async function confirmRemoval({ entries, requests, revision }) {
+    const projectId = requests[0].project_id
+    cache.invalidate(projectId)
     operation.value = 'remove'
-    let refreshed = null
-    let error = ''
+    cleanupResults.value = []
+    removalResults.value = []
+    const outcomes = new Map()
     try {
-        const response = await apiFetch('/api/worktrees/remove/', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(request), signal: AbortSignal.timeout(30_000),
-        })
-        const result = await response.json().catch(() => null)
-        if (response.ok) refreshed = result
-        else {
-            error = REMOVE_ERRORS[result?.code] ?? 'worktrees.manager.error.remove'
-            refreshed = result?.inventory
+        for (const request of requests) {
+            if (!currentPreview(request, revision)) break
+            let status = 'unreported'
+            try {
+                const response = await apiFetch('/api/worktrees/remove/', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...request, batch_item: true }), signal: AbortSignal.timeout(90_000),
+                })
+                const result = await response.json()
+                if (response.ok && result?.removed === true) status = 'removed'
+                else if (!response.ok && response.status < 500 && Object.hasOwn(REMOVE_OUTCOMES, result?.code)) {
+                    status = REMOVE_OUTCOMES[result.code]
+                }
+            } catch {
+                // The server may still be removing this checkout. Leave subsequent entries unattempted.
+            }
+            outcomes.set(request.path, status)
+            if (status === 'unreported') break
         }
-    } catch (failure) {
-        error = failure.name === 'TimeoutError' ? 'worktrees.manager.error.timeout' : 'worktrees.manager.error.remove'
     } finally {
-        cache.invalidate(request.project_id)
+        cache.invalidate(projectId)
         operation.value = null
         if (!disposed) {
-            if (currentPreview(request, revision)) {
-                actionError.value = error
-                removed.value = !error
-                if (isInventory(refreshed, request.project_id)) {
-                    inventory.value = refreshed
-                    expanded.value.clear()
-                    void scanStorage(refreshed, true)
-                } else void refreshInventory(true)
-            } else if (repositoryId.value === request.project_id) void refreshInventory(true)
+            if (currentPreview(requests[0], revision)) {
+                removalResults.value = entries.map(({ row, removal }) => ({
+                    path: row.path, status: outcomes.get(row.path) ?? (removal ? 'skipped' : 'blocked'),
+                }))
+                confirmation.value = { ...confirmation.value, showResults: 'remove' }
+            }
+            if (repositoryId.value === projectId) void refreshInventory(true)
             closeConfirmation()
-        }
-    }
-}
-
-function startReview(entry, event) {
-    if (reviewUnavailable(entry)) return
-    openConfirmation({ kind: 'review', entry, mainPath: inventory.value.main_path }, event.currentTarget)
-}
-
-async function discuss({ entry, mainPath, revision, trigger }) {
-    const request = entry.discussion
-    operation.value = 'discuss'
-    actionError.value = ''
-    removed.value = false
-    closeConfirmation()
-    try {
-        const response = await apiFetch('/api/worktrees/discuss/', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(request), signal: AbortSignal.timeout(20_000),
-        })
-        const result = await response.json().catch(() => null)
-        if (!currentPreview(request, revision)) return
-        if (!response.ok) {
-            if (DISCUSS_STALE_CODES.has(result?.code)) {
-                actionError.value = 'worktrees.manager.discuss.changed'
-                void refreshInventory(true)
-            } else actionError.value = 'worktrees.manager.discuss.error'
-            return
-        }
-        if (result?.project_id !== request.review_project_id || result.project?.id !== result.project_id
-            || result.project.directory !== mainPath || result.project.archived || result.project.worktree_removed_at) {
-            actionError.value = 'worktrees.manager.discuss.error'
-            return
-        }
-        store.addProject(result.project)
-        const trust = await ensureProjectTrust(result.project_id)
-        if (!currentPreview(request, revision) || trust === false) return
-        if (typeof trust?.state !== 'boolean') {
-            trustUnavailable.value = true
-            actionError.value = 'worktrees.manager.discuss.trustUnavailable'
-            return
-        }
-        const id = store.createDraftSession(result.project_id, trust.state)
-        store.setDraftMessage(id, worktreeDiscussionText(request, mainPath, entry.row.blockers ?? [],
-            measurements.get(entry.row.path)))
-        await router.push({ name: 'session', params: { projectId: result.project_id, sessionId: id } })
-    } catch {
-        if (currentPreview(request, revision)) actionError.value = 'worktrees.manager.discuss.error'
-    } finally {
-        operation.value = null
-        if (currentPreview(request, revision) && !confirmation.value) {
-            await nextTick()
-            if (trigger?.isConnected && !trigger.disabled) trigger.focus()
-            else refreshButton.value?.focus()
         }
     }
 }
 
 function startCleanup(event) {
     if (Date.now() >= previewDeadline) return expirePreview()
-    if (!selectedTotals.value.count || tooManySelected.value) return
-    const items = selectedItems.value
+    const entries = selectedEntries.value
+    if (!entries.length) return
+    const folders = new Set(entries.flatMap(({ row, eligible }) => eligible.map(folder => folderKey(row.path, folder.path))))
+    openConfirmation({ kind: 'clear', entries, folders }, event.currentTarget)
+}
+
+async function confirmCleanup({ entries, revision }, items) {
     const request = {
         project_id: repositoryId.value, common_dir: inventory.value.common_dir,
         items: items.map(({ folders, ...item }) => ({
             ...item, folders: folders.map(({ path, receipt }) => ({ path, receipt })),
         })),
     }
-    openConfirmation({ kind: 'clear', items, request, bytes: selectedTotals.value.bytes }, event.currentTarget)
-}
-
-async function confirmCleanup({ items, request, revision }) {
     cache.invalidate(request.project_id)
     operation.value = 'clear'
-    actionError.value = ''
-    removed.value = false
     cleanupResults.value = []
+    removalResults.value = []
     let outcomes = []
     try {
         const response = await apiFetch('/api/worktrees/clear-dependencies/', {
@@ -584,14 +548,19 @@ async function confirmCleanup({ items, request, revision }) {
         if (!disposed) {
             if (currentPreview(request, revision)) {
                 const byFolder = new Map(outcomes.filter(result => result && CLEAR_RESULTS.has(result.status))
-                    .map(result => [JSON.stringify([result.path, result.folder]), result.status]))
-                cleanupResults.value = items.flatMap(item => item.folders.map(folder => ({
-                    path: item.path, folder: folder.path,
-                    status: byFolder.get(JSON.stringify([item.path, folder.path])) ?? 'unreported',
-                })))
-                confirmation.value = { ...confirmation.value, showResults: true }
-                void refreshInventory(true)
-            } else if (repositoryId.value === request.project_id) void refreshInventory(true)
+                    .map(result => [folderKey(result.path, result.folder), result.status]))
+                const byPath = new Map(items.map(item => [item.path, item.folders]))
+                cleanupResults.value = entries.flatMap(({ row, eligible }) => {
+                    const folders = byPath.get(row.path)
+                    if (!folders) return [{ path: row.path, folder: null, status: eligible.length ? 'skipped' : 'blocked' }]
+                    return folders.map(folder => ({
+                        path: row.path, folder: folder.path,
+                        status: byFolder.get(folderKey(row.path, folder.path)) ?? 'unreported',
+                    }))
+                })
+                confirmation.value = { ...confirmation.value, showResults: 'clear' }
+            }
+            if (repositoryId.value === request.project_id) void refreshInventory(true)
             closeConfirmation()
         }
     }
@@ -600,11 +569,18 @@ async function confirmCleanup({ items, request, revision }) {
 function confirmAction() {
     const current = confirmation.value
     if (!current || current.submitted || operation.value || current.revision !== scopeRevision) return
-    if (current.kind === 'clear' && Date.now() >= previewDeadline) return expirePreview()
-    confirmation.value = { ...current, submitted: true }
-    if (current.kind === 'remove') void confirmRemoval(current.entry.removal, current.revision)
-    if (current.kind === 'review') void discuss(current)
-    if (current.kind === 'clear') void confirmCleanup(current)
+    if (!current.entries.every(({ row }) => selected.has(row.path))) return
+    if (current.kind === 'remove') {
+        if (!current.requests.length) return
+        confirmation.value = { ...current, submitted: true }
+        void confirmRemoval(current)
+    } else {
+        if (Date.now() >= previewDeadline) return expirePreview()
+        const items = clearItems.value
+        if (!items.length || items.length > CLEANUP_LIMIT) return
+        confirmation.value = { ...current, submitted: true }
+        void confirmCleanup(current, items)
+    }
 }
 
 function navigateRail(mode) {
@@ -625,15 +601,13 @@ watch([requestedId, repositories], ([requested, available]) => {
 
 watch([repositoryId, selectedPath], () => {
     scopeRevision++
-    actionError.value = ''
-    removed.value = false
     cleanupResults.value = []
+    removalResults.value = []
+    warning.value = ''
     selectedOnly.value = false
     if (confirmation.value && !mutating.value) closeConfirmation()
     void refreshInventory()
 }, { immediate: true, flush: 'sync' })
-
-watch([filter, repositoryId], () => { warning.value = '' }, { flush: 'sync' })
 
 onBeforeUnmount(() => {
     disposed = true
@@ -668,8 +642,19 @@ onBeforeUnmount(() => {
                 </div>
             </header>
 
-            <wa-callout v-if="actionError" class="worktrees-result" variant="danger" role="alert">{{ $t(actionError) }}</wa-callout>
-            <p v-else-if="removed" class="worktrees-result" role="status">{{ $t('worktrees.manager.removed') }}</p>
+            <section v-if="removalResults.length" ref="removalResult" class="worktrees-removal-results"
+                tabindex="-1" aria-labelledby="worktrees-removal-results-title">
+                <h2 id="worktrees-removal-results-title">{{ $t('worktrees.manager.removal.results') }}</h2>
+                <p v-if="removalResults.some(result => result.status === 'unreported')" role="status">
+                    {{ $t('worktrees.manager.removal.uncertain') }}
+                </p>
+                <ul class="worktrees-result-list">
+                    <li v-for="result in removalResults" :key="result.path">
+                        <code dir="ltr">{{ result.path }}</code>
+                        <strong :data-result="result.status">{{ $t(`worktrees.manager.removal.result.${result.status}`) }}</strong>
+                    </li>
+                </ul>
+            </section>
 
             <section v-if="cleanupResults.length" ref="cleanupResult" class="worktrees-cleanup-results" tabindex="-1"
                 aria-labelledby="worktrees-cleanup-results-title">
@@ -679,7 +664,7 @@ onBeforeUnmount(() => {
                 </p>
                 <ul class="worktrees-result-list">
                     <li v-for="result in cleanupResults" :key="JSON.stringify([result.path, result.folder])">
-                        <code dir="ltr">{{ result.path }}/{{ result.folder }}</code>
+                        <code dir="ltr">{{ result.path }}<template v-if="result.folder">/{{ result.folder }}</template></code>
                         <strong :data-result="result.status">{{ $t(`worktrees.manager.cleanup.result.${result.status}`) }}</strong>
                     </li>
                 </ul>
@@ -715,7 +700,7 @@ onBeforeUnmount(() => {
                         </li>
                     </ul>
                     <p v-if="inventory.main_path" class="worktree-main-path">
-                        {{ $t('worktrees.manager.discuss.mainPath') }} <code dir="ltr">{{ inventory.main_path }}</code>
+                        {{ $t('worktrees.manager.mainPath') }} <code dir="ltr">{{ inventory.main_path }}</code>
                     </p>
                     <div class="worktrees-scan-state" role="status">
                         <span v-if="scanning" class="worktrees-loading">
@@ -735,17 +720,17 @@ onBeforeUnmount(() => {
                 <div class="worktrees-toolbar">
                     <div class="worktrees-filters" role="group" :aria-label="$t('worktrees.manager.filter.label')">
                         <button v-for="(label, value) in FILTERS" :key="value" type="button" :data-worktree-filter="value"
-                            :aria-pressed="filter === value" @click="filter = value">
+                            :aria-pressed="filter === value" @click="changeStatus(value)">
                             {{ $t(label) }} <span>{{ n(counts[value]) }}</span>
                         </button>
                     </div>
                     <div class="worktrees-query">
                         <wa-input class="worktrees-search" type="search" size="small" :aria-label="$t('worktrees.manager.search')"
-                            :placeholder="$t('worktrees.manager.search')" :value.prop="search" @input="search = $event.target.value">
+                            :placeholder="$t('worktrees.manager.search')" :value.prop="search" @input="changeSearch($event.target.value)">
                             <wa-icon slot="start" name="magnifying-glass" />
                         </wa-input>
                         <wa-select class="worktrees-filter-select" size="small" :aria-label="$t('worktrees.manager.filter.label')"
-                            :value.prop="filter" @change="filter = $event.target.value">
+                            :value.prop="filter" @change="changeStatus($event.target.value)">
                             <wa-option v-for="(label, value) in FILTERS" :key="value" :value="value">
                                 {{ $t(label) }} ({{ n(counts[value]) }})
                             </wa-option>
@@ -760,7 +745,7 @@ onBeforeUnmount(() => {
                             <wa-option value="message">{{ $t('worktrees.manager.sort.message') }}</wa-option>
                         </wa-select>
                         <wa-select class="worktrees-warning-filter" size="small" :aria-label="$t('worktrees.manager.filter.warning')"
-                            :value.prop="warning || 'all'" @change="warning = $event.target.value === 'all' ? '' : $event.target.value">
+                            :value.prop="warning || 'all'" @change="changeWarning($event.target.value)">
                             <wa-option value="all">{{ $t('worktrees.manager.filter.allWarnings') }}</wa-option>
                             <wa-option v-for="option in warningOptions" :key="option.code" :value="option.code">
                                 {{ option.label }} ({{ n(option.count) }})
@@ -768,15 +753,15 @@ onBeforeUnmount(() => {
                         </wa-select>
                         <div class="worktrees-selection-tools">
                             <wa-button class="worktrees-select-all" appearance="outlined" size="small"
-                                :disabled="!matchingSelections.canSelect || !!operation || !!confirmation" @click="selectMatchingFolders(true)">
+                                :disabled="!canSelectAll || !!operation || !!confirmation" @click="selectMatchingWorktrees(true)">
                                 {{ $t('worktrees.manager.cleanup.selectAll') }}
                             </wa-button>
                             <wa-button class="worktrees-deselect-all" appearance="outlined" size="small"
-                                :disabled="!matchingSelections.canDeselect || !!operation || !!confirmation" @click="selectMatchingFolders(false)">
+                                :disabled="!selectedEntries.length || !!operation || !!confirmation" @click="selectMatchingWorktrees(false)">
                                 {{ $t('worktrees.manager.cleanup.deselectAll') }}
                             </wa-button>
                             <button class="worktrees-selected-only" type="button" :aria-pressed="selectedOnly"
-                                :data-has-selection="!!selectedTotals.count" @click="selectedOnly = !selectedOnly">
+                                :data-has-selection="!!selectedEntries.length" @click="selectedOnly = !selectedOnly">
                                 {{ $t('worktrees.manager.cleanup.selectedOnly') }}
                             </button>
                         </div>
@@ -788,14 +773,12 @@ onBeforeUnmount(() => {
                 <ul v-else ref="inventoryList" class="worktree-inventory" @focusin="holdRowOrder" @focusout="releaseRowFocus"
                     @pointerdown.capture="holdPointerRowOrder">
                     <li v-for="entry in rows" :key="entry.row.path" class="worktree-row" :data-status="entry.status"
-                        :data-selected="!!selected.get(entry.row.path)?.size">
+                        :data-selected="selected.has(entry.row.path)">
                         <div class="worktree-grid">
-                            <input v-if="entry.eligible.length" class="worktree-select" type="checkbox"
-                                :checked="selected.get(entry.row.path)?.size === entry.eligible.length"
-                                :indeterminate.prop="!!selected.get(entry.row.path)?.size && selected.get(entry.row.path).size < entry.eligible.length"
+                            <input class="worktree-select" type="checkbox" :checked="selected.has(entry.row.path)"
                                 :disabled="!!operation || !!confirmation"
                                 :aria-label="$t('worktrees.manager.cleanup.selectCheckout', { checkout: entry.row.branch ?? entry.row.path })"
-                                @change="toggleFolders(entry, entry.eligible.map(folder => folder.path), $event.target.checked)">
+                                @change="toggleWorktree(entry.row.path, $event.target.checked)">
                             <div class="worktree-identity">
                                 <h2>
                                     <button class="worktree-details-toggle" type="button" :aria-expanded="expanded.has(entry.row.path)"
@@ -825,21 +808,12 @@ onBeforeUnmount(() => {
                                 <small v-if="entry.storage?.cached">{{ $t('worktrees.manager.storage.cached') }}</small>
                             </div>
                             <p class="worktree-last-message">
-                                <span>{{ $t('worktrees.manager.lastMessage') }}</span>
-                                <time v-if="entry.messageAt !== null" :datetime="entry.row.last_visible_message_at">
-                                    {{ dateFormat.format(entry.messageAt) }}
+                                <span>{{ $t(`worktrees.manager.${entry.timestamp?.source ?? 'lastMessage'}`) }}</span>
+                                <time v-if="entry.timestamp" :datetime="entry.timestamp.value">
+                                    {{ dateFormat.format(entry.timestamp.time) }}
                                 </time>
                                 <span v-else :aria-label="$t('common.labels.unknown')">—</span>
                             </p>
-                            <div class="worktree-actions">
-                                <wa-button class="worktree-discuss" appearance="outlined" size="small"
-                                    :disabled="!!reviewUnavailable(entry) || !!operation || !!confirmation"
-                                    @click="startReview(entry, $event)">{{ $t('worktrees.manager.discuss.action') }}</wa-button>
-                                <wa-button v-if="entry.removal" class="worktree-remove" appearance="outlined" variant="danger" size="small"
-                                    :disabled="!!operation || !!confirmation" :aria-label="$t('worktrees.manager.removeSpecific', { branch: entry.row.branch })"
-                                    @click="openConfirmation({ kind: 'remove', entry }, $event.currentTarget)">{{ $t('worktrees.manager.remove') }}</wa-button>
-                                <small v-if="reviewUnavailable(entry)" class="worktree-review-unavailable">{{ $t(reviewUnavailable(entry)) }}</small>
-                            </div>
                         </div>
 
                         <div v-if="expanded.has(entry.row.path)" class="worktree-detail">
@@ -854,16 +828,10 @@ onBeforeUnmount(() => {
                             </p>
                             <ul v-if="entry.storage?.bytes != null || entry.storage?.folders.length" class="worktree-folders">
                                 <li v-for="folder in entry.storage.folders" :key="folder.path">
-                                    <label v-if="entry.eligible.includes(folder)" class="worktree-folder-label">
-                                        <input class="worktree-folder-select" type="checkbox"
-                                            :checked="!!selected.get(entry.row.path)?.has(folder.path)" :disabled="!!operation || !!confirmation"
-                                            @change="toggleFolders(entry, [folder.path], $event.target.checked)">
-                                        <code dir="ltr">{{ folder.path }}</code>
-                                    </label>
-                                    <span v-else>
+                                    <span>
                                         <code dir="ltr">{{ folder.path }}</code>
                                         <small v-if="previewExpired && folder.receipt">{{ $t('worktrees.manager.rescanRequired') }}</small>
-                                        <small v-else>{{ $t(`worktrees.manager.cleanup.reason.${folderReason(folder)}`) }}</small>
+                                        <small v-else-if="!entry.eligible.includes(folder)">{{ $t(`worktrees.manager.cleanup.reason.${folderReason(folder)}`) }}</small>
                                     </span>
                                     <strong>{{ size(folder.bytes) }}</strong>
                                 </li>
@@ -896,63 +864,97 @@ onBeforeUnmount(() => {
                         </div>
                     </li>
                 </ul>
-                <footer v-if="entries.length" class="worktrees-footer" :data-has-selection="!!selectedTotals.count">
+                <footer v-if="entries.length" class="worktrees-footer" :data-has-selection="!!selectedEntries.length">
                     <span role="status">
-                        <template v-if="tooManySelected">
-                            {{ $t('worktrees.manager.cleanup.limit', { count: n(CLEANUP_LIMIT) }) }}
-                        </template>
-                        <template v-else-if="selectedTotals.count">
-                            {{ $t('worktrees.manager.cleanup.selection', { count: n(selectedTotals.count), size: size(selectedTotals.bytes) }, selectedTotals.count) }}
+                        <template v-if="selectedEntries.length">
+                            {{ $t('worktrees.manager.removal.selection', { count: n(selectedEntries.length) }, selectedEntries.length) }}
+                            · {{ $t('worktrees.manager.cleanup.eligibleFolders', { count: n(selectedFolderCount) }, selectedFolderCount) }}
                         </template>
                         <template v-else>{{ $t('worktrees.manager.cleanup.selectHint') }}</template>
                     </span>
-                    <wa-button class="worktrees-preview-cleanup" appearance="outlined" size="small" variant="brand"
-                        :disabled="!selectedTotals.count || tooManySelected || !!operation || !!confirmation" @click="startCleanup">
-                        {{ $t('worktrees.manager.cleanup.preview') }}
-                    </wa-button>
+                    <div class="worktrees-destructive-actions">
+                        <wa-button class="worktrees-preview-removal" appearance="outlined" size="small" variant="danger"
+                            :disabled="!selectedEntries.length || !!operation || !!confirmation" @click="startRemoval">
+                            {{ $t('worktrees.manager.removal.preview') }}
+                        </wa-button>
+                        <wa-button class="worktrees-preview-cleanup" appearance="outlined" size="small" variant="brand"
+                            :disabled="!selectedEntries.length || previewExpired || !!operation || !!confirmation" @click="startCleanup">
+                            {{ $t('worktrees.manager.cleanup.preview') }}
+                        </wa-button>
+                    </div>
                 </footer>
             </section>
         </main>
 
-        <wa-dialog ref="dialog" class="worktrees-confirm-dialog" :label="$t(dialogLabel)"
+        <wa-dialog ref="dialog" class="worktrees-confirm-dialog"
+            :label="$t(confirmation?.kind === 'clear' ? 'worktrees.manager.cleanup.title' : 'worktrees.manager.removal.title')"
             @wa-after-show.self="cancelButton?.focus()" @wa-hide.self="beforeConfirmationHide" @wa-after-hide.self="afterConfirmationHide">
             <div v-if="confirmation" class="worktree-confirmation">
                 <template v-if="confirmation.kind === 'clear'">
-                    <p>{{ $t('worktrees.manager.cleanup.estimate', { size: size(confirmation.bytes) }) }}</p>
+                    <p>
+                        {{ $t('worktrees.manager.cleanup.folderCount', { count: n(clearTotals.folders) }, clearTotals.folders) }}
+                        · {{ $t('worktrees.manager.cleanup.checkoutCount', { count: n(clearTotals.worktrees) }, clearTotals.worktrees) }}
+                    </p>
+                    <p v-if="clearTotals.worktrees > CLEANUP_LIMIT" role="alert">
+                        {{ $t('worktrees.manager.cleanup.limit', { count: n(CLEANUP_LIMIT) }) }}
+                    </p>
+                    <p v-else-if="clearTotals.folders">{{ $t('worktrees.manager.cleanup.estimate', { size: size(clearTotals.bytes) }) }}</p>
                     <p>{{ $t('worktrees.manager.cleanup.effect') }}</p>
-                    <p>{{ $t('worktrees.manager.confirmExternal') }}</p>
-                    <ul class="worktrees-preview-list">
-                        <li v-for="item in confirmation.items" :key="item.path">
-                            <strong>{{ item.branch ?? $t('worktrees.manager.detached', { commit: item.commit }) }}</strong>
-                            <ul>
-                                <li v-for="folder in item.folders" :key="folder.path">
-                                    <code dir="ltr">{{ item.path }}/{{ folder.path }}</code>
+                </template>
+                <template v-else>
+                    <p>{{ $t('worktrees.manager.removal.effect') }}</p>
+                    <p>{{ $t('worktrees.manager.removal.eligible', { count: n(confirmation.requests.length) }, confirmation.requests.length) }}</p>
+                </template>
+                <p>{{ $t('worktrees.manager.confirmExternal') }}</p>
+                <ul class="worktrees-preview-list">
+                    <li v-for="entry in confirmation.entries" :key="entry.row.path">
+                        <div class="worktree-preview-heading">
+                            <strong>{{ entry.row.branch ?? $t('worktrees.manager.detached', { commit: entry.row.commit || $t('common.labels.unknown') }) }}</strong>
+                            <span>{{ measurementLabel(entry.storage) }}</span>
+                        </div>
+                        <code class="worktree-preview-path" dir="ltr">{{ entry.row.path }}</code>
+                        <template v-if="confirmation.kind === 'clear'">
+                            <p v-if="!entry.eligible.length">
+                                {{ entry.status === 'in-use' && primaryBlocker(entry) ? blockerLabel(primaryBlocker(entry)) : $t('worktrees.manager.cleanup.noneEligible') }}
+                            </p>
+                            <ul v-if="entry.storage?.folders.length">
+                                <li v-for="folder in entry.storage.folders" :key="folder.path">
+                                    <label v-if="entry.eligible.includes(folder)" class="worktree-folder-label">
+                                        <input class="worktree-folder-select" type="checkbox"
+                                            :checked="confirmation.folders.has(folderKey(entry.row.path, folder.path))"
+                                            :disabled="mutating"
+                                            :aria-label="$t('worktrees.manager.cleanup.selectFolder', { path: entry.row.path, folder: folder.path })"
+                                            @change="togglePreviewFolder(entry.row.path, folder.path, $event.target.checked)">
+                                        <code dir="ltr">{{ folder.path }}</code>
+                                    </label>
+                                    <span v-else>
+                                        <code dir="ltr">{{ folder.path }}</code>
+                                        <small class="worktree-preview-reason">{{ $t(`worktrees.manager.cleanup.reason.${folderReason(folder)}`) }}</small>
+                                    </span>
                                     <strong>{{ size(folder.bytes) }}</strong>
                                 </li>
                             </ul>
-                        </li>
-                    </ul>
-                </template>
-                <template v-else>
-                    <p>{{ $t(confirmation.kind === 'review' ? 'worktrees.manager.discuss.effect' : 'worktrees.manager.confirmEffect') }}</p>
-                    <dl class="worktree-confirm-target">
-                        <template v-if="confirmation.kind === 'review'">
-                            <dt>{{ $t('worktrees.manager.discuss.mainPath') }}</dt>
-                            <dd><code dir="ltr">{{ confirmation.mainPath }}</code></dd>
                         </template>
-                        <dt>{{ $t('project.worktrees.pathLabel') }}</dt>
-                        <dd><code dir="ltr">{{ confirmation.entry.row.path }}</code></dd>
-                        <dt>{{ $t('git.test.branch') }}</dt>
-                        <dd><code dir="ltr">{{ confirmation.entry.row.branch ?? confirmation.entry.row.commit }}</code></dd>
-                    </dl>
-                    <p v-if="confirmation.kind === 'remove'">{{ $t('worktrees.manager.confirmExternal') }}</p>
-                </template>
+                        <p v-else><strong>{{ $t(entry.removal ? 'worktrees.manager.ready' : 'worktrees.manager.removal.result.blocked') }}</strong></p>
+                        <ul v-if="confirmation.kind === 'remove' && entry.row.blockers?.length" class="worktree-preview-blockers">
+                            <li v-for="code in entry.warnings" :key="code">{{ blockerLabel(code) }}</li>
+                        </ul>
+                        <p v-else-if="confirmation.kind === 'remove' && !entry.removal">{{ blockerLabel() }}</p>
+                    </li>
+                </ul>
             </div>
             <wa-button ref="cancelButton" slot="footer" class="worktree-confirm-cancel" appearance="outlined"
                 :disabled="mutating" @click="closeConfirmation">{{ $t('common.actions.cancel') }}</wa-button>
-            <wa-button slot="footer" :class="`worktree-confirm-${confirmation?.kind ?? 'remove'}`"
-                :variant="confirmation?.kind === 'review' ? 'brand' : 'danger'" :loading="mutating"
-                :disabled="!!operation || !!confirmation?.submitted" @click="confirmAction">{{ $t(dialogAction) }}</wa-button>
+            <wa-button v-if="confirmation?.kind === 'clear'" slot="footer" class="worktree-confirm-clear" variant="danger"
+                :loading="operation === 'clear'"
+                :disabled="mutating || confirmation.submitted || !clearTotals.folders || clearTotals.worktrees > CLEANUP_LIMIT"
+                @click="confirmAction">
+                {{ $t('worktrees.manager.cleanup.confirmCount', { count: n(clearTotals.folders) }, clearTotals.folders) }}
+            </wa-button>
+            <wa-button v-else-if="confirmation?.kind === 'remove'" slot="footer" class="worktree-confirm-remove" variant="danger"
+                :loading="operation === 'remove'" :disabled="mutating || confirmation.submitted || !confirmation.requests.length" @click="confirmAction">
+                {{ $t('worktrees.manager.removal.confirmCount', { count: n(confirmation.requests.length) }, confirmation.requests.length) }}
+            </wa-button>
         </wa-dialog>
     </div>
 </template>
@@ -985,6 +987,7 @@ onBeforeUnmount(() => {
 .worktrees-filters,
 .worktrees-query,
 .worktrees-selection-tools,
+.worktrees-destructive-actions,
 .worktrees-overview-line,
 .worktrees-measured,
 .worktrees-legend,
@@ -1022,15 +1025,17 @@ onBeforeUnmount(() => {
     text-overflow: ellipsis;
 }
 .worktrees-inventory,
+.worktrees-removal-results,
 .worktrees-cleanup-results {
     border: 1px solid var(--worktrees-line);
     border-radius: var(--wa-border-radius-m);
     background: var(--wa-color-surface-default);
 }
-.worktrees-result,
+.worktrees-removal-results,
 .worktrees-cleanup-results {
     margin-block: 0 var(--wa-space-m);
 }
+.worktrees-removal-results,
 .worktrees-cleanup-results,
 .worktrees-overview,
 .worktrees-toolbar,
@@ -1103,8 +1108,7 @@ onBeforeUnmount(() => {
 .worktree-main-path,
 .worktrees-scan-state,
 .worktrees-legend,
-.worktree-size small,
-.worktree-review-unavailable {
+.worktree-size small {
     color: var(--wa-color-text-quiet);
     font-size: var(--wa-font-size-s);
 }
@@ -1173,8 +1177,8 @@ onBeforeUnmount(() => {
 }
 .worktree-grid {
     display: grid;
-    grid-template-columns: 1rem minmax(7rem, 1.35fr) minmax(4rem, 1fr) 7.5rem 9rem 11rem;
-    grid-template-areas: 'check identity bar size message actions';
+    grid-template-columns: 1rem minmax(7rem, 1.35fr) minmax(4rem, 1fr) 7.5rem 11rem;
+    grid-template-areas: 'check identity bar size message';
     align-items: center;
     gap: var(--wa-space-xs) var(--wa-space-s);
 }
@@ -1183,12 +1187,12 @@ onBeforeUnmount(() => {
 .worktree-row-bar { grid-area: bar; }
 .worktree-size { grid-area: size; }
 .worktree-last-message { grid-area: message; }
-.worktree-actions { grid-area: actions; }
 .worktree-row :is(h2, p) {
     margin: 0;
 }
 .worktree-row h2,
-.worktrees-cleanup-results h2 {
+.worktrees-cleanup-results h2,
+.worktrees-removal-results h2 {
     font-size: var(--wa-font-size-m);
 }
 .worktree-details-toggle {
@@ -1232,22 +1236,6 @@ onBeforeUnmount(() => {
 }
 .worktree-last-message time {
     color: var(--wa-color-text-normal);
-}
-.worktree-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: end;
-    gap: var(--wa-space-2xs);
-    max-inline-size: 19rem;
-}
-.worktree-review-unavailable {
-    text-align: end;
-}
-.worktree-actions wa-button {
-    max-inline-size: 100%;
-}
-.worktree-actions wa-button::part(label) {
-    white-space: normal;
 }
 .worktree-folder-label {
     display: inline-flex;
@@ -1331,25 +1319,39 @@ onBeforeUnmount(() => {
 .worktree-confirmation p {
     margin-block: 0 var(--wa-space-s);
 }
-.worktree-confirm-target {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--wa-space-2xs) var(--wa-space-s);
-}
-.worktree-confirm-target dd {
-    margin: 0;
-    min-inline-size: 0;
-}
 .worktrees-preview-list {
     margin-block: var(--wa-space-m);
 }
 .worktrees-preview-list > li {
     padding-block: var(--wa-space-xs);
 }
-.worktrees-result-list strong[data-result='cleared'] {
+.worktree-preview-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--wa-space-xs);
+    overflow-wrap: anywhere;
+}
+.worktree-preview-path,
+.worktree-preview-reason {
+    display: block;
+}
+.worktree-preview-path {
+    margin-block-end: var(--wa-space-xs);
+}
+.worktrees-preview-list .worktree-preview-blockers {
+    list-style: disc;
+    padding-inline-start: var(--wa-space-m);
+}
+.worktree-preview-blockers > li {
+    display: list-item;
+}
+.worktrees-destructive-actions wa-button::part(label) {
+    white-space: normal;
+}
+.worktrees-result-list strong:is([data-result='removed'], [data-result='cleared']) {
     color: var(--wa-color-success-on-quiet);
 }
-.worktrees-result-list strong:not([data-result='cleared']) {
+.worktrees-result-list strong:not([data-result='removed'], [data-result='cleared']) {
     color: var(--wa-color-warning-on-quiet);
 }
 .worktrees-filter-select { display: none; }
@@ -1359,22 +1361,12 @@ onBeforeUnmount(() => {
         grid-template-areas:
             'check identity size'
             '. bar bar'
-            '. message message'
-            '. actions actions';
+            '. message message';
     }
     .worktree-last-message {
         display: flex;
         flex-wrap: wrap;
         gap: 0 var(--wa-space-xs);
-    }
-    .worktree-actions {
-        flex-direction: row;
-        flex-wrap: wrap;
-        justify-content: start;
-        max-inline-size: 100%;
-    }
-    .worktree-review-unavailable {
-        text-align: start;
     }
 }
 @media (width < 37rem) {
@@ -1433,12 +1425,6 @@ onBeforeUnmount(() => {
     }
     .worktree-detail {
         margin-inline-start: 0;
-    }
-    .worktree-confirm-target {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    .worktree-confirm-target dt:not(:first-child) {
-        margin-block-start: var(--wa-space-2xs);
     }
     .worktrees-footer {
         gap: var(--wa-space-2xs) var(--wa-space-s);

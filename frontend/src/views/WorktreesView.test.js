@@ -31,10 +31,9 @@ const inventory = (worktrees, project_id = 'main') => ({
     worktrees,
 })
 
-function mountPage(t, projectId, { trust = () => ({ state: true }), fullStorage = false } = {}) {
+function mountPage(t, projectId, { fullStorage = false } = {}) {
     const requests = []
     const storageRequests = []
-    const drafts = new Map([['previous', 'previous draft']])
     const navigations = []
     const route = reactive({ name: 'worktrees', params: {}, query: projectId ? { project: projectId } : {} })
     function navigate(location) {
@@ -48,14 +47,10 @@ function mountPage(t, projectId, { trust = () => ({ state: true }), fullStorage 
         '../composables/useCommandRegistry': { useCommandRegistry: () => ({}) },
         '../composables/useNewSessionCreation': { useNewSessionCreation: () => () => {} },
         '../composables/usePeerSystemConfigured': { usePeerSystemConfigured: () => false },
-        '../composables/useTrustGate': { ensureProjectTrust: trust },
         '../stores/data': { useDataStore: () => ({
             projects,
             projectsLoaded: true,
             getProjectDisplayName: id => projects[id].name ?? id,
-            addProject() {},
-            createDraftSession: (id, state) => `draft-in-${id}-${state}`,
-            setDraftMessage: (id, text) => drafts.set(id, text),
         }) },
         '../stores/peers': { usePeersStore: () => ({ inboxCount: 0 }) },
         '../utils/api': {
@@ -96,11 +91,10 @@ function mountPage(t, projectId, { trust = () => ({ state: true }), fullStorage 
     }
     const check = (className, index = 0, checked = true) => find(className)[index].props.onChange({ target: { checked } })
     const choose = id => find('worktrees-repository')[0].props.onChange({ target: { value: id } })
-    return { requests, storageRequests, find, click, check, choose, route, drafts, navigations, root }
+    return { requests, storageRequests, find, click, check, choose, route, navigations, root }
 }
 
-const response = (body, ok = true) => ({ ok, json: async () => body })
-const mainResponse = () => response({ project_id: 'main', project: { id: 'main', directory: '/repos/main' } })
+const response = (body, ok = true) => ({ ok, status: ok ? 200 : 409, json: async () => body })
 const encoder = new TextEncoder()
 const storageResponse = records => ({ ok: true, body: new ReadableStream({ start(controller) {
     for (const record of records) controller.enqueue(encoder.encode(JSON.stringify(record) + '\n'))
@@ -165,78 +159,78 @@ test('changing the repository ignores old responses and keeps an empty inventory
     assert.equal(requests[3].url, '/api/worktrees/?project_id=main')
 })
 
-test('a changed worktree requires a new confirmation using the refreshed receipt', async t => {
-    const { requests, find, click } = mountPage(t, 'linked')
-    assert.equal(requests[0].url, '/api/worktrees/?project_id=main')
-    requests[0].resolve(response(inventory([clean, { ...clean, path: '/other', identity: null }])))
+test('a removal batch previews blocked entries, confirms a count, and stops after an uncertain outcome', async t => {
+    const { requests, find, click, root } = mountPage(t, 'main')
+    const first = { ...clean, branch: 'a' }
+    const blocked = { ...clean, branch: 'b', path: '/blocked', removable: false, blockers: ['ignored_files'] }
+    const uncertain = { ...clean, branch: 'c', path: '/uncertain' }
+    const skipped = { ...clean, branch: 'd', path: '/skipped' }
+    const rows = [first, blocked, uncertain, skipped]
+    requests[0].resolve(response(inventory(rows)))
     await flush()
-    assert.equal(find('worktree-remove').length, 1)
-
-    await click('worktree-remove')
+    assert.equal(find('worktree-select').length, 4)
+    click('worktrees-select-all')
+    await flush()
+    click('worktrees-preview-removal')
+    await flush()
+    assert.equal(find('worktree-confirm-remove')[0].text.trim(), 'Remove 3 worktrees')
+    assert.deepEqual(find('worktree-preview-path').map(node => node.text), [first, uncertain, skipped, blocked].map(row => row.path))
+    click('worktree-confirm-cancel')
+    await flush()
     assert.equal(requests.length, 1)
-    assert.equal(find('worktree-confirmation').length, 1)
-    void click('worktree-confirm-remove')
-    void click('worktree-confirm-remove')
+
+    click('worktrees-preview-removal')
+    await flush()
+    click('worktree-confirm-remove')
+    click('worktree-confirm-remove')
     assert.equal(requests.length, 2)
     assert.equal(requests[1].url, '/api/worktrees/remove/')
     assert.deepEqual(JSON.parse(requests[1].options.body), {
-        project_id: 'main', path: clean.path, branch: clean.branch, commit: clean.commit,
-        common_dir: '/repos/main/.git', identity: 'receipt-original',
+        ...worktreeManagement.worktreeRemovalRequest(inventory(rows), first, 'main'), batch_item: true,
     })
-
-    requests[1].resolve(response({ code: 'worktree_changed' }, false))
+    requests[1].resolve(response({ removed: true }))
     await flush()
-    assert.equal(requests[2].url, requests[0].url)
-    requests[2].resolve(response(inventory([{ ...clean, identity: 'receipt-new' }])))
+    assert.equal(JSON.parse(requests[2].options.body).path, uncertain.path)
+    requests[2].resolve(response({ code: 'remove_failed' }, false))
     await flush()
-    assert.equal(find('worktrees-result').length, 1)
-    assert.equal(find('worktree-confirmation').length, 0)
-    assert.equal(requests.length, 3)
-
-    await click('worktree-remove')
-    void click('worktree-confirm-remove')
-    assert.equal(JSON.parse(requests[3].options.body).identity, 'receipt-new')
-    requests[3].resolve(response(null))
-    await flush()
-    assert.equal(requests[4].url, requests[0].url)
-    requests[4].resolve(response(inventory([])))
-    await flush()
-    assert.equal(find('worktrees-result').length, 1)
-    assert.equal(find('worktree-row').length, 0)
+    assert.equal(requests.length, 4)
+    assert.equal(requests[3].url, requests[0].url)
+    assert.deepEqual(descendants(root, node => node.props['data-result']).map(node => node.props['data-result']), [
+        'removed', 'unreported', 'skipped', 'blocked',
+    ])
 })
 
-test('removal reuses the matching repository inventory from either result', async t => {
-    const { requests, find, choose, click } = mountPage(t, 'linked')
-    requests[0].resolve(response(inventory([clean])))
+test('a changed checkout is reported, the next checkout is checked, and a new batch uses a fresh receipt', async t => {
+    const { requests, find, click, check, root } = mountPage(t, 'main')
+    const first = { ...clean, branch: 'a' }
+    const second = { ...clean, branch: 'b', path: '/other' }
+    requests[0].resolve(response(inventory([first, second])))
     await flush()
+    click('worktrees-select-all')
+    await flush()
+    click('worktrees-preview-removal')
+    await flush()
+    click('worktree-confirm-remove')
+    requests[1].resolve(response({ code: 'worktree_changed' }, false))
+    await flush()
+    assert.equal(JSON.parse(requests[2].options.body).path, second.path)
+    requests[2].resolve(response({ removed: true }))
+    await flush()
+    assert.deepEqual(descendants(root, node => node.props['data-result']).map(node => node.props['data-result']), ['changed', 'removed'])
 
-    await click('worktree-remove')
-    void click('worktree-confirm-remove')
+    requests[3].resolve(response(inventory([{ ...first, identity: 'receipt-new' }])))
     await flush()
-    assert.equal(find('worktrees-repository')[0].props.disabled, true)
-    requests[1].resolve(response({
-        code: 'worktree_changed',
-        inventory: inventory([{ ...clean, identity: 'receipt-from-conflict' }]),
-    }, false))
+    assert.equal(find('worktree-select')[0].props.checked, false)
+    check('worktree-select')
     await flush()
-    assert.equal(requests.length, 2)
-    assert.equal(find('worktrees-result').length, 1)
-    assert.equal(find('worktree-confirmation').length, 0)
-
-    await click('worktree-remove')
-    void click('worktree-confirm-remove')
-    assert.equal(JSON.parse(requests[2].options.body).identity, 'receipt-from-conflict')
-    requests[2].resolve(response(inventory([])))
+    click('worktrees-preview-removal')
     await flush()
-    assert.equal(requests.length, 3)
-    assert.equal(find('worktree-row').length, 0)
-
-    choose('archived')
-    assert.equal(requests[3].url, '/api/worktrees/?project_id=archived')
-    requests[3].resolve(response(inventory([clean], 'main')))
+    click('worktree-confirm-remove')
+    assert.equal(JSON.parse(requests[4].options.body).identity, 'receipt-new')
+    requests[4].reject(new DOMException('Request timed out', 'TimeoutError'))
     await flush()
-    assert.equal(find('worktrees-error').length, 1)
-    assert.equal(find('worktree-row').length, 0)
+    assert.equal(requests[5].url, requests[0].url)
+    assert.deepEqual(descendants(root, node => node.props['data-result']).map(node => node.props['data-result']), ['unreported'])
 })
 
 test('filters and sorts with visible activity dates and a case-insensitive path search', () => {
@@ -287,160 +281,73 @@ test('warning counts include secondary blockers once per checkout and follow sta
     assert.equal(warnings().props['.value'], 'all')
 })
 
-test('bulk selection applies only to currently displayed eligible folders and preserves hidden selections', async t => {
-    const { requests, storageRequests, find, click, check } = mountPage(t, 'main', { fullStorage: true })
+test('selection is scoped to matching rows, covers blocked worktrees, and clears when filters hide a row', async t => {
+    const { requests, find, click, check, root } = mountPage(t, 'main')
     const matching = { ...clean, branch: 'scope-match', path: '/match', removable: false, blockers: ['ignored_files'] }
-    const pending = { ...matching, branch: 'scope-pending', path: '/pending' }
-    const hidden = { ...matching, branch: 'outside-search', path: '/hidden' }
-    const blocked = { ...matching, branch: 'scope-blocked', path: '/blocked' }
-    requests[0].resolve(response(inventory([matching, pending, hidden, blocked])))
+    const hidden = { ...clean, branch: 'outside-search', path: '/hidden' }
+    const blocked = { ...matching, branch: 'scope-blocked', path: '/blocked', blockers: ['active_agents', 'ignored_files'] }
+    requests[0].resolve(response(inventory([matching, hidden, blocked])))
     await flush()
-    let controller
-    storageRequests[0].resolve({ ok: true, body: new ReadableStream({ start(value) { controller = value } }) })
-    const add = record => controller.enqueue(encoder.encode(JSON.stringify(record) + '\n'))
-    add(measurement(matching, [nodeFolder, pythonFolder]))
-    add(measurement(hidden, [nodeFolder]))
-    add(measurement(blocked, [{ ...nodeFolder, receipt: null, reason: 'protected' }]))
-    await flush()
-
     const checkboxIn = branch => find('worktree-select').findIndex(node => node.props['aria-label'].includes(branch))
-    const selectSearch = value => find('worktrees-search')[0].props.onInput({ target: { value } })
-    check('worktree-select', checkboxIn('outside-search'))
-    selectSearch('scope')
-    find('worktrees-warning-filter')[0].props.onChange({ target: { value: 'ignored_files' } })
-    await flush()
-    assert.equal(find('worktree-select').length, 1)
-    assert.equal(find('worktrees-deselect-all')[0].props.disabled, true)
-    click('worktrees-select-all')
-    await flush()
-    assert.equal(find('worktree-select')[0].props.checked, true)
-    assert.equal(find('worktrees-select-all')[0].props.disabled, true)
+    const searchFor = value => find('worktrees-search')[0].props.onInput({ target: { value } })
+    const warnFor = value => find('worktrees-warning-filter')[0].props.onChange({ target: { value } })
+    const selectStatus = value => descendants(root, node => node.props['data-worktree-filter'] === value)[0].props.onClick()
 
-    add(measurement(pending, [pythonFolder]))
-    controller.close()
+    check('worktree-select', checkboxIn('outside-search'))
     await flush()
-    assert.equal(find('worktree-select')[checkboxIn('scope-pending')].props.checked, false)
     click('worktrees-selected-only')
     await flush()
-    assert.equal(find('worktree-row').length, 1)
-    click('worktrees-deselect-all')
-    selectSearch('')
+    assert.equal(find('worktrees-select-all')[0].props.disabled, true)
+    click('worktrees-select-all')
     await flush()
     assert.equal(find('worktree-row').length, 1)
-    assert.ok(checkboxIn('outside-search') >= 0)
+
+    click('worktrees-selected-only')
+    searchFor('scope')
+    await flush()
+    click('worktrees-select-all')
+    await flush()
+    assert.equal(find('worktree-select').every(node => node.props.checked), true)
+    searchFor('')
+    await flush()
+    assert.equal(find('worktree-select')[checkboxIn('outside-search')].props.checked, false)
+
+    warnFor('active_agents')
+    await flush()
+    assert.equal(find('worktree-select').length, 1)
     assert.equal(find('worktree-select')[0].props.checked, true)
+    selectStatus('review')
+    await flush()
+    assert.equal(find('worktree-select').length, 1)
+    assert.equal(find('worktree-select')[0].props.checked, false)
 })
 
-test('last message uses its own timestamp, sorts newest first, and puts missing times last', async t => {
-    const { requests, find } = mountPage(t, 'main')
-    const older = '2026-12-24T08:00:00Z'
-    const newer = '2026-12-25T08:00:00Z'
-    requests[0].resolve(response(inventory([
-        { ...clean, branch: 'a', last_visible_message_at: older, last_visible_chat_activity_at: '2026-12-26T20:00:00Z' },
-        { ...clean, branch: 'b', path: '/newer', last_visible_message_at: newer },
-        { ...clean, branch: 'c', path: '/missing', last_visible_message_at: null, last_visible_chat_activity_at: '2026-12-26T23:00:00Z' },
-    ])))
+test('the displayed activity uses message, chat or file time in that order and drives newest-first sorting', async t => {
+    const { requests, storageRequests, find } = mountPage(t, 'main', { fullStorage: true })
+    const messageAt = '2026-12-24T08:00:00Z'
+    const chatAt = '2026-12-25T08:00:00Z'
+    const fileAt = '2026-12-26T08:00:00Z'
+    const message = { ...clean, branch: 'a', last_visible_message_at: messageAt, last_visible_chat_activity_at: chatAt }
+    const chat = { ...clean, branch: 'b', path: '/chat', last_visible_chat_activity_at: chatAt }
+    const files = { ...clean, branch: 'c', path: '/files', last_visible_message_at: 'invalid' }
+    const missing = { ...clean, branch: 'd', path: '/missing' }
+    requests[0].resolve(response(inventory([message, chat, files, missing])))
+    await flush()
+    storageRequests[0].resolve(storageResponse([
+        measurement(message, [], { last_modified_at: fileAt }),
+        measurement(chat, [], { last_modified_at: fileAt }),
+        measurement(files, [], { last_modified_at: fileAt }),
+        measurement(missing, [], { last_modified_at: null }),
+    ]))
     await flush()
     find('worktrees-sort')[0].props.onChange({ target: { value: 'message' } })
     await flush()
-    assert.deepEqual(find('worktree-last-message').map(cell => cell.children.at(-1).props.datetime ?? cell.children.at(-1).text), [
-        newer, older, '—',
+    assert.deepEqual(find('worktree-last-message').map(cell => [
+        cell.children[0].text, cell.children.at(-1).props.datetime ?? cell.children.at(-1).text,
+    ]), [
+        ['Last activity (files)', fileAt], ['Last activity', chatAt], ['Last message', messageAt], ['Last message', '—'],
     ])
-})
-
-test('discussion requires the exact present receipt and allows blocked or detached worktrees', () => {
-    const request = row => worktreeManagement.worktreeDiscussionRequest(inventory([row]), row, 'main')
-    assert.equal(request({ ...clean, identity: null }), null)
-    assert.equal(request({ ...clean, blockers: ['missing'] }), null)
-    assert.equal(request({ ...clean, blockers: ['ambiguous_path'] }), null)
-    assert.equal(worktreeManagement.worktreeDiscussionRequest({ ...inventory([clean]), review_project_id: null }, clean, 'main'), null)
-    assert.deepEqual(request({ ...clean, branch: null, project_id: null, blockers: ['detached', 'unknown_safety'] }), {
-        path: clean.path, branch: null, commit: clean.commit, common_dir: '/repos/main/.git',
-        identity: clean.identity, project_id: 'main', target_project_id: null, review_project_id: 'main',
-    })
-})
-
-test('review of an archived checkout opens an unsent main-project draft with encoded data', async t => {
-    const trustArgs = []
-    const { requests, storageRequests, find, click, drafts, navigations } = mountPage(t, 'main', {
-        trust: id => { trustArgs.push(id); return { state: false } },
-        fullStorage: true,
-    })
-    const row = { ...clean, archived: true, path: '/odd path/"quoted"\nnext', blockers: ['tracked_changes'], removable: false }
-    requests[0].resolve(response(inventory([row])))
-    await flush()
-    storageRequests[0].resolve(storageResponse([measurement(row, [nodeFolder])]))
-    await flush()
-    click('worktree-discuss')
-    await flush()
-    assert.equal(requests.length, 1)
-    assert.equal(find('worktree-confirm-review').length, 1)
-    click('worktree-confirm-cancel')
-    await flush()
-    assert.equal(requests.length, 1)
-    click('worktree-discuss')
-    await flush()
-    click('worktree-confirm-review')
-    await flush()
-    assert.equal(requests[1].url, '/api/worktrees/discuss/')
-    assert.deepEqual(JSON.parse(requests[1].options.body), {
-        project_id: 'main', target_project_id: 'linked', path: row.path, branch: row.branch,
-        identity: row.identity, common_dir: '/repos/main/.git', commit: row.commit, review_project_id: 'main',
-    })
-    requests[1].resolve(mainResponse())
-    await flush()
-    assert.deepEqual(trustArgs, ['main'])
-    assert.deepEqual(navigations.at(-1), { name: 'session', params: { projectId: 'main', sessionId: 'draft-in-main-false' } })
-    assert.equal(drafts.get('previous'), 'previous draft')
-    const [prompt, encoded] = drafts.get('draft-in-main-false').split('\n\n')
-    assert.match(prompt, /read-only/)
-    assert.deepEqual(JSON.parse(encoded), {
-        main_path: '/repos/main', path: row.path, branch: row.branch, commit: row.commit,
-        identity: row.identity, reasons: ['tracked_changes'],
-        storage: { bytes: 4096, complete: true, cached: false, dependency_bytes: 1024,
-            folders: [{ path: nodeFolder.path, bytes: nodeFolder.bytes, reason: null }] },
-    })
-    assert.equal(requests.length, 2)
-})
-
-test('an old discussion response cannot create a draft after navigating to another repository', async t => {
-    const { requests, click, drafts, route } = mountPage(t, 'main')
-    requests[0].resolve(response(inventory([clean])))
-    await flush()
-    click('worktree-discuss')
-    await flush()
-    click('worktree-confirm-review')
-    route.query = { project: 'archived' }
-    requests[1].resolve(mainResponse())
-    await flush()
-    assert.equal(drafts.size, 1)
-    assert.equal(requests[2].url, '/api/worktrees/?project_id=archived')
-})
-
-test('cancelled and unresolved main-project trust preserve existing drafts', async t => {
-    let trust = false
-    const { requests, click, find, drafts, navigations } = mountPage(t, 'main', { trust: () => trust })
-    requests[0].resolve(response(inventory([{ ...clean, project_id: null }])))
-    await flush()
-    click('worktree-discuss')
-    await flush()
-    click('worktree-confirm-review')
-    assert.equal(JSON.parse(requests[1].options.body).target_project_id, null)
-    requests[1].resolve(mainResponse())
-    await flush()
-    assert.deepEqual([...drafts], [['previous', 'previous draft']])
-    assert.equal(navigations.length, 0)
-    assert.equal(requests.length, 2)
-    trust = { state: null }
-    click('worktree-discuss')
-    await flush()
-    click('worktree-confirm-review')
-    requests[2].resolve(mainResponse())
-    await flush()
-    assert.equal(drafts.size, 1)
-    assert.equal(navigations.length, 0)
-    assert.equal(find('worktree-discuss')[0].props.disabled, true)
-    assert.equal(find('worktrees-result').length, 1)
+    assert.equal(find('worktree-discuss').length, 0)
 })
 
 test('inventory appears first, chunked storage updates rows, and changing repos cancels the reader', async t => {
@@ -460,10 +367,10 @@ test('inventory appears first, chunked storage updates rows, and changing repos 
     const split = line.indexOf(0xc3) + 1
     controller.enqueue(line.slice(0, split))
     await flush()
-    assert.equal(find('worktree-select').length, 0)
+    assert.equal(find('worktree-select').length, 2)
     controller.enqueue(line.slice(split))
     await flush()
-    assert.equal(find('worktree-select').length, 1)
+    assert.equal(find('worktree-select').length, 2)
     click('worktree-details-toggle')
     await flush()
     assert.deepEqual(descendants(root, node => node.type === 'a').map(node => node.props.to), [
@@ -476,7 +383,7 @@ test('inventory appears first, chunked storage updates rows, and changing repos 
     assert.equal(find('worktree-select').length, 0)
 })
 
-test('cleanup submits only folders explicitly selected across checkouts and reports each outcome', async t => {
+test('cleanup narrows eligible folders in the preview and reports blocked worktrees and each outcome', async t => {
     const { requests, storageRequests, find, click, check, root } = mountPage(t, 'main', { fullStorage: true })
     const first = { ...clean, blockers: ['ignored_files'], removable: false }
     const second = { ...first, path: '/other', branch: 'second', identity: 'second-id' }
@@ -486,26 +393,28 @@ test('cleanup submits only folders explicitly selected across checkouts and repo
     storageRequests[0].resolve(storageResponse([
         measurement(first, [nodeFolder, pythonFolder]),
         measurement(second, [nodeFolder, { ...pythonFolder, reason: 'protected', receipt: null }], { bytes: 3072 }),
-        measurement(partial, [nodeFolder], { complete: false }),
+        measurement(partial, [nodeFolder], { complete: false, bytes: 1024 }),
     ]))
     await flush()
-    assert.equal(find('worktree-select').length, 2)
+    assert.equal(find('worktree-select').length, 3)
     assert.equal(find('worktrees-preview-cleanup')[0].props.disabled, true)
-    click('worktree-details-toggle')
-    await flush()
-    check('worktree-folder-select', 1)
-    check('worktree-select', 1)
+    click('worktrees-select-all')
     await flush()
     click('worktrees-selected-only')
-    await flush()
-    assert.equal(find('worktree-row').length, 2)
     click('worktrees-preview-cleanup')
     await flush()
+    assert.equal(find('worktree-folder-select').length, 3)
     click('worktree-confirm-cancel')
     await flush()
     assert.equal(requests.length, 1)
+
     click('worktrees-preview-cleanup')
     await flush()
+    const nodeCheckbox = find('worktree-folder-select').findIndex(node =>
+        node.props['aria-label'].includes(first.path) && node.props['aria-label'].includes(nodeFolder.path))
+    check('worktree-folder-select', nodeCheckbox, false)
+    await flush()
+    assert.equal(find('worktree-confirm-clear')[0].text.trim(), 'Clear 2 dependency folders')
     click('worktree-confirm-clear')
     click('worktree-confirm-clear')
     assert.equal(requests.length, 2)
@@ -523,7 +432,7 @@ test('cleanup submits only folders explicitly selected across checkouts and repo
         { path: second.path, folder: nodeFolder.path, status: 'changed' },
     ] }))
     await flush()
-    assert.deepEqual(descendants(root, node => node.props['data-result']).map(node => node.props['data-result']), ['partial', 'changed'])
+    assert.deepEqual(descendants(root, node => node.props['data-result']).map(node => node.props['data-result']), ['partial', 'changed', 'blocked'])
     assert.equal(requests[2].url, requests[0].url)
     requests[2].resolve(response(inventory([first, second, partial])))
     await flush()
@@ -558,7 +467,11 @@ test('reopening uses the completed snapshot without selection, and Rescan bypass
     await flush()
     assert.equal(requests.length, 2)
     assert.equal(find('worktree-row').length, 1)
-    assert.equal(find('worktree-select').length, 0)
+    assert.equal(find('worktree-select').length, 1)
+    check('worktree-select')
+    await flush()
+    assert.equal(find('worktrees-preview-cleanup')[0].props.disabled, true)
+    assert.equal(find('worktrees-preview-removal')[0].props.disabled, false)
     click('worktrees-refresh')
     requests[2].resolve(response(inventory([clean])))
     await flush()

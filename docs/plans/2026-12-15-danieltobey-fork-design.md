@@ -1404,8 +1404,8 @@ to see which copies are still in use and remove finished ones deliberately.
    empty list. Show branch or detached commit, path, linked chats and known
    activity without exposing hidden chats. Record creation time and creator
    for future TwiCC creations where available. Leave unknown origins unknown.
-2. Show which checkouts need review and why. Offer **Remove worktree** for
-   one clean, unused linked checkout on a named branch at a time. Preview its
+2. Show which checkouts need review and why. Offer **Remove selected worktrees** for
+   clean, unused linked checkouts on named branches. Preview each
    exact path and branch, explain that the directory is removed and the
    branch, commits and chat history remain, and require explicit confirmation.
    Mention that external editors and tools may still be using the directory.
@@ -1457,7 +1457,7 @@ with a rebase marker. These are inspection results, not deletion approvals.
    from detected activity. The storage revision below adds an on-demand
    size scan. File contents stay out of the overview.
    Classifications help prioritize review. Keep F51 removal checks intact.
-4. Allow review even if removal is blocked. A missing or replaced checkout
+4. Historical draft workflow (removed under Q35). Allow review even if removal is blocked. A missing or replaced checkout
    cannot start a draft. Never create an empty directory, launch an agent
    or send the draft automatically. The 2026-12-26 revision moves the
    draft from the target into the verified main project.
@@ -1477,13 +1477,16 @@ This revision supersedes the earlier scan and discussion rules.
    archive visibility. Lead with linked checkout count, measured space and
    dependency footprint. Sort largest first. Align size bars to a common
    scale and distinguish dependencies from other files with text and color.
-   Show the primary blocker and action on each row. Expand for exact paths,
+   Show the primary blocker and a checkbox on each row. Expand for exact paths,
    folder sizes, the 20 most recently active visible chats and all checks.
    Each chat links to its own project even if its working directory points
    into another checkout. Use stacked rows on phones.
    Show a Last message time column (stacked on mobile) for the latest visible
-   top-level chat message, independent of other activity. Show a dash when
-   unavailable. Allow sorting newest first and exclude hidden sessions.
+   top-level chat message, independent of other activity. When absent use
+   Last activity, first visible chat activity then latest
+   filesystem modification during storage measurement (excluding Git metadata
+   and external targets). Label the fallback. Sort on the displayed value and
+   exclude hidden chats. Show a dash only when neither timestamp is available.
    Filter by individual warning type within the chosen status. Count each
    matching worktree once per warning, including secondary blockers. Combine
    with search and Selected only. Reset warning on status or repository change.
@@ -1505,32 +1508,35 @@ This revision supersedes the earlier scan and discussion rules.
    Rescan bypasses both caches. Use up to two scan workers, five
    seconds per checkout and 45 seconds per stream. If Linux mount information
    is unavailable, report unknown and keep dependency cleanup disabled.
-3. **Review with agent** opens an editable, unsent draft in the verified
-   main project. Show both locations. Include target identity, blockers and
-   size summary as data and request read-only inspection from outside the
-   target. Do not add the target as a working directory, adopt or unarchive
-   it, run scripts there or bypass trust. Disable review with a reason if
-   either identity or required trust cannot be established. Never exempt
-   reviewers from live use checks. Existing sessions stay where they are.
-4. **Clear dependencies** is separate from **Remove worktree**. Start with
+3. Remove Review with agent and its draft and confirmation flow from this
+   page. Existing sessions stay where they are.
+4. **Clear dependencies** opens a folder preview separately from
+   **Remove selected worktrees**. Show folder and worktree counts. Start with
    npm and uv dependency folders ignored by Git at exact paths `node_modules`,
    `frontend/node_modules` and `.venv` with matching project and dependency
    metadata. Offer individual selection across idle linked checkouts.
-   Nothing selected by default. Select all and Deselect all act on eligible
-   dependency folders in currently matching rows only. Keep hidden selections,
-   skip pending or blocked folders and never auto-select later scan results.
-   Limit each request to 100 worktrees. Verify filtered selection, partial
-   selection, warning counts and confirmation on desktop and touch.
+   Nothing selected by default. Every linked row has one worktree checkbox.
+   Select all and Deselect all apply to the current filtered rows. Drop selections
+   hidden by search, warning or status changes. Let the user choose between
+   Remove selected worktrees and Clear dependencies. Preview exact paths,
+   sizes and blockers with eligible targets first, confirm only the eligible subset with a count, keep
+   branches and chats, recheck every checkout and report per-row outcomes.
+   Never clear dependencies implicitly during removal. Expired dependency
+   receipts do not prevent selecting worktrees for removal.
+   Limit each dependency request to 100 worktrees. Process removals
+   sequentially, stop on uncertain outcomes and refresh once at the end.
+   Verify filtered selection, partial selection, warning counts and
+   confirmation on desktop and touch.
    Preview exact paths, sizes, the need to reinstall
    and loss of any local edits inside these folders. Require confirmation.
    Keep the checkout and unrelated files, including local databases,
    settings, provider data and transcripts. Ignored status alone never
-   authorizes cleanup. Keep whole removal single and subject to all existing
+   authorizes cleanup. Keep whole removal subject to all existing
    F51 guards, including the ignored-file block.
 5. For each cleanup, verify the registration, checkout, folder identities
    and preview again under the existing exclusion mechanism. A preview
    expires after five minutes and must be refreshed after server restart.
-   Disable selection after 4½ minutes from scan start to allow for server
+   Disable dependency cleanup after 4½ minutes from scan start to allow for server
    measurements cached for up to 30 seconds.
    Refuse busy, protected, uncertain or changed targets, tracked descendants, nested
    repositories, mounts, linked roots and known local data inside. Never
@@ -1538,15 +1544,23 @@ This revision supersedes the earlier scan and discussion rules.
    Warn about external use. Report results per folder, including partial
    failures, and remeasure. No automatic cleanup or new settings.
 
-Verify with disposable repositories and isolated sessions. Cover both
-providers reviewing from outside, genuine use including hidden activity,
+Verify with disposable repositories and isolated sessions. Cover
+selection, genuine use including hidden activity,
 archived and missing targets, stale previews, concurrent starts, mixed
 dependency and local data, link swaps, incomplete scans, cancellation,
 partial failure, and surviving source, data, branches and chats. Compare
-matched desktop and 360px touch captures of inventory, details, review,
+matched desktop and 360px touch captures of inventory, details, selection,
 confirmation and results. Measure page responsiveness on a large fixture.
 
-Verified filtered bulk selection, late measurements, secondary warnings,
+Q35 verification used a disposable eight-checkout batch. Four clean
+checkouts were removed, while an ignored file, an untracked file, a lock
+and a stale identity each blocked one removal. All branches survived.
+Chromium desktop and touch fixtures verified filtered selection, eligible-first
+confirmation, separate dependency submission, time fallbacks and batch results.
+Separate tests verify hidden work starting after preview, retained history,
+and file times from the existing scan without traversing link targets.
+
+Earlier verification covered filtered selection, late measurements, secondary warnings,
 message sorting, cached reopening and repository switching, expiry and
 Rescan in Chromium on desktop and 360px touch with simulated services.
 Reopening a completed scan sent no inventory or storage requests.
@@ -1826,3 +1840,15 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 - ~~Q33~~ Approved F55. Use the latest 50 in-app alerts in the current tab until reload.
 
 - ~~Q34~~ Approved the F51 worktree storage preview, review from main and confirmed dependency cleanup across selected worktrees.
+
+
+- ~~Q35~~ Approved 2026-12-26. Replace folder-centric selection with one checkbox per worktree.
+  Select all selects exactly the filtered rows. Filter changes discard hidden
+  selections. Offer Remove selected worktrees and Clear dependencies separately.
+  Show exact paths, estimated sizes and blockers for every selected checkout.
+  Confirm only the eligible subset with an explicit count, recheck each checkout
+  before removal, preserve branches and chats and report per-row outcomes.
+  Keep active use, changes, ignored files and all current safety checks blocking
+  whole removal. Verify mixed selection, cancellation, stale results, filters,
+  retained files and zero automatic deletions with disposable Git fixtures.
+  No new setting. Batch removal approved.
