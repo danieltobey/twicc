@@ -1419,7 +1419,7 @@ to see which copies are still in use and remove finished ones deliberately.
    stop processes or remove recursively as a fallback. Refresh after success,
    failure or timeout. Retain history and flag missing checkouts so resuming
    cannot silently create an empty replacement folder.
-5. No automatic cleanup, background scans or new setting. Test disposable
+5. No automatic cleanup, periodic scans or new setting. Test disposable
    repositories, paths with spaces, active and ignored files, concurrent
    changes, failures and retained branches and chats. Capture inventory,
    blocked and confirmation states on desktop and mobile.
@@ -1454,19 +1454,92 @@ with a rebase marker. These are inspection results, not deletion approvals.
    tracked, untracked and ignored changes. Separate likely generated
    paths from local development data and unknown files. Show the actual
    Git operation marker and distinguish failed inspection or timeouts
-   from detected activity. No file content or recursive size scans.
+   from detected activity. The storage revision below adds an on-demand
+   size scan. File contents stay out of the overview.
    Classifications help prioritize review. Keep F51 removal checks intact.
-4. **Discuss with agent** opens an unsent, editable draft in that exact
-   linked checkout with its branch, path and review reasons and a request
-   to assess cleanup without changing files. Allow discussion even if
-   removal is blocked. Verify identity and project trust. Register an
-   external worktree when requested, disclose and confirm unarchiving
-   before changing archived projects. A missing or replaced checkout
-   cannot start a draft. Never substitute the parent, create an empty
-   directory, launch an agent or send the draft automatically.
+4. Allow review even if removal is blocked. A missing or replaced checkout
+   cannot start a draft. Never create an empty directory, launch an agent
+   or send the draft automatically. The 2026-12-26 revision moves the
+   draft from the target into the verified main project.
 5. No new setting. Verify filters, Back, refresh, stale checks, guarded
    confirmation, draft working directory and cancellation with disposable
    Git repositories. Capture the dialog and page on desktop and mobile.
+
+#### F51 revision. Worktree storage and cleanup — implemented 2026-12-26 (Q34)
+
+The original discussion started an agent in the checkout it was reviewing.
+That agent can become the only active user of the checkout. Meanwhile an
+ignored database and a reinstallable dependency directory both block whole
+worktree removal. Show where the space went and offer a narrower action.
+This revision supersedes the earlier scan and discussion rules.
+
+1. Keep repository navigation, search, filters, activity, diagnostics and
+   archive visibility. Lead with linked checkout count, measured space and
+   dependency footprint. Sort largest first. Align size bars to a common
+   scale and distinguish dependencies from other files with text and color.
+   Show the primary blocker and action on each row. Expand for exact paths,
+   folder sizes, the 20 most recently active visible chats and all checks.
+   Each chat links to its own project even if its working directory points
+   into another checkout. Use stacked rows on phones.
+2. On opening or refreshing this page only, show inventory first and measure
+   progressively off the request thread. Bound concurrent work and time,
+   reuse recent results by checkout identity, and stop obsolete scans. Count
+   allocated space, exclude shared Git storage, avoid following symlinks or
+   crossing mounts, and count nested checkouts and hard links only once.
+   Indicate incomplete, stale and unknown measurements. Never count a
+   partial scan as zero or promise that measured bytes will be freed.
+   Cache successful measurements with their matching preview for 30 seconds.
+   Explicit refresh bypasses the cache. Use up to two scan workers, five
+   seconds per checkout and 45 seconds per stream. If Linux mount information
+   is unavailable, report unknown and keep dependency cleanup disabled.
+3. **Review with agent** opens an editable, unsent draft in the verified
+   main project. Show both locations. Include target identity, blockers and
+   size summary as data and request read-only inspection from outside the
+   target. Do not add the target as a working directory, adopt or unarchive
+   it, run scripts there or bypass trust. Disable review with a reason if
+   either identity or required trust cannot be established. Never exempt
+   reviewers from live use checks. Existing sessions stay where they are.
+4. **Clear dependencies** is separate from **Remove worktree**. Start with
+   npm and uv dependency folders ignored by Git at exact paths `node_modules`,
+   `frontend/node_modules` and `.venv` with matching project and dependency
+   metadata. Offer individual selection across idle linked checkouts.
+   Nothing selected by default. Limit each request to 100 worktrees.
+   Preview exact paths, sizes, the need to reinstall
+   and loss of any local edits inside these folders. Require confirmation.
+   Keep the checkout and unrelated files, including local databases,
+   settings, provider data and transcripts. Ignored status alone never
+   authorizes cleanup. Keep whole removal single and subject to all existing
+   F51 guards, including the ignored-file block.
+5. For each cleanup, verify the registration, checkout, folder identities
+   and preview again under the existing exclusion mechanism. A preview
+   expires after five minutes and must be refreshed after server restart.
+   Refuse busy, protected, uncertain or changed targets, tracked descendants, nested
+   repositories, mounts, linked roots and known local data inside. Never
+   follow a link, accept an arbitrary path, stop a process or retry silently.
+   Warn about external use. Report results per folder, including partial
+   failures, and remeasure. No automatic cleanup or new settings.
+
+Verify with disposable repositories and isolated sessions. Cover both
+providers reviewing from outside, genuine use including hidden activity,
+archived and missing targets, stale previews, concurrent starts, mixed
+dependency and local data, link swaps, incomplete scans, cancellation,
+partial failure, and surviving source, data, branches and chats. Compare
+matched desktop and 360px touch captures of inventory, details, review,
+confirmation and results. Measure page responsiveness on a large fixture.
+
+Verified on isolated Git repositories, including archived and external
+checkouts, grants and refusals under concurrent use, hard links, links to
+external files, partial cleanup and disconnects. A disposable checkout
+with copies of the application's npm and uv dependencies went from
+about 1.1 GiB to about 1 MiB with its test database and lockfiles intact.
+The preview uses file metadata and can detect ordinary changes. External
+writers can still race the final checks.
+
+Desktop and 360px touch Chromium checks covered both providers with
+simulated traffic, including an unsent draft in main and preserved target
+archive state. A 540-row development fixture showed the first row in
+221–346 ms and applied a search in 495–598 ms. These measurements depend
+on the machine and exclude a real filesystem scan.
 
 ### F15. Chat column up to the full width *(PR, changes F6 and F10)* — approved 2026-12-15
 
@@ -1603,7 +1676,7 @@ and `~/.twicc/.env`). Untouched.
 - F35, F47, F48. Timed bars follow Dismiss, formatting controls sit below
   both editors, and formatted questions preserve raw reply and form values.
   Browser checks used simulated provider traffic on desktop and touch.
-- F51. Verified Git diagnostics and discussion identity using disposable
+- F51 (2026-12-20 behavior, superseded by Q34). Verified Git diagnostics and discussion identity using disposable
   repositories. In isolated Chromium, status filters, sorting, removal
   conflicts, archived consent and external trust produced the expected
   views. Discussion drafts stayed unsent in the selected checkout.
@@ -1727,3 +1800,5 @@ renumbered or reused (Daniel's rule, 2026-12-15).
 
 - ~~Q32~~ Dropped. Keep two send modes and clarify their labels and hints.
 - ~~Q33~~ Approved F55. Use the latest 50 in-app alerts in the current tab until reload.
+
+- ~~Q34~~ Approved the F51 worktree storage preview, review from main and confirmed dependency cleanup across selected worktrees.

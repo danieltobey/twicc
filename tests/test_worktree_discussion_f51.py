@@ -13,7 +13,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.django_db(transaction=True)]
 def payload(response, source, target):
     row = find(response, target)
     return {'project_id': source.id, 'common_dir': response.json()['common_dir'],
-            'target_project_id': row['project_id'], 'confirm_unarchive': False,
+            'target_project_id': row['project_id'], 'review_project_id': response.json()['review_project_id'],
             **{key: row[key] for key in ('path', 'branch', 'commit', 'identity')}}
 
 
@@ -21,26 +21,23 @@ async def discuss(client, data):
     return await client.post('/api/worktrees/discuss/', data=data, content_type='application/json')
 
 
-async def test_archived_requires_confirmation_and_never_creates_session(environment):
-    from twicc.core.models import Project, Session
+async def test_archived_target_is_unchanged_and_draft_uses_main(environment):
+    from twicc.core.models import Session
 
     e = environment
     before = await Session.objects.acount()
-    data = payload(await snapshot(e.first, e.root.id), e.root, e.target)
-    result = await discuss(e.first, data)
-    assert result.status_code == 409 and result.json()['code'] == 'confirmation_required'
-    assert (await Project.objects.aget(pk=e.linked.id)).archived
-    data['confirm_unarchive'] = True
+    data = payload(await snapshot(e.first, e.linked.id), e.linked, e.target)
     result = await discuss(e.first, data)
     assert result.status_code == 200, result.content
-    assert result.json()['project_id'] == e.linked.id
-    assert result.json()['project']['directory'] == str(e.target)
-    assert not (await Project.objects.aget(pk=e.linked.id)).archived
+    assert result.json()['project_id'] == e.root.id
+    assert result.json()['project']['directory'] == str(e.repo)
+    await e.linked.arefresh_from_db()
+    assert e.linked.archived
     assert await Session.objects.acount() == before
 
 
-async def test_external_dirty_checkout_is_registered_without_starting_agent(environment):
-    from twicc.core.models import Session
+async def test_external_dirty_checkout_is_not_registered(environment):
+    from twicc.core.models import Project, Session
 
     e = environment
     await sync_to_async((e.external / 'untracked.txt').write_text)('fixture')
@@ -49,7 +46,8 @@ async def test_external_dirty_checkout_is_registered_without_starting_agent(envi
     assert data['target_project_id'] is None and data['identity']
     result = await discuss(e.first, data)
     assert result.status_code == 200, result.content
-    assert result.json()['project']['directory'] == str(e.external)
+    assert result.json()['project']['directory'] == str(e.repo)
+    assert not await Project.objects.filter(directory=str(e.external)).aexists()
     assert await Session.objects.acount() == before
 
 
@@ -69,11 +67,10 @@ async def test_preview_identity_rejects_missing_and_replaced_checkout(environmen
         await sync_to_async(os.rename)(moved, e.external)
 
 
-async def test_confirmation_and_target_are_bound_to_preview(environment):
+async def test_target_project_is_bound_to_preview(environment):
     e = environment
     data = payload(await snapshot(e.first, e.root.id), e.root, e.target)
     data['target_project_id'] = None
-    data['confirm_unarchive'] = True
     result = await discuss(e.first, data)
     assert result.status_code == 409 and result.json()['code'] == 'worktree_changed'
     await e.linked.arefresh_from_db()
@@ -87,7 +84,7 @@ async def test_detached_checkout_can_be_discussed(environment):
     assert data['branch'] is None and data['identity']
     result = await discuss(e.first, data)
     assert result.status_code == 200, result.content
-    assert result.json()['project']['directory'] == str(e.external)
+    assert result.json()['project']['directory'] == str(e.repo)
 
 
 async def test_duplicate_projects_are_not_selected_arbitrarily(environment):
@@ -96,7 +93,6 @@ async def test_duplicate_projects_are_not_selected_arbitrarily(environment):
     e = environment
     data = payload(await snapshot(e.first, e.root.id), e.root, e.target)
     await Project.objects.acreate(id='duplicate-path', directory=str(e.target))
-    data['confirm_unarchive'] = True
     result = await discuss(e.first, data)
     assert result.status_code == 409 and result.json()['code'] == 'ambiguous_project'
     await e.linked.arefresh_from_db()
@@ -111,26 +107,61 @@ async def test_changed_branch_invalidates_preview(environment):
     assert result.status_code == 409 and result.json()['code'] == 'worktree_changed'
 
 
-async def test_project_archived_during_validation_still_requires_confirmation(environment, monkeypatch):
+@pytest.mark.parametrize('change', ['archived', 'stale', 'removed', 'duplicate', 'unregistered'])
+async def test_unavailable_main_disables_review_and_rejects_stale_preview(environment, change):
+    from django.utils import timezone
+
+    from twicc.core.models import Project, RemovedWorktreeRoot
+
+    e = environment
+    data = payload(await snapshot(e.first, e.linked.id), e.linked, e.target)
+    if change == 'duplicate':
+        await Project.objects.acreate(id='duplicate-main', directory=str(e.repo))
+    elif change == 'unregistered':
+        await Project.objects.filter(pk=e.root.id).aupdate(directory=str(e.repo / 'nested'))
+    elif change == 'removed':
+        await RemovedWorktreeRoot.objects.acreate(path=str(e.repo), removed_at=timezone.now())
+    else:
+        await Project.objects.filter(pk=e.root.id).aupdate(**{change: True})
+    refreshed = await snapshot(e.first, e.linked.id)
+    assert refreshed.status_code == 200, refreshed.content
+    assert refreshed.json()['main_path'] == str(e.repo)
+    assert refreshed.json()['review_project_id'] is None
+    result = await discuss(e.first, data)
+    assert result.status_code == 409 and result.json()['code'] == 'checkout_unavailable'
+
+
+async def test_target_tombstone_and_wrong_main_project_reject_preview(environment):
+    from django.utils import timezone
+
+    from twicc.core.models import RemovedWorktreeRoot
+
+    e = environment
+    data = payload(await snapshot(e.first, e.linked.id), e.linked, e.external)
+    result = await discuss(e.first, {**data, 'review_project_id': e.linked.id})
+    assert result.status_code == 409 and result.json()['code'] == 'checkout_unavailable'
+    await RemovedWorktreeRoot.objects.acreate(path=str(e.external), removed_at=timezone.now())
+    result = await discuss(e.first, data)
+    assert result.status_code == 409 and result.json()['code'] == 'checkout_unavailable'
+
+
+async def test_main_archived_during_checkout_revalidation_rejects_draft(environment, monkeypatch):
     from twicc.core.models import Project
     from twicc.core.services import worktree_discussion
 
     e = environment
-    await Project.objects.filter(pk=e.linked.id).aupdate(archived=False)
     data = payload(await snapshot(e.first, e.root.id), e.root, e.target)
     verify = worktree_discussion._verify
     calls = 0
 
-    def archive_after_preview(repo, request):
+    def archive_on_final_check(repo, request):
         nonlocal calls
-        result = verify(repo, request)
+        inventory = verify(repo, request)
         calls += 1
         if calls == 2:
-            Project.objects.filter(pk=e.linked.id).update(archived=True)
-        return result
+            Project.objects.filter(pk=e.root.id).update(archived=True)
+        return inventory
 
-    monkeypatch.setattr(worktree_discussion, '_verify', archive_after_preview)
+    monkeypatch.setattr(worktree_discussion, '_verify', archive_on_final_check)
     result = await discuss(e.first, data)
-    assert result.status_code == 409 and result.json()['code'] == 'confirmation_required'
-    await e.linked.arefresh_from_db()
-    assert e.linked.archived
+    assert result.status_code == 409 and result.json()['code'] == 'checkout_unavailable'

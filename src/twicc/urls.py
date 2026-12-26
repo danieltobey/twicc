@@ -25,6 +25,7 @@ from .android_push import views as android_push_views
 from .mcp.owner_views import management as mcp_management
 from .core.services import worktree_management
 from .core.services import worktree_discussion
+from .core.services import worktree_storage, worktree_dependencies
 from .core.services import continuation
 from . import provider_updates
 
@@ -44,6 +45,8 @@ urlpatterns = [
     path("api/worktrees/", worktree_management.inventory_view),
     path("api/worktrees/remove/", worktree_management.remove_view),
     path("api/worktrees/discuss/", worktree_discussion.discuss_view),
+    path("api/worktrees/storage/", worktree_storage.storage_view),
+    path("api/worktrees/clear-dependencies/", worktree_dependencies.clear_view),
     path("api/changelog/", views.changelog),
     path("api/home/", views.home_data),
     path("api/daily-activity/", views.daily_activity),  # Global daily activity

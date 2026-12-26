@@ -114,6 +114,10 @@ async def test_inventory_from_linked_archive_private_activity_and_schedule(envir
     external = find(result, e.external)
     assert external["project_id"] is None and external["removable"]
     assert result.json()["common_dir"] == str(e.repo / ".git")
+    assert result.json()["main_path"] == str(e.repo)
+    assert result.json()["review_project_id"] == e.root.id
+    assert row["visible_sessions"] == [{"id": e.visible.id, "title": e.visible.title, "project_id": e.linked.pk}]
+    assert external["visible_sessions"] == []
 
     manager = e.registry.get(Provider.CLAUDE_CODE)
     hidden_agent = SimpleNamespace(session_id=e.hidden.pk, state=AgentState.ASSISTANT_TURN,
@@ -131,6 +135,7 @@ async def test_inventory_from_linked_archive_private_activity_and_schedule(envir
 
     # Cwd and granted work directories can cross a session's registered project.
     hidden_agent.cwd = str(e.repo)
+    assert "active_agents" not in find(await snapshot(e.first, e.root.pk), e.target)["blockers"]
     hidden_agent._work_dirs = (str(e.target / "nested"),)
     assert "active_agents" in find(await snapshot(e.first, e.root.pk), e.target)["blockers"]
     monkeypatch.delitem(manager._agents, e.hidden.pk)
@@ -211,6 +216,7 @@ async def test_inventory_archived_and_latest_visible_chat_only(environment, monk
     assert row['archived'] is True
     assert row['last_visible_chat_activity_at'] == latest_message.isoformat()
     assert row['runtime_diagnostics'] == []
+    assert row['visible_sessions'] == [{'id': e.visible.id, 'title': e.visible.title, 'project_id': e.linked.pk}]
     external = find(response, e.external)
     assert external['archived'] is None and external['last_visible_chat_activity_at'] is None
     assert e.hidden.pk.encode() not in response.content
@@ -514,3 +520,12 @@ async def test_invalid_and_mismatched_remove_targets_leave_checkouts_intact(envi
         assert e.target.is_dir() and e.external.is_dir() and e.repo.is_dir()
     await e.linked.arefresh_from_db()
     assert e.linked.worktree_removed_at is None
+
+
+async def test_visible_chat_uses_its_own_project_when_cwd_points_into_an_external_worktree(environment):
+    e = environment
+    e.visible.cwd = str(e.external)
+    await e.visible.asave(update_fields=['cwd'])
+    row = find(await snapshot(e.first, e.root.pk), e.external)
+    assert row['project_id'] is None
+    assert row['visible_sessions'] == [{'id': e.visible.id, 'title': e.visible.title, 'project_id': e.linked.pk}]

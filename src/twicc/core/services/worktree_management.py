@@ -3,6 +3,7 @@
 import asyncio
 import os
 import subprocess
+from heapq import nlargest
 
 import orjson
 import psutil
@@ -14,18 +15,20 @@ from django.utils import timezone
 from twicc.agent.registry import get_agent_manager_registry
 from twicc.agent.states import AgentState
 from twicc.core.models import Project, RemovedWorktreeRoot, Session, SessionCron, SessionType
-from twicc.core.services.worktree_git import WorktreeGitError, list_git_worktrees, remove_git_worktree
+from twicc.core.services.worktree_git import WorktreeGitError, _run_git, list_git_worktrees, remove_git_worktree
 from twicc.core.services.worktree_history import (
     clear_worktree_removed, is_removed_checkout, mark_worktree_removed, worktree_project_ids,
 )
 from twicc.core.ui_messages import ui_error
 from twicc.paths import get_data_dir
+from twicc.projectless import is_projectless, projectless_root
 from twicc.projects import _broadcast_project_updated
 from twicc.provider_homes import claude_config_dir, claude_secure_storage_dir, codex_home
 from twicc.providers.db_writer import run_under_db_write_lock
 from twicc.terminal import TMUX_SOCKET_NAME, get_tmux_path
 
 _REMOVALS = set()
+_VISIBLE_SESSION_LIMIT = 20
 
 
 def _inside(path, root):
@@ -153,10 +156,10 @@ def _database_snapshot(inventory):
             query |= (Q(git_directory=root) | Q(git_directory__startswith=root + os.sep)
                       | Q(cwd=root) | Q(cwd__startswith=root + os.sep))
     if roots:
-        for sid, project_id, directory, cwd, hidden, kind, auto_resume, last_updated, latest_message in (
+        for sid, project_id, directory, cwd, hidden, kind, auto_resume, last_updated, latest_message, title in (
             Session.objects.filter(query).order_by().values_list(
                 'id', 'project_id', 'git_directory', 'cwd', 'hidden', 'type', 'auto_resume',
-                'last_updated_at', 'latest_message_at',
+                'last_updated_at', 'latest_message_at', 'title',
             ).iterator(chunk_size=2000)
         ):
             scopes = set(project_scopes.get(project_id, ()))
@@ -175,7 +178,7 @@ def _database_snapshot(inventory):
                 continue
             scopes_by_session[sid] = scopes
             for index in scopes:
-                sessions_by_root[index].append((sid, hidden, kind, auto_resume, last_updated, latest_message))
+                sessions_by_root[index].append((sid, hidden, kind, auto_resume, last_updated, latest_message, title, project_id))
 
     scheduled = {index for index, sessions in enumerate(sessions_by_root)
                  if any(row[3] is not None for row in sessions)}
@@ -256,18 +259,26 @@ def _build_rows(inventory, db_rows, agents, terminal_status):
             blockers.append('scheduled_work')
         if any(_inside(path, wt.canonical_path) for path in service_roots):
             blockers.append('service_data')
-        visible = {sid for sid, hidden, kind, _, _, _ in sessions if not hidden and kind == SessionType.SESSION}
-        activity_times = [value for _, hidden, kind, _, updated, latest in sessions
-                          if not hidden and kind == SessionType.SESSION
-                          for value in (updated, latest) if value is not None]
+        visible = {
+            sid: (title, max((value for value in (updated, latest) if value is not None), default=None), project_id)
+            for sid, hidden, kind, _, updated, latest, title, project_id in sessions
+            if not hidden and kind == SessionType.SESSION
+        }
+        activity_times = (activity for _, activity, _ in visible.values() if activity is not None)
+        last_activity = max(activity_times, default=None)
+        latest_sessions = nlargest(
+            _VISIBLE_SESSION_LIMIT, visible,
+            key=lambda sid: (visible[sid][1] is not None, visible[sid][1], sid),
+        )
         result.append({
             'path': wt.path, 'branch': wt.branch, 'commit': wt.commit, 'identity': wt.identity,
             'is_main': wt.main, 'detached': wt.detached, 'locked': wt.locked,
             'removable': not blockers, 'blockers': list(dict.fromkeys(blockers)),
             'project_id': project.id if project else None, 'project_name': project.name if project else None,
-            'visible_chat_count': len(visible), 'activity_count': len(visible.intersection(active)),
+            'visible_chat_count': len(visible), 'activity_count': len(visible.keys() & set(active)),
             'archived': project.archived if project else None,
-            'last_visible_chat_activity_at': max(activity_times).isoformat() if activity_times else None,
+            'last_visible_chat_activity_at': last_activity.isoformat() if last_activity else None,
+            'visible_sessions': [{'id': sid, 'title': visible[sid][0], 'project_id': visible[sid][2]} for sid in latest_sessions],
             'runtime_diagnostics': runtime_diagnostics,
             'diagnostics': getattr(wt, 'diagnostics', None),
             'created_at': project.worktree_created_at.isoformat() if project and project.worktree_created_at else None,
@@ -299,6 +310,53 @@ async def _inventory(project_id, repo_override=None):
     return repo, inventory, rows
 
 
+def exact_checkout_project_ids(path):
+    matches = []
+    rows = Project.objects.exclude(directory__isnull=True).order_by().values_list('id', 'directory')
+    for project_id, directory in rows.iterator(chunk_size=500):
+        if directory and os.path.realpath(directory) == path:
+            matches.append(project_id)
+            if len(matches) == 2:
+                break
+    return matches
+
+
+def registered_main_project(path):
+    matches = exact_checkout_project_ids(path)
+    if len(matches) != 1 or is_projectless(matches[0]):
+        return None
+    project = Project.objects.filter(pk=matches[0], directory=path, archived=False, stale=False).first()
+    if project is None or is_removed_checkout(project.id, path):
+        return None
+    return project
+
+
+async def verify_main_checkout(inventory):
+    """Check that the registered main path is itself a Git checkout in this repository."""
+    main = inventory.worktrees[0]
+    path = inventory.main_path
+    if (not main.main or not main.commit or main.path != path or main.prunable
+            or set(main.blockers) - {'main'} or path == projectless_root()):
+        return False
+    try:
+        actual = await asyncio.to_thread(
+            _run_git, path, ['rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel'],
+        )
+    except WorktreeGitError:
+        return False
+    expected = os.fsencode(inventory.common_dir) + b'\n' + os.fsencode(path) + b'\n'
+    return actual == expected
+
+
+async def _inventory_payload(project_id, repo, inventory, rows):
+    project = None
+    if await verify_main_checkout(inventory):
+        project = await sync_to_async(registered_main_project)(inventory.main_path)
+    return {'project_id': project_id, 'repository_path': repo, 'common_dir': inventory.common_dir,
+            'main_path': inventory.main_path, 'review_project_id': project.id if project else None,
+            'worktrees': rows}
+
+
 def _error(code, status=409):
     key = 'worktrees.manager.error.inventory' if code in ('inventory_failed', 'project_not_found') else 'worktrees.manager.error.remove'
     return JsonResponse(ui_error('Worktree operation could not be completed.',
@@ -315,8 +373,7 @@ async def inventory_view(request):
         repo, inventory, rows = await _inventory(project_id)
     except WorktreeGitError as exc:
         return _error(exc.code, 404 if exc.code == 'project_not_found' else 409)
-    return JsonResponse({'project_id': project_id, 'repository_path': repo,
-                         'common_dir': inventory.common_dir, 'worktrees': rows})
+    return JsonResponse(await _inventory_payload(project_id, repo, inventory, rows))
 
 
 async def remove_view(request):
@@ -402,8 +459,7 @@ async def _remove_operation(data):
     # Always re-read after a completed removal attempt, including failures.
     try:
         repo, inventory, rows = await _inventory(data['project_id'], repo_override=refresh_repo)
-        payload = {'project_id': data['project_id'], 'repository_path': repo,
-                   'common_dir': inventory.common_dir, 'worktrees': rows}
+        payload = await _inventory_payload(data['project_id'], repo, inventory, rows)
     except WorktreeGitError:
         payload = None
     if result_error:
