@@ -21,6 +21,14 @@ const clean = {
     project_id: 'linked',
     blockers: [],
 }
+const ignored = {
+    ...clean, path: '/repos/worktrees/ignored', branch: 'ignored', identity: 'ignored-id',
+    removable: false, blockers: ['ignored_files'], ignored_receipt: 'server-ignored-receipt',
+    diagnostics: { changes: [
+        { kind: 'ignored', path: 'local/settings.toml' },
+        { kind: 'ignored', path: 'local data/db.sqlite' },
+    ] },
+}
 
 const inventory = (worktrees, project_id = 'main') => ({
     project_id,
@@ -131,6 +139,20 @@ test('removal requires a clean named branch and an exact server receipt', () => 
     })
 })
 
+test('ignored removal requires the exact receipt and only the ignored-files blocker', () => {
+    const request = row => worktreeManagement.worktreeIgnoredRemovalRequest(inventory([row]), row, 'main')
+    assert.deepEqual(request(ignored), {
+        project_id: 'main', path: ignored.path, branch: ignored.branch, commit: ignored.commit,
+        common_dir: '/repos/main/.git', identity: ignored.identity, ignored_receipt: ignored.ignored_receipt,
+    })
+    assert.equal(worktreeManagement.worktreeRemovalRequest(inventory([ignored]), ignored, 'main'), null)
+    for (const fields of [
+        { ignored_receipt: '  ' }, { ignored_receipt: null }, { removable: true }, { blockers: [] },
+        { blockers: ['ignored_files', 'active_agents'] }, { blockers: ['ignored_files', 'tracked_changes'] },
+        { activity_count: 1 }, { locked: true }, { detached: true }, { is_main: true }, { identity: null },
+    ]) assert.equal(request({ ...ignored, ...fields }), null)
+})
+
 test('changing the repository ignores old responses and keeps an empty inventory distinct from failure', async t => {
     const { requests, find, choose, click, route } = mountPage(t)
     assert.equal(requests.length, 0)
@@ -198,6 +220,78 @@ test('a removal batch previews blocked entries, confirms a count, and stops afte
     assert.deepEqual(descendants(root, node => node.props['data-result']).map(node => node.props['data-result']), [
         'removed', 'unreported', 'skipped', 'blocked',
     ])
+})
+
+test('the ignored-only opt-in resets on cancel and attaches receipts only to confirmed ignored rows', async t => {
+    const { requests, find, click, check, root } = mountPage(t, 'main')
+    const active = { ...ignored, path: '/busy', branch: 'a-busy', blockers: ['ignored_files', 'active_agents'] }
+    const rows = [active, ignored, clean]
+    requests[0].resolve(response(inventory(rows)))
+    await flush()
+    click('worktrees-select-all')
+    await flush()
+    click('worktrees-preview-removal')
+    await flush()
+    const submit = () => find('worktree-confirm-remove')[0]
+    const optIn = () => find('worktree-include-ignored')[0]
+    assert.match(find('worktree-ignored-warning')[0].text, /permanently deletes.*databases/)
+    assert.equal(optIn().props.checked, false)
+    assert.equal(submit().text.trim(), 'Remove 1 worktree')
+    assert.deepEqual(find('worktree-preview-path').map(node => node.text), [clean.path, ignored.path, active.path])
+    assert.deepEqual(find('worktree-ignored-sample-path').map(node => node.children[0].text), ['local/settings.toml', 'local data/db.sqlite'])
+    assert.match(find('worktree-ignored-sample')[0].children[0].text, /list is incomplete/)
+    check('worktree-include-ignored')
+    await flush()
+    assert.equal(submit().text.trim(), 'Delete anyway (2 worktrees)')
+    click('worktree-confirm-cancel')
+    await flush()
+    assert.equal(requests.length, 1)
+
+    click('worktrees-preview-removal')
+    await flush()
+    assert.equal(optIn().props.checked, false)
+    check('worktree-include-ignored')
+    await flush()
+    click('worktree-confirm-remove')
+    assert.equal(JSON.parse(requests[1].options.body).path, clean.path)
+    assert.equal(Object.hasOwn(JSON.parse(requests[1].options.body), 'ignored_receipt'), false)
+    requests[1].resolve(response({ removed: true }))
+    await flush()
+    assert.deepEqual(JSON.parse(requests[2].options.body), {
+        ...worktreeManagement.worktreeIgnoredRemovalRequest(inventory(rows), ignored, 'main'), batch_item: true,
+    })
+    requests[2].resolve(response({ code: 'worktree_changed' }, false))
+    await flush()
+    assert.equal(requests[3].url, requests[0].url)
+    assert.deepEqual(descendants(root, node => node.props['data-result']).map(node => node.props['data-result']), [
+        'removed', 'changed', 'blocked',
+    ])
+})
+
+test('ignored worktrees remain blocked by default in both ignored-only and mixed previews', async t => {
+    const { requests, find, click, check } = mountPage(t, 'main')
+    requests[0].resolve(response(inventory([clean, ignored])))
+    await flush()
+    const ignoredIndex = find('worktree-select').findIndex(node => node.props['aria-label'].includes(ignored.branch))
+    check('worktree-select', ignoredIndex)
+    await flush()
+    click('worktrees-preview-removal')
+    await flush()
+    assert.equal(find('worktree-confirm-remove')[0].props.disabled, true)
+    click('worktree-confirm-remove')
+    assert.equal(requests.length, 1)
+    click('worktree-confirm-cancel')
+    await flush()
+    click('worktrees-select-all')
+    await flush()
+    click('worktrees-preview-removal')
+    await flush()
+    click('worktree-confirm-remove')
+    assert.equal(JSON.parse(requests[1].options.body).path, clean.path)
+    requests[1].resolve(response({ removed: true }))
+    await flush()
+    assert.equal(requests.length, 3)
+    assert.equal(requests[2].url, requests[0].url)
 })
 
 test('a changed checkout is reported, the next checkout is checked, and a new batch uses a fresh receipt', async t => {

@@ -26,6 +26,7 @@ from twicc import terminal
 from twicc.agent.registry import get_agent_manager_registry
 from twicc.core.models import Project
 from twicc.core.services import worktree_git as git, worktree_management as management
+from twicc.core.services.worktree_git import mount_points
 from twicc.worktree_admission import try_reserve_removal
 
 DEPENDENCY_PATHS = ("node_modules", "frontend/node_modules", ".venv")
@@ -40,7 +41,6 @@ _MAX_ENTRIES = 500_000
 _MAX_BATCH_LINKS = 50_000
 _MAX_PROJECT_METADATA = 16 * 1024 * 1024
 _MAX_ITEMS = 100
-_MOUNT_ESCAPE = re.compile(rb"\\([0-7]{3})")
 _NESTED_REPOSITORY_MARKERS = {".git", ".hg", ".svn", ".bzr"}
 _SERVICE_DIRECTORIES = {".devctl", ".twicc", ".claude", ".codex", ".worktrees-env", "provider-homes"}
 _DATA_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".sqlite-wal", ".sqlite-shm",
@@ -97,22 +97,6 @@ def _entry_digest(absolute_path: str, state: _FileState) -> int:
     digest.update(state.changed.to_bytes(16, signed=True))
     digest.update(os.fsencode(absolute_path))
     return int.from_bytes(digest.digest())
-
-
-def mount_points() -> set[str] | None:
-    """Return Linux mounts, including same-device bind mounts, or unavailable."""
-    try:
-        with open("/proc/self/mountinfo", "rb") as mountinfo:
-            result = set()
-            for record in mountinfo:
-                column = record.split(b" ", 5)[4]
-                decoded = _MOUNT_ESCAPE.sub(lambda m: bytes((int(m[1], 8),)), column)
-                if not decoded.startswith(b"/"):
-                    return None
-                result.add(os.fsdecode(decoded))
-            return result if "/" in result else None
-    except (IndexError, OSError, ValueError):
-        return None
 
 
 def _mount_id(fd: int) -> bytes:

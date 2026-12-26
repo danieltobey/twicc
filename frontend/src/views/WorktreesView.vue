@@ -12,7 +12,8 @@ import { formatSize } from '../utils/formatSize.js'
 import { sessionRouteLocation } from '../utils/sessionRoute.js'
 import {
     worktreeCache, eligibleDependencyFolders, readStorageStream, storageMeasurement, validTimestamp, visibleWorktrees,
-    worktreeDisplayTime, worktreeRemovalRequest, worktreeRepositories, worktreeStatus, worktreeWarningCodes, WORKTREE_BLOCKERS,
+    worktreeDisplayTime, worktreeIgnoredRemovalRequest, worktreeRemovalRequest, worktreeRepositories, worktreeStatus,
+    worktreeWarningCodes, WORKTREE_BLOCKERS,
 } from '../utils/worktreeManagement.js'
 import HelpIconButton from '../components/help/HelpIconButton.vue'
 import SidebarRail from '../components/sidebar/SidebarRail.vue'
@@ -162,6 +163,16 @@ const selectedEntries = computed(() => matchingRows.value.filter(({ row }) => se
 const selectedFolderCount = computed(() => selectedEntries.value.reduce((count, entry) => count + entry.eligible.length, 0))
 const canSelectAll = computed(() => rows.value.some(({ row }) => !selected.has(row.path)))
 const mutating = computed(() => !!operation.value)
+const ignoredRemovalCount = computed(() => confirmation.value?.kind === 'remove'
+    ? confirmation.value.entries.filter(entry => entry.ignoredRemoval).length : 0)
+const removalRequests = computed(() => {
+    const current = confirmation.value
+    if (current?.kind !== 'remove') return []
+    return current.entries.flatMap(({ removal, ignoredRemoval }) => {
+        const request = removal ?? (current.includeIgnored ? ignoredRemoval : null)
+        return request ? [request] : []
+    })
+})
 const clearItems = computed(() => {
     if (confirmation.value?.kind !== 'clear') return []
     return confirmation.value.entries.flatMap(({ row, eligible }) => {
@@ -463,11 +474,27 @@ function currentPreview(request, revision) {
 
 function startRemoval(event) {
     if (!selectedEntries.value.length) return
-    // Keep the exact deletion targets above skipped rows on short screens.
-    const removable = selectedEntries.value.filter(entry => entry.removal)
-    const entries = removable.concat(selectedEntries.value.filter(entry => !entry.removal))
-    const requests = removable.map(entry => entry.removal)
-    openConfirmation({ kind: 'remove', entries, requests }, event.currentTarget)
+    const removable = []
+    const ignoredOnly = []
+    const blocked = []
+    for (const entry of selectedEntries.value) {
+        if (entry.removal) removable.push(entry)
+        else {
+            const ignoredRemoval = worktreeIgnoredRemovalRequest(inventory.value, entry.row, repositoryId.value)
+            if (ignoredRemoval) {
+                const ignoredSamples = [...new Set(entry.row.diagnostics?.changes?.flatMap(change =>
+                    change.kind === 'ignored' && typeof change.path === 'string' && change.path ? [change.path] : []))]
+                ignoredOnly.push({ ...entry, ignoredRemoval, ignoredSamples })
+            } else blocked.push(entry)
+        }
+    }
+    openConfirmation({ kind: 'remove', entries: removable.concat(ignoredOnly, blocked), includeIgnored: false }, event.currentTarget)
+}
+
+function setIgnoredOptIn(checked) {
+    const current = confirmation.value
+    if (current?.kind !== 'remove' || current.submitted || operation.value || !ignoredRemovalCount.value) return
+    confirmation.value = { ...current, includeIgnored: checked === true }
 }
 
 async function confirmRemoval({ entries, requests, revision }) {
@@ -502,8 +529,9 @@ async function confirmRemoval({ entries, requests, revision }) {
         operation.value = null
         if (!disposed) {
             if (currentPreview(requests[0], revision)) {
-                removalResults.value = entries.map(({ row, removal }) => ({
-                    path: row.path, status: outcomes.get(row.path) ?? (removal ? 'skipped' : 'blocked'),
+                const requestedPaths = new Set(requests.map(request => request.path))
+                removalResults.value = entries.map(({ row }) => ({
+                    path: row.path, status: outcomes.get(row.path) ?? (requestedPaths.has(row.path) ? 'skipped' : 'blocked'),
                 }))
                 confirmation.value = { ...confirmation.value, showResults: 'remove' }
             }
@@ -571,9 +599,10 @@ function confirmAction() {
     if (!current || current.submitted || operation.value || current.revision !== scopeRevision) return
     if (!current.entries.every(({ row }) => selected.has(row.path))) return
     if (current.kind === 'remove') {
-        if (!current.requests.length) return
+        const requests = removalRequests.value
+        if (!requests.length) return
         confirmation.value = { ...current, submitted: true }
-        void confirmRemoval(current)
+        void confirmRemoval({ ...current, requests })
     } else {
         if (Date.now() >= previewDeadline) return expirePreview()
         const items = clearItems.value
@@ -903,7 +932,18 @@ onBeforeUnmount(() => {
                 </template>
                 <template v-else>
                     <p>{{ $t('worktrees.manager.removal.effect') }}</p>
-                    <p>{{ $t('worktrees.manager.removal.eligible', { count: n(confirmation.requests.length) }, confirmation.requests.length) }}</p>
+                    <p role="status">{{ $t('worktrees.manager.removal.eligible', { count: n(removalRequests.length) }, removalRequests.length) }}</p>
+                    <template v-if="ignoredRemovalCount">
+                        <wa-callout id="worktree-ignored-loss" class="worktree-ignored-warning" variant="warning">
+                            {{ $t('worktrees.manager.removal.ignoredWarning') }}
+                        </wa-callout>
+                        <label class="worktree-ignored-opt-in">
+                            <input class="worktree-include-ignored" type="checkbox" :checked="confirmation.includeIgnored"
+                                aria-describedby="worktree-ignored-loss" :disabled="mutating || confirmation.submitted"
+                                @change="setIgnoredOptIn($event.target.checked)">
+                            <span>{{ $t('worktrees.manager.removal.includeIgnored', { count: n(ignoredRemovalCount) }, ignoredRemovalCount) }}</span>
+                        </label>
+                    </template>
                 </template>
                 <p>{{ $t('worktrees.manager.confirmExternal') }}</p>
                 <ul class="worktrees-preview-list">
@@ -935,6 +975,16 @@ onBeforeUnmount(() => {
                                 </li>
                             </ul>
                         </template>
+                        <template v-else-if="entry.ignoredRemoval">
+                            <p><strong>{{ $t(confirmation.includeIgnored ? 'worktrees.manager.removal.ignoredIncluded' : 'worktrees.manager.removal.ignoredOptInRequired') }}</strong></p>
+                            <div class="worktree-ignored-sample">
+                                <p>{{ $t('worktrees.manager.removal.ignoredSamples') }}</p>
+                                <ul v-if="entry.ignoredSamples.length" class="worktree-ignored-sample-list">
+                                    <li v-for="path in entry.ignoredSamples" :key="path" class="worktree-ignored-sample-path"><code dir="ltr">{{ path }}</code></li>
+                                </ul>
+                                <p v-else>{{ $t('worktrees.manager.removal.ignoredNoSamples') }}</p>
+                            </div>
+                        </template>
                         <p v-else><strong>{{ $t(entry.removal ? 'worktrees.manager.ready' : 'worktrees.manager.removal.result.blocked') }}</strong></p>
                         <ul v-if="confirmation.kind === 'remove' && entry.row.blockers?.length" class="worktree-preview-blockers">
                             <li v-for="code in entry.warnings" :key="code">{{ blockerLabel(code) }}</li>
@@ -952,8 +1002,9 @@ onBeforeUnmount(() => {
                 {{ $t('worktrees.manager.cleanup.confirmCount', { count: n(clearTotals.folders) }, clearTotals.folders) }}
             </wa-button>
             <wa-button v-else-if="confirmation?.kind === 'remove'" slot="footer" class="worktree-confirm-remove" variant="danger"
-                :loading="operation === 'remove'" :disabled="mutating || confirmation.submitted || !confirmation.requests.length" @click="confirmAction">
-                {{ $t('worktrees.manager.removal.confirmCount', { count: n(confirmation.requests.length) }, confirmation.requests.length) }}
+                :loading="operation === 'remove'" :disabled="mutating || confirmation.submitted || !removalRequests.length" @click="confirmAction">
+                {{ $t(confirmation.includeIgnored ? 'worktrees.manager.removal.deleteAnywayCount' : 'worktrees.manager.removal.confirmCount',
+                    { count: n(removalRequests.length) }, removalRequests.length) }}
             </wa-button>
         </wa-dialog>
     </div>
@@ -1344,6 +1395,38 @@ onBeforeUnmount(() => {
 }
 .worktree-preview-blockers > li {
     display: list-item;
+}
+.worktree-ignored-opt-in {
+    display: flex;
+    align-items: start;
+    gap: var(--wa-space-xs);
+    margin-block: var(--wa-space-xs) var(--wa-space-s);
+    padding-block: var(--wa-space-2xs);
+    cursor: pointer;
+}
+.worktree-include-ignored {
+    flex: none;
+    inline-size: 1rem;
+    block-size: 1rem;
+    margin-block-start: .25em;
+    accent-color: var(--wa-color-danger-fill-loud);
+}
+.worktree-ignored-sample {
+    font-size: var(--wa-font-size-s);
+}
+.worktree-ignored-sample p {
+    margin-block-end: var(--wa-space-2xs);
+}
+.worktrees-preview-list .worktree-ignored-sample-list {
+    margin-block-end: var(--wa-space-xs);
+    padding-inline-start: var(--wa-space-m);
+    list-style: disc;
+}
+.worktree-ignored-sample-list > .worktree-ignored-sample-path {
+    display: list-item;
+}
+.worktree-confirm-remove::part(label) {
+    white-space: normal;
 }
 .worktrees-destructive-actions wa-button::part(label) {
     white-space: normal;

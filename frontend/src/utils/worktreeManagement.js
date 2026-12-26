@@ -18,13 +18,25 @@ export function worktreeRepositories(projects, currentProjectId) {
     return { repositories, preferredId: preferred?.id ?? '' }
 }
 
-export function worktreeRemovalRequest(inventory, row, projectId) {
-    if (!inventory || row.removable !== true || row.is_main || row.detached || row.locked) return null
-    if (!Array.isArray(row.blockers) || row.blockers.length) return null
+function worktreeRemovalIdentity(inventory, row, projectId) {
+    if (!inventory || row.is_main || row.detached || row.locked) return null
     const { path, branch, commit, identity } = row
     const { common_dir } = inventory
-    if (![projectId, path, branch, commit, common_dir, identity].every(value => typeof value === 'string' && value.trim())) return null
+    if (![projectId, path, branch, commit, common_dir, identity].every(present)) return null
     return { project_id: projectId, path, branch, commit, common_dir, identity }
+}
+
+export function worktreeRemovalRequest(inventory, row, projectId) {
+    if (row.removable !== true || !Array.isArray(row.blockers) || row.blockers.length) return null
+    return worktreeRemovalIdentity(inventory, row, projectId)
+}
+
+export function worktreeIgnoredRemovalRequest(inventory, row, projectId) {
+    if (inventory?.project_id !== projectId || row.removable !== false || row.activity_count > 0
+        || !Array.isArray(row.blockers) || row.blockers.length !== 1 || row.blockers[0] !== 'ignored_files'
+        || !present(row.ignored_receipt)) return null
+    const identity = worktreeRemovalIdentity(inventory, row, projectId)
+    return identity ? { ...identity, ignored_receipt: row.ignored_receipt } : null
 }
 
 const present = value => typeof value === 'string' && value.trim().length > 0

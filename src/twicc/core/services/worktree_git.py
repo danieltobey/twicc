@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from typing import NamedTuple
 
 from twicc.git import read_only_git_env
 
+_MOUNT_ESCAPE = re.compile(rb"\\([0-7]{3})")
 _READ_TIMEOUT = 10
 _INVENTORY_BUDGET = 12
 _REMOVE_TIMEOUT = 60
@@ -61,6 +63,7 @@ class GitWorktree(NamedTuple):
     blockers: tuple[str, ...]
     identity: str | None = None
     diagnostics: dict | None = None
+    ignored_receipt: str | None = None
 
 
 class GitWorktreeInventory(NamedTuple):
@@ -320,14 +323,30 @@ def _status_blockers(row: GitWorktree, git_dir: str, status: bytes) -> tuple[tup
     )
 
 
+def mount_points() -> set[str] | None:
+    """Return Linux mounts, including same-device bind mounts, or unavailable."""
+    try:
+        with open("/proc/self/mountinfo", "rb") as mountinfo:
+            result = set()
+            for record in mountinfo:
+                column = record.split(b" ", 5)[4]
+                decoded = _MOUNT_ESCAPE.sub(lambda m: bytes((int(m[1], 8),)), column)
+                if not decoded.startswith(b"/"):
+                    return None
+                result.add(os.fsdecode(decoded))
+            return result if "/" in result else None
+    except (IndexError, OSError, ValueError):
+        return None
+
+
 def _file_blockers(
-    row: GitWorktree, git_dir: str, *, deadline: float | None = None,
-) -> tuple[tuple[str, ...], dict | None]:
+    row: GitWorktree, git_dir: str, identity: str, *, deadline: float | None = None,
+) -> tuple[tuple[str, ...], dict | None, str | None]:
     markers = _operation_markers(git_dir)
     if markers:
-        return (*row.blockers, "operation_in_progress"), _diagnostics(markers=markers)
+        return (*row.blockers, "operation_in_progress"), _diagnostics(markers=markers), None
     if row.blockers:
-        return row.blockers, None
+        return row.blockers, None, None
 
     # Ordinary status can hide changes behind assume-unchanged or skip-worktree.
     # Git also requires force for submodules, even if their contents are clean.
@@ -340,7 +359,7 @@ def _file_blockers(
             blockers.add("unknown_safety")
     if blockers:
         failure = ("index", "index_flags") if "unknown_safety" in blockers else None
-        return tuple(sorted(blockers)), _diagnostics(failure=failure)
+        return tuple(sorted(blockers)), _diagnostics(failure=failure), None
 
     # Status may run a configured clean/process filter while rehashing a file.
     # Include conditional and per-worktree Git config before trusting the probe.
@@ -348,7 +367,7 @@ def _file_blockers(
         row.path, ["config", "--includes", "--null", "--name-only", "--list"], deadline=deadline, stage="config",
     )
     if any(key.startswith(b"filter.") and key.endswith((b".clean", b".process")) for key in keys.split(b"\0")):
-        return ("unknown_safety",), _diagnostics(failure=("config", "configured_filter"))
+        return ("unknown_safety",), _diagnostics(failure=("config", "configured_filter")), None
 
     # Keep status last: it verifies branch, HEAD and local files in one probe
     # immediately before a removal, including ignored files Git would discard.
@@ -356,7 +375,13 @@ def _file_blockers(
         "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal", "--ignored=matching",
         "--ignore-submodules=none", "--no-renames",
     ], deadline=deadline, stage="status")
-    return _status_blockers(row, git_dir, status)
+    blockers, diagnostics = _status_blockers(row, git_dir, status)
+    # Bind the decision to every Git-reported path, including names omitted
+    # from the preview. Git can group a whole ignored directory into one record.
+    receipt = None
+    if blockers == ("ignored_files",):
+        receipt = hashlib.sha256(identity.encode() + os.fsencode(row.path) + b"\0" + status).hexdigest()
+    return blockers, diagnostics, receipt
 
 
 def _inspect(
@@ -379,10 +404,19 @@ def _inspect(
             return row._replace(
                 blockers=("ambiguous_path",), diagnostics=_diagnostics(failure=("registration", "checkout_changed")),
             )
-        blockers, diagnostics = row.blockers, None
+        blockers, diagnostics, receipt = row.blockers, None, None
         if check_files:
             try:
-                blockers, diagnostics = _file_blockers(row, git_dir, deadline=deadline)
+                blockers, diagnostics, receipt = _file_blockers(row, git_dir, identity, deadline=deadline)
+                if receipt:
+                    # A single ignored directory can conceal another registered
+                    # checkout or a bind mount that Git would recursively remove.
+                    mounts = mount_points()
+                    prefix = row.path + os.sep
+                    if (mounts is None or row.path in mounts or any(path.startswith(prefix) for path in mounts)
+                            or any(other.canonical_path.startswith(prefix) for other in inventory.worktrees)):
+                        blockers = (*blockers, "unknown_safety")
+                        receipt = None
             except WorktreeGitError as exc:
                 blockers = tuple(dict.fromkeys((*row.blockers, "unknown_safety")))
                 diagnostics = exc.diagnostics
@@ -390,7 +424,7 @@ def _inspect(
             return row._replace(
                 blockers=("ambiguous_path",), diagnostics=_diagnostics(failure=("filesystem", "checkout_changed")),
             )
-        return row._replace(blockers=blockers, diagnostics=diagnostics, identity=identity)
+        return row._replace(blockers=blockers, diagnostics=diagnostics, identity=identity, ignored_receipt=receipt)
     except (FileNotFoundError, NotADirectoryError):
         return row._replace(blockers=tuple(dict.fromkeys((*row.blockers, "missing"))))
     except OSError as exc:
@@ -417,6 +451,7 @@ def list_git_worktrees(repo_root: str, *, check_files: bool = True, only_path: s
 
 def remove_git_worktree(
     repo_root: str, *, path: str, branch: str, commit: str, common_dir: str, identity: str,
+    ignored_receipt: str | None = None,
 ) -> GitWorktree:
     """Recheck and remove one checkout. Caller holds the runtime admission reservation."""
     if not isinstance(path, str) or not os.path.isabs(path) or "\0" in path or path != os.path.realpath(path):
@@ -431,7 +466,10 @@ def remove_git_worktree(
     verified = _inspect(row, inventory, check_files=True)
     if verified.identity is not None and verified.identity != identity:
         raise WorktreeGitError("worktree_changed")
-    if verified.blockers or verified.identity is None:
+    if ignored_receipt is not None and ignored_receipt != verified.ignored_receipt:
+        raise WorktreeGitError("worktree_changed")
+    allowed = ("ignored_files",) if ignored_receipt is not None else ()
+    if verified.blockers != allowed or verified.identity is None:
         raise WorktreeGitError(
             "blocked", blockers=verified.blockers or ("unknown_safety",), diagnostics=verified.diagnostics,
         )

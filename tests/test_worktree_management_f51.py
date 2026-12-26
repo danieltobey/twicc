@@ -574,3 +574,78 @@ async def test_batch_items_recheck_only_confirmed_checkout_and_keep_local_change
     await e.visible.arefresh_from_db()
     assert e.visible.title == 'Visible fixture'
     assert (await confirm(e.first, requests[1])).status_code == 409
+
+
+async def ignored_preview(e):
+    (e.target / "ignored.local").write_text("disposable")
+    preview = await snapshot(e.first, e.root.pk)
+    row = find(preview, e.target)
+    assert row["blockers"] == ["ignored_files"] and not row["removable"]
+    assert row["ignored_receipt"]
+    return selected(preview, e.root, e.target) | {"batch_item": True, "ignored_receipt": row["ignored_receipt"]}
+
+
+async def test_ignored_removal_needs_exact_opt_in_and_retains_branch_and_chat(environment):
+    e = environment
+    request = await ignored_preview(e)
+    ordinary = {k: v for k, v in request.items() if k != "ignored_receipt"}
+    assert (await confirm(e.first, ordinary)).status_code == 409
+    for value in [None, True, "", []]:
+        assert (await confirm(e.first, ordinary | {"ignored_receipt": value})).status_code == 400
+    assert (await confirm(e.first, ordinary | {"ignored_receipt": "0" * 64})).status_code == 409
+    assert (e.target / "ignored.local").is_file()
+    result = await confirm(e.first, request)
+    assert result.json() == {"removed": True}
+    assert not e.target.exists() and e.external.is_dir()
+    assert git(e.repo, "rev-parse", "refs/heads/topic").stdout.strip() == request["commit"]
+    await e.visible.arefresh_from_db()
+    await e.linked.arefresh_from_db()
+    assert e.visible.project_id == e.linked.pk and e.linked.worktree_removed_at
+
+
+@pytest.mark.parametrize("change", ["tracked", "untracked", "active", "mount", "operation", "clean", "nested"])
+async def test_ignored_decision_cannot_bypass_other_guards(environment, monkeypatch, change):
+    from twicc.agent.states import AgentState
+    from twicc.core.enums import Provider
+    from twicc.core.services import worktree_git
+
+    e = environment
+    request = await ignored_preview(e)
+    if change == "active":
+        manager = e.registry.get(Provider.CLAUDE_CODE)
+        agent = SimpleNamespace(session_id=e.hidden.pk, state=AgentState.ASSISTANT_TURN,
+                                cwd=str(e.target), _work_dirs=())
+        monkeypatch.setitem(manager._agents, e.hidden.pk, agent)
+    elif change == "mount":
+        monkeypatch.setattr(worktree_git, "mount_points", lambda: {str(e.target / "cache.local")})
+    elif change == "operation":
+        from pathlib import Path
+        git_dir = Path(git(e.target, "rev-parse", "--absolute-git-dir").stdout.strip())
+        (git_dir / "MERGE_HEAD").write_text(request["commit"] + "\n")
+    elif change == "clean":
+        (e.target / "ignored.local").unlink()
+    elif change == "nested":
+        git(e.repo, "worktree", "add", "-b", "nested", "--", str(e.target / "nested.local"))
+    else:
+        (e.target / ("keep.txt" if change == "tracked" else "new.txt")).write_text("new work")
+    assert not find(await snapshot(e.first, e.root.pk), e.target)["ignored_receipt"]
+    assert (await confirm(e.first, request)).status_code == 409
+    assert e.target.is_dir()
+
+
+async def test_final_git_check_rejects_late_ignored_path_beyond_samples(environment, monkeypatch):
+    e = environment
+    for i in range(5):
+        (e.target / f"{i}.local").write_text("sample")
+    request = await ignored_preview(e)
+    original = e.service.remove_git_worktree
+
+    def raced(*args, **kwargs):
+        (e.target / "zzz.local").write_text("late")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(e.service, "remove_git_worktree", raced)
+    assert (await confirm(e.first, request)).status_code == 409
+    assert (e.target / "zzz.local").is_file()
+    await e.linked.arefresh_from_db()
+    assert e.linked.worktree_removed_at is None

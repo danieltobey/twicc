@@ -1410,7 +1410,7 @@ to see which copies are still in use and remove finished ones deliberately.
    branch, commits and chat history remain, and require explicit confirmation.
    Mention that external editors and tools may still be using the directory.
 3. Block the main checkout, detached, locked, missing or ambiguous paths,
-   changed, untracked or ignored files, submodules, Git operations in progress,
+   changed or untracked files, unconfirmed ignored files, submodules, Git operations in progress,
    active agents, terminals, scheduled work and known service data. Include
    hidden activity in safety checks. Unknown safety status blocks removal.
 4. Recheck repository, registration, branch, commit, files and use immediately
@@ -1469,7 +1469,7 @@ with a rebase marker. These are inspection results, not deletion approvals.
 
 The original discussion started an agent in the checkout it was reviewing.
 That agent can become the only active user of the checkout. Meanwhile an
-ignored database and a reinstallable dependency directory both block whole
+ignored database and a reinstallable dependency directory both block ordinary
 worktree removal. Show where the space went and offer a narrower action.
 This revision supersedes the earlier scan and discussion rules.
 
@@ -1532,7 +1532,16 @@ This revision supersedes the earlier scan and discussion rules.
    Keep the checkout and unrelated files, including local databases,
    settings, provider data and transcripts. Ignored status alone never
    authorizes cleanup. Keep whole removal subject to all existing
-   F51 guards, including the ignored-file block.
+   F51 guards except for the following explicit ignored-file decision.
+   **Delete anyway** (Q36) is available only when ignored files are the
+   sole blocker. Keep ordinary removal unchanged. In the removal preview
+   show affected checkouts and ignored path samples, flag incomplete lists,
+   warn of permanent loss including local configuration and databases.
+   Require separate affirmative opt-in, initially off on every preview,
+   and a counted final Delete anyway confirmation. Recheck the checkout,
+   ignored path list and all other guards per item. Never bypass Git checks.
+   Test mixed batches, cancellation, stale paths, active work and retained
+   branches on disposable checkouts. No new setting.
 5. For each cleanup, verify the registration, checkout, folder identities
    and preview again under the existing exclusion mechanism. A preview
    expires after five minutes and must be refreshed after server restart.
@@ -1551,6 +1560,13 @@ dependency and local data, link swaps, incomplete scans, cancellation,
 partial failure, and surviving source, data, branches and chats. Compare
 matched desktop and 360px touch captures of inventory, details, selection,
 confirmation and results. Measure page responsiveness on a large fixture.
+
+Q36 verification used disposable checkouts for confirmed removal, retained
+branches and chats, hidden activity, tracked edits, untracked files, mounts,
+nested registrations, operation markers and late ignored paths beyond the sample.
+The receipt covers Git-reported paths, including collapsed directories, without
+checking file contents inside them. Chromium desktop and 360px touch tests
+with simulated services verified cancellation, mixed selections and stale results.
 
 Q35 verification used a disposable eight-checkout batch. Four clean
 checkouts were removed, while an ignored file, an untracked file, a lock
@@ -1848,7 +1864,9 @@ renumbered or reused (Daniel's rule, 2026-12-15).
   Show exact paths, estimated sizes and blockers for every selected checkout.
   Confirm only the eligible subset with an explicit count, recheck each checkout
   before removal, preserve branches and chats and report per-row outcomes.
-  Keep active use, changes, ignored files and all current safety checks blocking
+  Keep active use, changes, unconfirmed ignored files and other safety checks blocking
   whole removal. Verify mixed selection, cancellation, stale results, filters,
   retained files and zero automatic deletions with disposable Git fixtures.
   No new setting. Batch removal approved.
+
+- ~~Q36~~ Approved Delete anyway for ignored-only worktrees with an explicit loss warning. Supersedes Q28 and Q35 for this exception only.
