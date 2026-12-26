@@ -18,11 +18,12 @@ export function worktreeRepositories(projects, currentProjectId) {
     return { repositories, preferredId: preferred?.id ?? '' }
 }
 
-function worktreeRemovalIdentity(inventory, row, projectId) {
-    if (!inventory || row.is_main || row.detached || row.locked) return null
+function worktreeRemovalIdentity(inventory, row, projectId, detached = false) {
+    if (!inventory || row.is_main || row.locked) return null
     const { path, branch, commit, identity } = row
     const { common_dir } = inventory
-    if (![projectId, path, branch, commit, common_dir, identity].every(present)) return null
+    if (detached ? row.detached !== true || branch !== null : row.detached || !present(branch)) return null
+    if (![projectId, path, commit, common_dir, identity].every(present)) return null
     return { project_id: projectId, path, branch, commit, common_dir, identity }
 }
 
@@ -37,6 +38,16 @@ export function worktreeIgnoredRemovalRequest(inventory, row, projectId) {
         || !present(row.ignored_receipt)) return null
     const identity = worktreeRemovalIdentity(inventory, row, projectId)
     return identity ? { ...identity, ignored_receipt: row.ignored_receipt } : null
+}
+
+const OVERRIDE_BLOCKERS = new Set(['tracked_changes', 'untracked_files', 'ignored_files', 'detached', 'stale_rebase'])
+
+export function worktreeOverrideRemovalRequest(inventory, row, projectId) {
+    if (inventory?.project_id !== projectId || row.removable !== false || row.activity_count > 0
+        || !present(row.override_receipt) || !Array.isArray(row.blockers) || !row.blockers.length
+        || row.blockers.some(code => !OVERRIDE_BLOCKERS.has(code))) return null
+    const identity = worktreeRemovalIdentity(inventory, row, projectId, row.blockers.includes('detached'))
+    return identity ? { ...identity, override_receipt: row.override_receipt } : null
 }
 
 const present = value => typeof value === 'string' && value.trim().length > 0
@@ -148,7 +159,7 @@ export function visibleWorktrees(entries, filter, search, sort, locale, selected
 export const WORKTREE_BLOCKERS = [
     'main', 'detached', 'locked', 'missing', 'ambiguous_path', 'tracked_changes',
     'untracked_files', 'ignored_files', 'submodules', 'operation_in_progress',
-    'active_agents', 'active_terminals', 'scheduled_work', 'service_data',
+    'active_agents', 'active_terminals', 'scheduled_work', 'service_data', 'stale_rebase',
 ]
 
 // A snapshot belongs to the current application store. Never persist chat titles

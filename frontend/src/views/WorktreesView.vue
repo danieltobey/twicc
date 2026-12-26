@@ -12,7 +12,7 @@ import { formatSize } from '../utils/formatSize.js'
 import { sessionRouteLocation } from '../utils/sessionRoute.js'
 import {
     worktreeCache, eligibleDependencyFolders, readStorageStream, storageMeasurement, validTimestamp, visibleWorktrees,
-    worktreeDisplayTime, worktreeIgnoredRemovalRequest, worktreeRemovalRequest, worktreeRepositories, worktreeStatus,
+    worktreeDisplayTime, worktreeIgnoredRemovalRequest, worktreeOverrideRemovalRequest, worktreeRemovalRequest, worktreeRepositories, worktreeStatus,
     worktreeWarningCodes, WORKTREE_BLOCKERS,
 } from '../utils/worktreeManagement.js'
 import HelpIconButton from '../components/help/HelpIconButton.vue'
@@ -82,6 +82,8 @@ const REMOVE_OUTCOMES = {
 const FOLDER_REASONS = new Set(['blocked', 'changed', 'unknown', 'protected'])
 const CLEAR_RESULTS = new Set(['cleared', 'blocked', 'changed', 'failed', 'partial'])
 const CLEANUP_LIMIT = 100
+const CHANGE_KINDS = new Set(['tracked', 'untracked', 'ignored'])
+const FILE_BLOCKERS = new Set(['tracked_changes', 'untracked_files', 'ignored_files'])
 
 const requestedId = computed(() => typeof route.query.project === 'string' ? route.query.project : '')
 const repositories = computed(() => worktreeRepositories(store.projects, requestedId.value))
@@ -163,13 +165,14 @@ const selectedEntries = computed(() => matchingRows.value.filter(({ row }) => se
 const selectedFolderCount = computed(() => selectedEntries.value.reduce((count, entry) => count + entry.eligible.length, 0))
 const canSelectAll = computed(() => rows.value.some(({ row }) => !selected.has(row.path)))
 const mutating = computed(() => !!operation.value)
-const ignoredRemovalCount = computed(() => confirmation.value?.kind === 'remove'
-    ? confirmation.value.entries.filter(entry => entry.ignoredRemoval).length : 0)
+const exceptionalEntries = computed(() => confirmation.value?.kind === 'remove'
+    ? confirmation.value.entries.filter(entry => entry.exceptionalRemoval) : [])
+const ignoredOnlyPreview = computed(() => exceptionalEntries.value.every(entry => entry.exceptionalRemoval.ignored_receipt))
 const removalRequests = computed(() => {
     const current = confirmation.value
     if (current?.kind !== 'remove') return []
-    return current.entries.flatMap(({ removal, ignoredRemoval }) => {
-        const request = removal ?? (current.includeIgnored ? ignoredRemoval : null)
+    return current.entries.flatMap(({ removal, exceptionalRemoval }) => {
+        const request = removal ?? (current.includeExceptions ? exceptionalRemoval : null)
         return request ? [request] : []
     })
 })
@@ -194,6 +197,11 @@ const clearTotals = computed(() => {
 
 function blockerLabel(code) {
     return t(WORKTREE_BLOCKERS.includes(code) ? `worktrees.manager.blocker.${code}` : 'worktrees.manager.blocker.unknown')
+}
+
+function removalBlockerLabel(entry, code) {
+    return entry.exceptionalRemoval && code === 'detached'
+        ? t('worktrees.manager.removal.detachedRetained') : blockerLabel(code)
 }
 
 function folderReason(folder) {
@@ -475,26 +483,31 @@ function currentPreview(request, revision) {
 function startRemoval(event) {
     if (!selectedEntries.value.length) return
     const removable = []
-    const ignoredOnly = []
+    const exceptional = []
     const blocked = []
     for (const entry of selectedEntries.value) {
         if (entry.removal) removable.push(entry)
         else {
-            const ignoredRemoval = worktreeIgnoredRemovalRequest(inventory.value, entry.row, repositoryId.value)
-            if (ignoredRemoval) {
-                const ignoredSamples = [...new Set(entry.row.diagnostics?.changes?.flatMap(change =>
-                    change.kind === 'ignored' && typeof change.path === 'string' && change.path ? [change.path] : []))]
-                ignoredOnly.push({ ...entry, ignoredRemoval, ignoredSamples })
+            const exceptionalRemoval = worktreeIgnoredRemovalRequest(inventory.value, entry.row, repositoryId.value)
+                ?? worktreeOverrideRemovalRequest(inventory.value, entry.row, repositoryId.value)
+            if (exceptionalRemoval) {
+                const samples = new Map()
+                for (const change of entry.row.diagnostics?.changes ?? []) {
+                    if (!CHANGE_KINDS.has(change?.kind) || typeof change.path !== 'string' || !change.path) continue
+                    if (exceptionalRemoval.ignored_receipt && change.kind !== 'ignored') continue
+                    samples.set(folderKey(change.path, change.kind), change)
+                }
+                exceptional.push({ ...entry, exceptionalRemoval, changeSamples: [...samples.values()] })
             } else blocked.push(entry)
         }
     }
-    openConfirmation({ kind: 'remove', entries: removable.concat(ignoredOnly, blocked), includeIgnored: false }, event.currentTarget)
+    openConfirmation({ kind: 'remove', entries: removable.concat(exceptional, blocked), includeExceptions: false }, event.currentTarget)
 }
 
-function setIgnoredOptIn(checked) {
+function setExceptionOptIn(checked) {
     const current = confirmation.value
-    if (current?.kind !== 'remove' || current.submitted || operation.value || !ignoredRemovalCount.value) return
-    confirmation.value = { ...current, includeIgnored: checked === true }
+    if (current?.kind !== 'remove' || current.submitted || operation.value || !exceptionalEntries.value.length) return
+    confirmation.value = { ...current, includeExceptions: checked === true }
 }
 
 async function confirmRemoval({ entries, requests, revision }) {
@@ -933,15 +946,16 @@ onBeforeUnmount(() => {
                 <template v-else>
                     <p>{{ $t('worktrees.manager.removal.effect') }}</p>
                     <p role="status">{{ $t('worktrees.manager.removal.eligible', { count: n(removalRequests.length) }, removalRequests.length) }}</p>
-                    <template v-if="ignoredRemovalCount">
-                        <wa-callout id="worktree-ignored-loss" class="worktree-ignored-warning" variant="warning">
-                            {{ $t('worktrees.manager.removal.ignoredWarning') }}
+                    <template v-if="exceptionalEntries.length">
+                        <wa-callout id="worktree-removal-loss" class="worktree-removal-warning" variant="warning">
+                            {{ $t(ignoredOnlyPreview ? 'worktrees.manager.removal.ignoredWarning' : 'worktrees.manager.removal.exceptionWarning') }}
                         </wa-callout>
-                        <label class="worktree-ignored-opt-in">
-                            <input class="worktree-include-ignored" type="checkbox" :checked="confirmation.includeIgnored"
-                                aria-describedby="worktree-ignored-loss" :disabled="mutating || confirmation.submitted"
-                                @change="setIgnoredOptIn($event.target.checked)">
-                            <span>{{ $t('worktrees.manager.removal.includeIgnored', { count: n(ignoredRemovalCount) }, ignoredRemovalCount) }}</span>
+                        <label class="worktree-exception-opt-in">
+                            <input class="worktree-include-exceptions" type="checkbox" :checked="confirmation.includeExceptions"
+                                aria-describedby="worktree-removal-loss" :disabled="mutating || confirmation.submitted"
+                                @change="setExceptionOptIn($event.target.checked)">
+                            <span>{{ $t(ignoredOnlyPreview ? 'worktrees.manager.removal.includeIgnored' : 'worktrees.manager.removal.includeExceptions',
+                                { count: n(exceptionalEntries.length) }, exceptionalEntries.length) }}</span>
                         </label>
                     </template>
                 </template>
@@ -975,19 +989,24 @@ onBeforeUnmount(() => {
                                 </li>
                             </ul>
                         </template>
-                        <template v-else-if="entry.ignoredRemoval">
-                            <p><strong>{{ $t(confirmation.includeIgnored ? 'worktrees.manager.removal.ignoredIncluded' : 'worktrees.manager.removal.ignoredOptInRequired') }}</strong></p>
-                            <div class="worktree-ignored-sample">
-                                <p>{{ $t('worktrees.manager.removal.ignoredSamples') }}</p>
-                                <ul v-if="entry.ignoredSamples.length" class="worktree-ignored-sample-list">
-                                    <li v-for="path in entry.ignoredSamples" :key="path" class="worktree-ignored-sample-path"><code dir="ltr">{{ path }}</code></li>
+                        <template v-else-if="entry.exceptionalRemoval">
+                            <p class="worktree-exception-status"><strong>{{ $t(entry.exceptionalRemoval.ignored_receipt
+                                ? (confirmation.includeExceptions ? 'worktrees.manager.removal.ignoredIncluded' : 'worktrees.manager.removal.ignoredOptInRequired')
+                                : (confirmation.includeExceptions ? 'worktrees.manager.removal.exceptionIncluded' : 'worktrees.manager.removal.exceptionOptInRequired')) }}</strong></p>
+                            <div v-if="entry.changeSamples.length || entry.row.blockers.some(code => FILE_BLOCKERS.has(code))" class="worktree-change-sample">
+                                <p>{{ $t(entry.exceptionalRemoval.ignored_receipt ? 'worktrees.manager.removal.ignoredSamples' : 'worktrees.manager.removal.changeSamples') }}</p>
+                                <ul v-if="entry.changeSamples.length" class="worktree-change-sample-list">
+                                    <li v-for="change in entry.changeSamples" :key="folderKey(change.path, change.kind)" class="worktree-change-sample-path">
+                                        <span v-if="!entry.exceptionalRemoval.ignored_receipt" class="worktree-change-kind">{{ $t(`worktrees.manager.diagnostics.kind.${change.kind}`) }}</span>
+                                        <code dir="ltr">{{ change.path }}</code>
+                                    </li>
                                 </ul>
-                                <p v-else>{{ $t('worktrees.manager.removal.ignoredNoSamples') }}</p>
+                                <p v-else>{{ $t(entry.exceptionalRemoval.ignored_receipt ? 'worktrees.manager.removal.ignoredNoSamples' : 'worktrees.manager.removal.changeNoSamples') }}</p>
                             </div>
                         </template>
                         <p v-else><strong>{{ $t(entry.removal ? 'worktrees.manager.ready' : 'worktrees.manager.removal.result.blocked') }}</strong></p>
                         <ul v-if="confirmation.kind === 'remove' && entry.row.blockers?.length" class="worktree-preview-blockers">
-                            <li v-for="code in entry.warnings" :key="code">{{ blockerLabel(code) }}</li>
+                            <li v-for="code in entry.warnings" :key="code">{{ removalBlockerLabel(entry, code) }}</li>
                         </ul>
                         <p v-else-if="confirmation.kind === 'remove' && !entry.removal">{{ blockerLabel() }}</p>
                     </li>
@@ -1003,7 +1022,7 @@ onBeforeUnmount(() => {
             </wa-button>
             <wa-button v-else-if="confirmation?.kind === 'remove'" slot="footer" class="worktree-confirm-remove" variant="danger"
                 :loading="operation === 'remove'" :disabled="mutating || confirmation.submitted || !removalRequests.length" @click="confirmAction">
-                {{ $t(confirmation.includeIgnored ? 'worktrees.manager.removal.deleteAnywayCount' : 'worktrees.manager.removal.confirmCount',
+                {{ $t(confirmation.includeExceptions ? 'worktrees.manager.removal.deleteAnywayCount' : 'worktrees.manager.removal.confirmCount',
                     { count: n(removalRequests.length) }, removalRequests.length) }}
             </wa-button>
         </wa-dialog>
@@ -1247,6 +1266,9 @@ onBeforeUnmount(() => {
     font-size: var(--wa-font-size-m);
 }
 .worktree-details-toggle {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
     display: flex;
     gap: var(--wa-space-xs);
     align-items: baseline;
@@ -1396,7 +1418,7 @@ onBeforeUnmount(() => {
 .worktree-preview-blockers > li {
     display: list-item;
 }
-.worktree-ignored-opt-in {
+.worktree-exception-opt-in {
     display: flex;
     align-items: start;
     gap: var(--wa-space-xs);
@@ -1404,26 +1426,30 @@ onBeforeUnmount(() => {
     padding-block: var(--wa-space-2xs);
     cursor: pointer;
 }
-.worktree-include-ignored {
+.worktree-include-exceptions {
     flex: none;
     inline-size: 1rem;
     block-size: 1rem;
     margin-block-start: .25em;
     accent-color: var(--wa-color-danger-fill-loud);
 }
-.worktree-ignored-sample {
+.worktree-change-sample {
     font-size: var(--wa-font-size-s);
 }
-.worktree-ignored-sample p {
+.worktree-change-sample p {
     margin-block-end: var(--wa-space-2xs);
 }
-.worktrees-preview-list .worktree-ignored-sample-list {
+.worktrees-preview-list .worktree-change-sample-list {
     margin-block-end: var(--wa-space-xs);
     padding-inline-start: var(--wa-space-m);
     list-style: disc;
 }
-.worktree-ignored-sample-list > .worktree-ignored-sample-path {
+.worktree-change-sample-list > .worktree-change-sample-path {
     display: list-item;
+}
+.worktree-change-kind {
+    color: var(--wa-color-text-quiet);
+    margin-inline-end: var(--wa-space-xs);
 }
 .worktree-confirm-remove::part(label) {
     white-space: normal;

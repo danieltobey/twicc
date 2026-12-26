@@ -275,6 +275,7 @@ def _build_rows(inventory, db_rows, agents, terminal_status):
         result.append({
             'path': wt.path, 'branch': wt.branch, 'commit': wt.commit, 'identity': wt.identity,
             'is_main': wt.main, 'detached': wt.detached, 'locked': wt.locked,
+            'override_receipt': wt.override_receipt if tuple(blockers) == wt.blockers else None,
             'ignored_receipt': wt.ignored_receipt if blockers == ['ignored_files'] else None,
             'removable': not blockers, 'blockers': list(dict.fromkeys(blockers)),
             'project_id': project.id if project else None, 'project_name': project.name if project else None,
@@ -387,11 +388,14 @@ async def remove_view(request):
         data = orjson.loads(request.body)
     except orjson.JSONDecodeError:
         return _error('invalid_request', 400)
-    fields = ('project_id', 'path', 'branch', 'commit', 'common_dir', 'identity')
-    if (not isinstance(data, dict) or not all(isinstance(data.get(k), str) and data[k]
-                                             and '\0' not in data[k] for k in fields)
-            or ('ignored_receipt' in data and (not isinstance(data['ignored_receipt'], str)
-                                               or len(data['ignored_receipt']) != 64))
+    if not isinstance(data, dict):
+        return _error('invalid_request', 400)
+    fields = ('project_id', 'path', 'commit', 'common_dir', 'identity')
+    if 'override_receipt' not in data or 'branch' not in data or data['branch'] is not None:
+        fields += ('branch',)
+    receipts = [data[key] for key in ('ignored_receipt', 'override_receipt') if key in data]
+    if (not all(isinstance(data.get(k), str) and data[k] and '\0' not in data[k] for k in fields)
+            or len(receipts) > 1 or any(not isinstance(value, str) or len(value) != 64 for value in receipts)
             or not os.path.isabs(data['path']) or not os.path.isabs(data['common_dir'])):
         return _error('invalid_request', 400)
     # A disconnected client must not release the reservation while Git is
@@ -426,7 +430,11 @@ async def _remove_operation(data):
                 any(row[key] != data[key] for key in ('branch', 'commit', 'identity'))):
             raise WorktreeGitError('worktree_changed')
         options = {}
-        if 'ignored_receipt' in data:
+        if 'override_receipt' in data:
+            if row['override_receipt'] != data['override_receipt']:
+                raise WorktreeGitError('worktree_changed')
+            options['override_receipt'] = data['override_receipt']
+        elif 'ignored_receipt' in data:
             if row['blockers'] != ['ignored_files'] or row['ignored_receipt'] != data['ignored_receipt']:
                 raise WorktreeGitError('worktree_changed')
             options['ignored_receipt'] = data['ignored_receipt']

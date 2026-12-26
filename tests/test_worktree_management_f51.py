@@ -649,3 +649,100 @@ async def test_final_git_check_rejects_late_ignored_path_beyond_samples(environm
     assert (e.target / "zzz.local").is_file()
     await e.linked.arefresh_from_db()
     assert e.linked.worktree_removed_at is None
+
+
+async def override_preview(e):
+    preview = await snapshot(e.first, e.root.pk)
+    row = find(preview, e.target)
+    assert row["override_receipt"] and not row["ignored_receipt"] and not row["removable"], row
+    return selected(preview, e.root, e.target) | {"batch_item": True, "override_receipt": row["override_receipt"]}
+
+
+@pytest.mark.parametrize("kind", ["tracked", "staged", "untracked", "detached", "detached_dirty"])
+async def test_confirm_specific_worktree_losses(environment, kind):
+    e = environment
+    if kind.startswith("detached"):
+        git(e.target, "switch", "--detach")
+    if kind in ("tracked", "staged"):
+        (e.target / "keep.txt").write_text("local edit")
+        if kind == "staged":
+            git(e.target, "add", "keep.txt")
+    if kind in ("untracked", "detached_dirty"):
+        (e.target / "only here").write_text("local data")
+    (e.target / "ignored.local").write_text("ignored")
+    request = await override_preview(e)
+    ordinary = {k: v for k, v in request.items() if k != "override_receipt"}
+    assert (await confirm(e.first, ordinary)).status_code in (400, 409)
+    assert (await confirm(e.first, request | {"ignored_receipt": "0" * 64})).status_code == 400
+    assert (await confirm(e.first, request | {"override_receipt": "0" * 64})).status_code == 409
+    assert e.target.is_dir()
+    assert (await confirm(e.first, request)).json() == {"removed": True}
+    assert not e.target.exists() and e.external.exists()
+    assert git(e.repo, "rev-parse", "topic").stdout.strip() == request["commit"]
+    await e.visible.arefresh_from_db()
+
+
+async def test_detached_branch_retention_rechecked(environment):
+    e = environment
+    git(e.target, "switch", "--detach")
+    git(e.target, "commit", "--allow-empty", "-m", "unique")
+    assert not find(await snapshot(e.first, e.root.pk), e.target)["override_receipt"]
+    git(e.target, "branch", "rescue")
+    request = await override_preview(e)
+    git(e.target, "branch", "-D", "rescue")
+    assert (await confirm(e.first, request)).status_code == 409
+    assert e.target.is_dir()
+
+
+@pytest.mark.parametrize("change", ["rewrite", "session", "lock", "rebase", "unresolved"])
+async def test_override_rechecks_other_guards(environment, monkeypatch, change):
+    from pathlib import Path
+    from twicc.agent.states import AgentState
+    from twicc.core.enums import Provider
+
+    e = environment
+    (e.target / "keep.txt").write_text("edit")
+    request = await override_preview(e)
+    if change == "rewrite":
+        (e.target / "keep.txt").write_text("more")
+    elif change == "session":
+        manager = e.registry.get(Provider.CLAUDE_CODE)
+        agent = SimpleNamespace(session_id=e.hidden.pk, state=AgentState.ASSISTANT_TURN,
+                                cwd=str(e.target), _work_dirs=())
+        monkeypatch.setitem(manager._agents, e.hidden.pk, agent)
+    elif change == "lock":
+        git(e.repo, "worktree", "lock", str(e.target))
+    elif change == "rebase":
+        (Path(git(e.target, "rev-parse", "--absolute-git-dir").stdout.strip()) / "REBASE_HEAD").write_text(request["commit"])
+    else:
+        blob = git(e.target, "rev-parse", "HEAD:keep.txt").stdout.strip()
+        subprocess.run(["git", "-C", str(e.target), "update-index", "--index-info"], check=True,
+                       input=f"0 {'0'*len(blob)}\tkeep.txt\n100644 {blob} 2\tkeep.txt\n", text=True, timeout=5)
+    assert (await confirm(e.first, request)).status_code == 409
+    if change != "rewrite":
+        assert not find(await snapshot(e.first, e.root.pk), e.target)["override_receipt"]
+    assert e.target.is_dir()
+
+
+async def test_finished_rebase_with_residual_marker(environment):
+    from pathlib import Path
+
+    e = environment
+    for directory, text in [(e.target, "topic"), (e.repo, "main")]:
+        (directory / "keep.txt").write_text(text)
+        git(directory, "commit", "-am", text)
+    with pytest.raises(subprocess.CalledProcessError):
+        git(e.target, "rebase", "main")
+    git_dir = Path(git(e.target, "rev-parse", "--absolute-git-dir").stdout.strip())
+    assert (git_dir / "REBASE_HEAD").is_file()
+    assert not find(await snapshot(e.first, e.root.pk), e.target)["override_receipt"]
+    (e.target / "keep.txt").write_text("resolved")
+    git(e.target, "add", "keep.txt")
+    git(e.target, "-c", "core.editor=true", "rebase", "--continue")
+    if not (git_dir / "REBASE_HEAD").exists():
+        pytest.skip("Git cleared its residual rebase marker")
+    row = find(await snapshot(e.first, e.root.pk), e.target)
+    assert row["blockers"] == ["stale_rebase"], row
+    request = await override_preview(e)
+    assert (await confirm(e.first, request)).json() == {"removed": True}
+    assert git(e.repo, "rev-parse", "topic").stdout.strip() == request["commit"]

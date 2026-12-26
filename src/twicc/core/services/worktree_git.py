@@ -24,7 +24,7 @@ _REPOSITORY_ENV = (
 _OPERATION_MARKERS = (
     "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "SQUASH_MSG",
     "rebase-apply", "rebase-merge", "sequencer", "BISECT_START",
-    "index.lock", "HEAD.lock",
+    "index.lock", "HEAD.lock", "AUTO_MERGE", "MERGE_AUTOSTASH",
 )
 _SAMPLE_CATEGORIES = ("local_dev_data", "unknown", "generated")
 _CHANGE_BLOCKERS = {"tracked": "tracked_changes", "untracked": "untracked_files", "ignored": "ignored_files"}
@@ -64,6 +64,7 @@ class GitWorktree(NamedTuple):
     identity: str | None = None
     diagnostics: dict | None = None
     ignored_receipt: str | None = None
+    override_receipt: str | None = None
 
 
 class GitWorktreeInventory(NamedTuple):
@@ -265,7 +266,27 @@ def _sample_category(parts: list[bytes]) -> str:
     return "unknown"
 
 
-def _status_blockers(row: GitWorktree, git_dir: str, status: bytes) -> tuple[tuple[str, ...], dict | None]:
+def _finished_rebase(row: GitWorktree, git_dir: str, deadline: float | None) -> bytes | None:
+    """Recognize the residual pseudo-ref left by a completed conflict resolution."""
+    if not row.branch or not row.commit:
+        return None
+    marker = os.path.join(git_dir, "REBASE_HEAD")
+    info = os.lstat(marker)
+    try:
+        log = os.lstat(os.path.join(git_dir, "logs", "HEAD"))
+    except FileNotFoundError:
+        return None
+    if (not stat.S_ISREG(info.st_mode) or not stat.S_ISREG(log.st_mode)
+            or info.st_ctime_ns >= log.st_mtime_ns):
+        return None
+    old = _run_git(row.path, ["rev-parse", "--verify", "REBASE_HEAD^{commit}"], deadline=deadline).strip()
+    original = _run_git(row.path, ["rev-parse", "--verify", "ORIG_HEAD^{commit}"], deadline=deadline).strip()
+    latest = _run_git(row.path, ["reflog", "show", "-1", "--format=%H %gs", "HEAD"], deadline=deadline)
+    expected = os.fsencode(f"{row.commit} rebase (finish): returning to refs/heads/{row.branch}\n")
+    return old if old and old == original and latest == expected else None
+
+
+def _status_blockers(row: GitWorktree, git_dir: str, status: bytes, *, finished=False) -> tuple[tuple[str, ...], dict | None]:
     blockers = set()
     samples = {}
     has_more = False
@@ -307,12 +328,14 @@ def _status_blockers(row: GitWorktree, git_dir: str, status: bytes) -> tuple[tup
             group.append({"kind": kind, "path": display_path, "category": category})
     if commit is None or branch is None:
         failure = ("status", "invalid_output")
-    elif not failure and (branch != row.branch or commit != row.commit):
+    elif not failure and (branch != ("(detached)" if row.detached else row.branch) or commit != row.commit):
         failure = ("status", "checkout_changed")
     if failure:
         blockers.add("unknown_safety")
     markers = _operation_markers(git_dir)
-    if markers:
+    if finished and markers == ("REBASE_HEAD",):
+        blockers.add("stale_rebase")
+    elif markers or finished:
         blockers.add("operation_in_progress")
     changes = [
         sample for category in _SAMPLE_CATEGORIES for kind in _CHANGE_BLOCKERS
@@ -343,16 +366,25 @@ def _file_blockers(
     row: GitWorktree, git_dir: str, identity: str, *, deadline: float | None = None,
 ) -> tuple[tuple[str, ...], dict | None, str | None]:
     markers = _operation_markers(git_dir)
-    if markers:
+    finished = _finished_rebase(row, git_dir, deadline) if markers == ("REBASE_HEAD",) else None
+    if markers and not finished:
         return (*row.blockers, "operation_in_progress"), _diagnostics(markers=markers), None
-    if row.blockers:
+    if row.blockers and row.blockers != ("detached",):
         return row.blockers, None, None
+    if row.detached:
+        retained = _run_git(row.path, [
+            "for-each-ref", "--count=1", f"--contains={row.commit}", "--format=%(refname)", "refs/heads/",
+        ], deadline=deadline)
+        if not retained.startswith(b"refs/heads/"):
+            return (*row.blockers, "unknown_safety"), None, None
 
     # Ordinary status can hide changes behind assume-unchanged or skip-worktree.
     # Git also requires force for submodules, even if their contents are clean.
     index = _run_git(row.path, ["ls-files", "--stage", "-v", "-z"], deadline=deadline, stage="index")
     blockers = set()
     for entry in index.split(b"\0"):
+        if entry and not entry.partition(b"\t")[0].endswith(b" 0"):
+            blockers.add("unknown_safety")
         if entry[2:9] == b"160000 ":
             blockers.add("submodules")
         if entry[:1].islower() or entry.startswith(b"S "):
@@ -375,12 +407,33 @@ def _file_blockers(
         "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal", "--ignored=matching",
         "--ignore-submodules=none", "--no-renames",
     ], deadline=deadline, stage="status")
-    blockers, diagnostics = _status_blockers(row, git_dir, status)
+    blockers, diagnostics = _status_blockers(row, git_dir, status, finished=bool(finished))
+    blockers = (*row.blockers, *blockers)
     # Bind the decision to every Git-reported path, including names omitted
     # from the preview. Git can group a whole ignored directory into one record.
     receipt = None
     if blockers == ("ignored_files",):
         receipt = hashlib.sha256(identity.encode() + os.fsencode(row.path) + b"\0" + status).hexdigest()
+    elif blockers and set(blockers) <= {"tracked_changes", "untracked_files", "ignored_files", "detached", "stale_rebase"}:
+        # Porcelain reports identical status codes for consecutive edits. Bind
+        # tracked and untracked entries to their metadata as well as the index.
+        digest = hashlib.sha256(identity.encode() + os.fsencode(row.path) + b"\0" + status)
+        digest.update(index)
+        digest.update(finished or b"")
+        for record in status.split(b"\0"):
+            if not record.startswith((b"1 ", b"? ")):
+                continue
+            path = record.split(b" ", 8)[-1] if record.startswith(b"1 ") else record[2:]
+            if deadline is not None and monotonic() >= deadline:
+                raise WorktreeGitError("inventory_failed")
+            try:
+                info = os.lstat(os.path.join(os.fsencode(row.path), path.rstrip(b"/")))
+            except FileNotFoundError:
+                digest.update(b"missing")
+            else:
+                digest.update(repr((info.st_dev, info.st_ino, info.st_mode, info.st_size,
+                                    info.st_mtime_ns, info.st_ctime_ns)).encode())
+        receipt = digest.hexdigest()
     return blockers, diagnostics, receipt
 
 
@@ -424,7 +477,10 @@ def _inspect(
             return row._replace(
                 blockers=("ambiguous_path",), diagnostics=_diagnostics(failure=("filesystem", "checkout_changed")),
             )
-        return row._replace(blockers=blockers, diagnostics=diagnostics, identity=identity, ignored_receipt=receipt)
+        ignored_only = blockers == ("ignored_files",)
+        return row._replace(blockers=blockers, diagnostics=diagnostics, identity=identity,
+                            ignored_receipt=receipt if ignored_only else None,
+                            override_receipt=None if ignored_only else receipt)
     except (FileNotFoundError, NotADirectoryError):
         return row._replace(blockers=tuple(dict.fromkeys((*row.blockers, "missing"))))
     except OSError as exc:
@@ -450,8 +506,8 @@ def list_git_worktrees(repo_root: str, *, check_files: bool = True, only_path: s
 
 
 def remove_git_worktree(
-    repo_root: str, *, path: str, branch: str, commit: str, common_dir: str, identity: str,
-    ignored_receipt: str | None = None,
+    repo_root: str, *, path: str, branch: str | None, commit: str, common_dir: str, identity: str,
+    ignored_receipt: str | None = None, override_receipt: str | None = None,
 ) -> GitWorktree:
     """Recheck and remove one checkout. Caller holds the runtime admission reservation."""
     if not isinstance(path, str) or not os.path.isabs(path) or "\0" in path or path != os.path.realpath(path):
@@ -469,9 +525,20 @@ def remove_git_worktree(
     if ignored_receipt is not None and ignored_receipt != verified.ignored_receipt:
         raise WorktreeGitError("worktree_changed")
     allowed = ("ignored_files",) if ignored_receipt is not None else ()
+    force = False
+    if override_receipt is not None:
+        if ignored_receipt is not None or override_receipt != verified.override_receipt:
+            raise WorktreeGitError("worktree_changed")
+        allowed = verified.blockers
+        force = bool({"tracked_changes", "untracked_files"}.intersection(allowed))
     if verified.blockers != allowed or verified.identity is None:
         raise WorktreeGitError(
             "blocked", blockers=verified.blockers or ("unknown_safety",), diagnostics=verified.diagnostics,
         )
-    _run_git(inventory.main_path, ["worktree", "remove", "--", path], remove=True)
+    # Never retry or escalate on failure. In particular two force flags
+    # would bypass a lock acquired since inspection.
+    args = ["worktree", "remove"]
+    if force:
+        args.append("--force")
+    _run_git(inventory.main_path, [*args, "--", path], remove=True)
     return verified

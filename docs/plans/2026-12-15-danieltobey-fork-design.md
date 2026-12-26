@@ -1409,13 +1409,13 @@ to see which copies are still in use and remove finished ones deliberately.
    exact path and branch, explain that the directory is removed and the
    branch, commits and chat history remain, and require explicit confirmation.
    Mention that external editors and tools may still be using the directory.
-3. Block the main checkout, detached, locked, missing or ambiguous paths,
+3. Subject to Q37 below, block the main checkout, detached, locked, missing or ambiguous paths,
    changed or untracked files, unconfirmed ignored files, submodules, Git operations in progress,
    active agents, terminals, scheduled work and known service data. Include
    hidden activity in safety checks. Unknown safety status blocks removal.
 4. Recheck repository, registration, branch, commit, files and use immediately
    before removal. Prevent new TwiCC work starting there during removal.
-   Use Git's normal worktree removal only. Never force, prune, delete branches,
+   Use ordinary Git removal except for Q37. Never prune, delete branches,
    stop processes or remove recursively as a fallback. Refresh after success,
    failure or timeout. Retain history and flag missing checkouts so resuming
    cannot silently create an empty replacement folder.
@@ -1533,13 +1533,20 @@ This revision supersedes the earlier scan and discussion rules.
    settings, provider data and transcripts. Ignored status alone never
    authorizes cleanup. Keep whole removal subject to all existing
    F51 guards except for the following explicit ignored-file decision.
-   **Delete anyway** (Q36) is available only when ignored files are the
-   sole blocker. Keep ordinary removal unchanged. In the removal preview
+   **Delete anyway** (Q36, extended by Q37) covers ignored files, tracked edits,
+   untracked files, detached HEAD retained by a local branch, and a lone
+   REBASE_HEAD with evidence of a completed rebase. Show each risk and sample changed paths.
+   Wrap long names and detached IDs within the checkout column on narrow screens.
+   Keep detached commits without a surviving local
+   branch, unresolved conflicts, active operations and all other blockers
+   protected. Revalidate the decision and checkout before deletion.
+   Use a single Git --force only for confirmed tracked or untracked changes.
+   Verify on disposable repositories and matched desktop and mobile views. Keep ordinary removal unchanged. In the removal preview
    show affected checkouts and ignored path samples, flag incomplete lists,
    warn of permanent loss including local configuration and databases.
    Require separate affirmative opt-in, initially off on every preview,
    and a counted final Delete anyway confirmation. Recheck the checkout,
-   ignored path list and all other guards per item. Never bypass Git checks.
+   ignored path list and all other guards per item. Never bypass other checks.
    Test mixed batches, cancellation, stale paths, active work and retained
    branches on disposable checkouts. No new setting.
 5. For each cleanup, verify the registration, checkout, folder identities
@@ -1567,6 +1574,17 @@ nested registrations, operation markers and late ignored paths beyond the sample
 The receipt covers Git-reported paths, including collapsed directories, without
 checking file contents inside them. Chromium desktop and 360px touch tests
 with simulated services verified cancellation, mixed selections and stale results.
+
+Q37 desktop and 360px Chromium fixtures verified mixed selection, cancellation,
+explicit consent, blocked rows and per-path results. Long detached IDs wrap
+without widening the mobile viewport.
+
+Q37 verification used disposable repositories with staged and unstaged
+changes, untracked files, retained and unique detached commits, branch loss,
+a same-path edit after preview, hidden activity, locks and an actual conflicted
+rebase through completion. The exceptional preview checks Git status, the
+index and file metadata for reported edits and untracked paths. It cannot
+detect all changes within collapsed directories or prevent external writers.
 
 Q35 verification used a disposable eight-checkout batch. Four clean
 checkouts were removed, while an ignored file, an untracked file, a lock
@@ -1864,9 +1882,10 @@ renumbered or reused (Daniel's rule, 2026-12-15).
   Show exact paths, estimated sizes and blockers for every selected checkout.
   Confirm only the eligible subset with an explicit count, recheck each checkout
   before removal, preserve branches and chats and report per-row outcomes.
-  Keep active use, changes, unconfirmed ignored files and other safety checks blocking
+  Keep active use, unconfirmed changes, unconfirmed ignored files and other safety checks blocking
   whole removal. Verify mixed selection, cancellation, stale results, filters,
   retained files and zero automatic deletions with disposable Git fixtures.
   No new setting. Batch removal approved.
 
+- ~~Q37~~ Approved expanding Delete anyway to local changes, retained detached commits and verified stale rebase markers. No real removals authorized.
 - ~~Q36~~ Approved Delete anyway for ignored-only worktrees with an explicit loss warning. Supersedes Q28 and Q35 for this exception only.
