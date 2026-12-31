@@ -856,7 +856,7 @@ Permission prompts should explain the effect of the requested action in plain la
 so Daniel can decide whether to approve it.
 
 1. For both Claude and Codex, show the active agent's explanation above the action
-   details in the permission prompt. Use at most two sentences. For a shell command,
+   details in the permission prompt. Use at most two sentences for plain previews. For a shell command,
    explain what it does and mention any material side effect apparent to the agent.
 2. Have the active agent supply the explanation when it requests the action. Use the
    provider's description or justification field when it carries agent-written text.
@@ -905,7 +905,7 @@ The fallback applies to items 2 and 4 above.
    command body is available. Keep arbitrary scripts and dynamic expressions
    inert. Do not copy credentials or opaque argument blobs into summaries.
 3. Preserve the exact request details, editing and approval controls. Keep
-   the existing two-sentence limit, no new setting and no additional model
+   the two-sentence limit for plain previews, no new setting and no additional model
    calls. Show the request immediately.
 
 Verify both providers with and without supplied text, including blank
@@ -954,6 +954,22 @@ explanation. Identify generated summaries and provider/tool text truthfully;
 discard supplied descriptions while editing. Preserve all action details and
 approval controls. Verify isolated provider runtimes, retries, concurrent sends,
 resume and permission modes; real-model adherence remains a separate check.
+
+#### F41 revision — Markdown in permission requests (requested 2026-12-31)
+
+1. Format supplied Claude and Codex tool explanations with Markdown, including
+   emphasis, inline and fenced code, lists and line breaks. Preserve complete
+   formatted explanations when the two-sentence preview would break them.
+   Render MCP messages, tool descriptions and automatic review rationales in full.
+2. Keep generated summaries, exact action data and edited inputs literal.
+   Disable raw HTML, active links, image loading and embedded content.
+   Keep source labels and approval controls. Bound long explanations and scroll action details separately from the approval buttons. No new setting.
+3. Verify both providers on desktop and touch, including long text,
+   inert markup, generated fallback and unchanged approval payloads.
+
+Verified with isolated Claude and Codex Chromium fixtures at desktop and
+360px touch widths. Checked formatted content, inert markup, scrolling,
+exact commands, edited input and simulated approval responses.
 
 ### F42. Live agent and tool activity in the chat indicator *(fork)* — approved and implemented 2026-12-16
 

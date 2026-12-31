@@ -6,6 +6,7 @@ import AppTooltip from '../../../../ui/AppTooltip.vue'
 import { canStealFocus } from '../../../../../utils/focusGuard'
 import { usePendingRequestSubmitShortcut } from '../../../../../composables/usePendingRequestSubmitShortcut'
 import PermissionExplanation from '../shared/PermissionExplanation.vue'
+import PermissionMarkdown from '../shared/PermissionMarkdown.vue'
 import { permissionSummaryText } from '../../../../../utils/permissionExplanation'
 
 const props = defineProps({
@@ -25,7 +26,7 @@ const approveAlwaysId = useId()
 // Wire params: McpServerElicitationRequestParams (mode=form, approval-tagged).
 const input = computed(() => props.pendingRequest.tool_input || {})
 const serverName = computed(() => input.value.serverName || t('session.approval.unknownServer'))
-const message = computed(() => input.value.message || '')
+const message = computed(() => typeof input.value.message === 'string' ? input.value.message : '')
 const meta = computed(() => {
     const m = input.value._meta
     return (m && typeof m === 'object') ? m : {}
@@ -43,10 +44,10 @@ const canPersistAlways = computed(() => persistOptions.value.includes('always'))
 const hasApproveMenu = computed(() => canPersistSession.value || canPersistAlways.value)
 
 const toolTitle = computed(() => meta.value.tool_title)
-const toolDescription = computed(() => meta.value.tool_description)
+const toolDescription = computed(() => typeof meta.value.tool_description === 'string' ? meta.value.tool_description.trim() : '')
 const suppliedExplanation = computed(() =>
     (typeof input.value.reason === 'string' && input.value.reason.trim()) ||
-    (typeof toolDescription.value === 'string' && toolDescription.value.trim()) || '',
+    toolDescription.value,
 )
 const explanation = computed(() => suppliedExplanation.value ||
     permissionSummaryText(t, { provider: 'codex', tool: 'mcpToolCall', input: input.value }))
@@ -101,8 +102,8 @@ usePendingRequestSubmitShortcut((e) => {
 
 <template>
     <div v-scroll-shadow class="mcp-approval-body">
-        <div class="codex-pending-section">
-            <PermissionExplanation :text="explanation" :generated="!suppliedExplanation" />
+        <div v-scroll-shadow class="codex-pending-section">
+            <PermissionExplanation :text="explanation" :generated="!suppliedExplanation" :concise="suppliedExplanation !== toolDescription" />
             <div class="codex-pending-summary">
                 <span class="codex-summary-label">{{ $t('session.approval.mcpToolCall') }}</span>
                 <wa-badge variant="neutral">
@@ -110,9 +111,9 @@ usePendingRequestSubmitShortcut((e) => {
                 </wa-badge>
             </div>
             <div v-if="message" class="codex-pending-reason">
-                <span>{{ message }}</span>
+                <PermissionMarkdown :source="message" />
             </div>
-            <div v-if="toolDescription" class="mcp-description">{{ toolDescription }}</div>
+            <PermissionMarkdown v-if="toolDescription && toolDescription !== suppliedExplanation" class="mcp-description" :source="toolDescription" />
 
             <ul v-if="paramsDisplay.length" class="mcp-param-list">
                 <li v-for="(param, idx) in paramsDisplay" :key="idx" class="mcp-param-row">
@@ -199,6 +200,8 @@ usePendingRequestSubmitShortcut((e) => {
 }
 
 .codex-pending-section {
+    min-height: 6rem;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: var(--wa-space-xs);
@@ -276,6 +279,7 @@ usePendingRequestSubmitShortcut((e) => {
 }
 
 .codex-pending-actions {
+    flex-shrink: 0;
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;

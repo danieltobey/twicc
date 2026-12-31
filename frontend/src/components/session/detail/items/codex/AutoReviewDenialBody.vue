@@ -6,6 +6,7 @@ import AppTooltip from '../../../../ui/AppTooltip.vue'
 import { usePendingRequestSubmitShortcut } from '../../../../../composables/usePendingRequestSubmitShortcut'
 import { canStealFocus } from '../../../../../utils/focusGuard'
 import PermissionExplanation from '../shared/PermissionExplanation.vue'
+import PermissionMarkdown from '../shared/PermissionMarkdown.vue'
 import { permissionSummaryText } from '../../../../../utils/permissionExplanation'
 
 const props = defineProps({
@@ -82,7 +83,7 @@ usePendingRequestSubmitShortcut((event) => {
 
 <template>
     <div v-scroll-shadow class="auto-review-denial-body">
-        <div class="denial-section">
+        <div v-scroll-shadow class="denial-section">
             <PermissionExplanation :text="explanation" generated />
             <div class="denial-summary">
                 <span class="summary-label">{{ $t('session.autoReview.denied') }}</span>
@@ -94,7 +95,7 @@ usePendingRequestSubmitShortcut((event) => {
 
             <div v-if="input.rationale" class="rationale">
                 <wa-icon name="shield-halved" variant="classic"></wa-icon>
-                <span>{{ input.rationale }}</span>
+                <PermissionMarkdown :source="input.rationale" />
             </div>
 
             <div v-if="commandText" class="detail-row">
@@ -174,6 +175,8 @@ usePendingRequestSubmitShortcut((event) => {
 }
 
 .denial-section {
+    min-height: 6rem;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: var(--wa-space-xs);
@@ -233,6 +236,7 @@ pre {
 }
 
 .denial-actions {
+    flex-shrink: 0;
     display: flex;
     justify-content: flex-end;
     flex-wrap: wrap;

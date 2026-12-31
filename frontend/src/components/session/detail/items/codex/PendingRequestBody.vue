@@ -281,7 +281,7 @@ onBeforeUnmount(() => {
             :session-id="sessionId"
             @submit="emit('submit', $event)"
         />
-        <template v-else>
+        <div v-else v-scroll-shadow class="codex-approval-details">
             <PermissionExplanation :text="explanation" :generated="!reason.trim()" />
             <!-- commandExecution rich body (also the apply_patch-via-shell fallback) -->
             <template v-if="showCommandBody">
@@ -429,108 +429,108 @@ onBeforeUnmount(() => {
                 <div class="codex-pending-section"><em>{{ $t('session.approval.unknownTool', { tool: toolName }) }}</em></div>
             </template>
 
-            <!-- Shared action row. -->
-            <div class="codex-pending-actions">
+        </div>
+        <!-- Shared action row. -->
+        <div v-if="!selfContainedBody" class="codex-pending-actions">
+            <wa-button
+                :id="denyButtonId"
+                variant="danger"
+                appearance="outlined"
+                size="small"
+                :disabled="isResponding"
+                @click="handleDeny"
+            >
+                <wa-icon slot="start" name="xmark" variant="classic"></wa-icon>
+                {{ $t('session.approval.deny') }}
+            </wa-button>
+            <AppTooltip :for="denyButtonId">{{ $t('session.approval.denyHint') }}</AppTooltip>
+            <wa-button
+                v-if="supportsCancelTurn"
+                :id="cancelTurnButtonId"
+                variant="neutral"
+                appearance="outlined"
+                size="small"
+                :disabled="isResponding"
+                @click="handleCancelTurn"
+            >
+                <wa-icon slot="start" name="stop" variant="classic"></wa-icon>
+                {{ $t('session.approval.cancelTurn') }}
+            </wa-button>
+            <AppTooltip v-if="supportsCancelTurn" :for="cancelTurnButtonId">{{ $t('session.approval.cancelTurnHint') }}</AppTooltip>
+            <wa-button-group class="button-group--accent" :label="$t('session.approval.approve')">
                 <wa-button
-                    :id="denyButtonId"
-                    variant="danger"
-                    appearance="outlined"
+                    :id="approveButtonId"
+                    ref="approveButtonRef"
+                    class="auto-focused"
+                    variant="brand"
                     size="small"
                     :disabled="isResponding"
-                    @click="handleDeny"
+                    @click="emitApprove('once')"
                 >
-                    <wa-icon slot="start" name="xmark" variant="classic"></wa-icon>
-                    {{ $t('session.approval.deny') }}
+                    <wa-icon slot="start" name="check" variant="classic"></wa-icon>
+                    {{ $t('session.approval.approve') }}
                 </wa-button>
-                <AppTooltip :for="denyButtonId">{{ $t('session.approval.denyHint') }}</AppTooltip>
-                <wa-button
-                    v-if="supportsCancelTurn"
-                    :id="cancelTurnButtonId"
-                    variant="neutral"
-                    appearance="outlined"
-                    size="small"
-                    :disabled="isResponding"
-                    @click="handleCancelTurn"
-                >
-                    <wa-icon slot="start" name="stop" variant="classic"></wa-icon>
-                    {{ $t('session.approval.cancelTurn') }}
-                </wa-button>
-                <AppTooltip v-if="supportsCancelTurn" :for="cancelTurnButtonId">{{ $t('session.approval.cancelTurnHint') }}</AppTooltip>
-                <wa-button-group class="button-group--accent" :label="$t('session.approval.approve')">
+                <AppTooltip :for="approveButtonId">{{ $t('session.approval.approveHint') }}</AppTooltip>
+                <wa-dropdown placement="top-end">
                     <wa-button
-                        :id="approveButtonId"
-                        ref="approveButtonRef"
-                        class="auto-focused"
+                        :id="approveMenuId"
+                        slot="trigger"
                         variant="brand"
                         size="small"
                         :disabled="isResponding"
-                        @click="emitApprove('once')"
                     >
-                        <wa-icon slot="start" name="check" variant="classic"></wa-icon>
-                        {{ $t('session.approval.approve') }}
+                        <wa-icon name="chevron-up" :label="$t('session.approval.moreOptions')" variant="classic"></wa-icon>
                     </wa-button>
-                    <AppTooltip :for="approveButtonId">{{ $t('session.approval.approveHint') }}</AppTooltip>
-                    <wa-dropdown placement="top-end">
-                        <wa-button
-                            :id="approveMenuId"
-                            slot="trigger"
-                            variant="brand"
-                            size="small"
-                            :disabled="isResponding"
+                    <AppTooltip :for="approveMenuId">{{ $t('session.approval.moreOptionsHint') }}</AppTooltip>
+
+                    <!-- command / file menu -->
+                    <template v-if="toolName === 'commandExecution' || toolName === 'fileChange'">
+                        <wa-dropdown-item :id="approveOnceId" @click="emitApprove('once')">
+                            <wa-icon slot="icon" name="check" variant="classic"></wa-icon>
+                            {{ $t('session.approval.once') }}
+                        </wa-dropdown-item>
+                        <AppTooltip placement="left" :for="approveOnceId">{{ $t('session.approval.onceHint') }}</AppTooltip>
+                        <wa-dropdown-item :id="approveForSessionId" @click="emitApprove('forSession')">
+                            <wa-icon slot="icon" name="rotate" variant="classic"></wa-icon>
+                            {{ $t('session.approval.forSession') }}
+                        </wa-dropdown-item>
+                        <AppTooltip placement="left" :for="approveForSessionId">{{ $t('session.approval.sessionHint') }}</AppTooltip>
+                        <wa-dropdown-item
+                            v-if="toolName === 'commandExecution' && proposedExecpolicyAmendment"
+                            :id="approveAddAllowRuleId"
+                            @click="emitApprove('addAllowRule')"
                         >
-                            <wa-icon name="chevron-up" :label="$t('session.approval.moreOptions')" variant="classic"></wa-icon>
-                        </wa-button>
-                        <AppTooltip :for="approveMenuId">{{ $t('session.approval.moreOptionsHint') }}</AppTooltip>
+                            <wa-icon slot="icon" name="plus" variant="classic"></wa-icon>
+                            {{ $t('session.approval.addAllowRule') }}
+                        </wa-dropdown-item>
+                        <AppTooltip v-if="toolName === 'commandExecution' && proposedExecpolicyAmendment" placement="left" :for="approveAddAllowRuleId">{{ $t('session.approval.addAllowRuleHint') }}</AppTooltip>
+                        <wa-dropdown-item
+                            v-if="toolName === 'commandExecution' && proposedNetworkPolicyAmendments"
+                            :id="approveAllowNetworkId"
+                            @click="emitApprove('allowNetwork')"
+                        >
+                            <wa-icon slot="icon" name="globe" variant="classic"></wa-icon>
+                            {{ $t('session.approval.allowNetwork') }}
+                        </wa-dropdown-item>
+                        <AppTooltip v-if="toolName === 'commandExecution' && proposedNetworkPolicyAmendments" placement="left" :for="approveAllowNetworkId">{{ $t('session.approval.allowNetworkHint') }}</AppTooltip>
+                    </template>
 
-                        <!-- command / file menu -->
-                        <template v-if="toolName === 'commandExecution' || toolName === 'fileChange'">
-                            <wa-dropdown-item :id="approveOnceId" @click="emitApprove('once')">
-                                <wa-icon slot="icon" name="check" variant="classic"></wa-icon>
-                                {{ $t('session.approval.once') }}
-                            </wa-dropdown-item>
-                            <AppTooltip placement="left" :for="approveOnceId">{{ $t('session.approval.onceHint') }}</AppTooltip>
-                            <wa-dropdown-item :id="approveForSessionId" @click="emitApprove('forSession')">
-                                <wa-icon slot="icon" name="rotate" variant="classic"></wa-icon>
-                                {{ $t('session.approval.forSession') }}
-                            </wa-dropdown-item>
-                            <AppTooltip placement="left" :for="approveForSessionId">{{ $t('session.approval.sessionHint') }}</AppTooltip>
-                            <wa-dropdown-item
-                                v-if="toolName === 'commandExecution' && proposedExecpolicyAmendment"
-                                :id="approveAddAllowRuleId"
-                                @click="emitApprove('addAllowRule')"
-                            >
-                                <wa-icon slot="icon" name="plus" variant="classic"></wa-icon>
-                                {{ $t('session.approval.addAllowRule') }}
-                            </wa-dropdown-item>
-                            <AppTooltip v-if="toolName === 'commandExecution' && proposedExecpolicyAmendment" placement="left" :for="approveAddAllowRuleId">{{ $t('session.approval.addAllowRuleHint') }}</AppTooltip>
-                            <wa-dropdown-item
-                                v-if="toolName === 'commandExecution' && proposedNetworkPolicyAmendments"
-                                :id="approveAllowNetworkId"
-                                @click="emitApprove('allowNetwork')"
-                            >
-                                <wa-icon slot="icon" name="globe" variant="classic"></wa-icon>
-                                {{ $t('session.approval.allowNetwork') }}
-                            </wa-dropdown-item>
-                            <AppTooltip v-if="toolName === 'commandExecution' && proposedNetworkPolicyAmendments" placement="left" :for="approveAllowNetworkId">{{ $t('session.approval.allowNetworkHint') }}</AppTooltip>
-                        </template>
-
-                        <!-- permissions menu -->
-                        <template v-else-if="toolName === 'permissions'">
-                            <wa-dropdown-item :id="approvePermsTurnId" @click="emitApprove('turn')">
-                                <wa-icon slot="icon" name="clock" variant="classic"></wa-icon>
-                                {{ $t('session.approval.forTurn') }}
-                            </wa-dropdown-item>
-                            <AppTooltip placement="left" :for="approvePermsTurnId">{{ $t('session.approval.permissionsTurnHint') }}</AppTooltip>
-                            <wa-dropdown-item :id="approvePermsSessionId" @click="emitApprove('session')">
-                                <wa-icon slot="icon" name="rotate" variant="classic"></wa-icon>
-                                {{ $t('session.approval.forSession') }}
-                            </wa-dropdown-item>
-                            <AppTooltip placement="left" :for="approvePermsSessionId">{{ $t('session.approval.permissionsSessionHint') }}</AppTooltip>
-                        </template>
-                    </wa-dropdown>
-                </wa-button-group>
-            </div>
-        </template>
+                    <!-- permissions menu -->
+                    <template v-else-if="toolName === 'permissions'">
+                        <wa-dropdown-item :id="approvePermsTurnId" @click="emitApprove('turn')">
+                            <wa-icon slot="icon" name="clock" variant="classic"></wa-icon>
+                            {{ $t('session.approval.forTurn') }}
+                        </wa-dropdown-item>
+                        <AppTooltip placement="left" :for="approvePermsTurnId">{{ $t('session.approval.permissionsTurnHint') }}</AppTooltip>
+                        <wa-dropdown-item :id="approvePermsSessionId" @click="emitApprove('session')">
+                            <wa-icon slot="icon" name="rotate" variant="classic"></wa-icon>
+                            {{ $t('session.approval.forSession') }}
+                        </wa-dropdown-item>
+                        <AppTooltip placement="left" :for="approvePermsSessionId">{{ $t('session.approval.permissionsSessionHint') }}</AppTooltip>
+                    </template>
+                </wa-dropdown>
+            </wa-button-group>
+        </div>
     </div>
 </template>
 
@@ -541,6 +541,14 @@ onBeforeUnmount(() => {
     gap: var(--wa-space-s);
     flex: 1;
     min-height: 0;
+    overflow-y: auto;
+}
+
+.codex-approval-details {
+    display: flex;
+    flex-direction: column;
+    gap: var(--wa-space-s);
+    min-height: 6rem;
     overflow-y: auto;
 }
 
@@ -665,6 +673,7 @@ onBeforeUnmount(() => {
 }
 
 .codex-pending-actions {
+    flex-shrink: 0;
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;

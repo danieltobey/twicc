@@ -1,19 +1,21 @@
 <script setup>
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { formatPermissionExplanation } from '../../../../../utils/permissionExplanation'
+import PermissionMarkdown from './PermissionMarkdown.vue'
 
-const props = defineProps({
+defineProps({
     text: { type: String, default: '' },
     generated: { type: Boolean, default: false },
+    concise: { type: Boolean, default: true },
 })
 const { t } = useI18n()
-
-const explanation = computed(() => props.generated ? props.text : formatPermissionExplanation(props.text))
 </script>
 
 <template>
-    <p v-if="explanation" class="permission-explanation"><strong>{{ t(generated ? 'session.approval.generatedSummary' : 'session.approval.providerExplanation') }}</strong> {{ explanation }}</p>
+    <div v-if="text?.trim()" class="permission-explanation">
+        <strong>{{ t(generated ? 'session.approval.generatedSummary' : 'session.approval.providerExplanation') }}</strong>
+        <span v-if="generated">{{ " " + text }}</span>
+        <PermissionMarkdown v-else :source="text" :concise="concise" />
+    </div>
 </template>
 
 <style scoped>
