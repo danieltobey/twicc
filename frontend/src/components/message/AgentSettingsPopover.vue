@@ -344,10 +344,13 @@ const { bodyMounted: presetsMenuMounted, mountBody: mountPresetsMenu } = useDefe
 // Gap kept between the popover and the viewport edges when its height is fitted.
 const VIEWPORT_MARGIN = 8
 
+const emit = defineEmits(['visibility-change'])
+
 function handleShow(e) {
     // Opened by its anchor before the idle mount: build the body now, before the first frame.
     mountBody()
     if (e.target !== popoverRef.value) return
+    emit('visibility-change', true)
     // Every opening starts with older models hidden and auto-select off.
     taskStore.resetTransientControls()
     const pop = popoverRef.value
@@ -409,6 +412,7 @@ function handleAfterHide(e) {
     // trigger ended up after the previous settings changes.
     if (e.target !== popoverRef.value) return
     // Nothing carries over to the next opening (nor to the Settings matrix).
+    emit('visibility-change', false)
     taskStore.resetTransientControls()
     const pop = popoverRef.value
     if (resizeTimer !== null) clearTimeout(resizeTimer)

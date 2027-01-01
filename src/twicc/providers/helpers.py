@@ -1461,10 +1461,26 @@ class BaseProviderHelpers:
         Browser boundaries opt into presentation metadata. CLI bootstrap callers
         retain the original plain-string shape.
         """
+        from twicc.core.models import ModelPrice
         from twicc.providers.model_discovery import discovered_models
 
+        # The price cache is optional during bootstrap. Index it once without
+        # loading the database or guessing between ambiguous provider IDs.
+        provider = getattr(self, "provider", None)
+        prices = (ModelPrice._prices_by_model or {}).get(provider.value, {}) if provider else {}
+        today = date.today()
+        rates = {}
+        for model_id, rows in prices.items():
+            key = self.extract_family_and_version(model_id)
+            if None in key:
+                continue
+            if key in rates:
+                rates[key] = None
+            else:
+                rates[key] = next((row for row in rows if row.effective_date <= today), None)
+
         entries: list[dict] = []
-        for mv in (*self.MODEL_VERSIONS, *discovered_models(getattr(self, "provider", None))):
+        for mv in (*self.MODEL_VERSIONS, *discovered_models(provider)):
             entry = mv._asdict()
             if not mv.discovered:
                 entry.pop("discovered")
@@ -1476,6 +1492,16 @@ class BaseProviderHelpers:
             entry["release_date"] = mv.release_date.isoformat() if mv.release_date else None
             entry["provider_extra"] = self.serialize_model_extra(mv)
             entry["selected_model"] = self.selected_model_value(mv)
+            # Use the registry version directly. Claude SDK slugs such as
+            # claude-opus-5-6 use dashes where price IDs use decimal points.
+            price = rates.get((mv.model, mv.version))
+            if price is None and not mv.discovered:
+                price = self.DEFAULT_FAMILY_PRICES.get(mv.model)
+            entry["input_price_usd_per_million"] = {
+                "standard": float(price.input_price) if price is not None else None,
+                "cached": float(price.cache_read_price) if price is not None else None,
+                "fast": None,
+            }
             if include_ui_messages and (message := getattr(mv.disable_reason, "ui_message", None)) is not None:
                 entry["disable_reason_ui_message"] = message
             entries.append(entry)

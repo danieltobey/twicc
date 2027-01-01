@@ -1262,6 +1262,53 @@ errors reproduced on the previous build.
   desktop and touch. Verified both layouts with simulated provider data
   in Chromium, including keyboard focus, touch, locks and startup states.
 
+#### F50 revision — estimate token impact at Apply or Send (Q38, approved 2026-12-31)
+
+1. Compare staged and applied settings in an existing chat. When a change
+   may affect consumption, automatically show one nonblocking warning above
+   the active Apply settings or Send button after the picker closes. Keep
+   a visible warning marker for hover, focus and tap. Preserve shortcuts,
+   send modes and drafts. Clear on revert, discard or successful submission.
+2. For the reread risks above, estimate a full reread from the latest measured
+   context, rounded for readability. Name the changed settings. Explain that
+   cache reuse is unknown and that this is possible input on the next model
+   request. Never present it as guaranteed additional usage, a quota charge
+   or the cost of pressing Apply. Combine risks without adding the same
+   context twice. If unavailable, explain the risk without a number.
+3. Explain effort or speed changes that affect reasoning or usage rates
+   separately without inventing output counts or multipliers. No warning
+   for a larger window alone, unchanged values or unrelated settings.
+4. Estimate the share of each full five-hour and weekly allowance for that
+   full uncached reread. Use the target input price and the provider’s observed
+   quota utilization relative to local API-equivalent spend in the same period.
+   Label the estimate approximate. External usage, caching and model mix can
+   change the result. Show unavailable for insufficient or stale data. Never
+   use context-window percentage as quota or imply this is a provider quote.
+5. No extra provider requests or new preference. Verify Claude and Codex
+   on desktop and touch, keyboard sending, late context updates, pending
+   changes, missing measurements and dismissal. Capture matched views.
+
+#### F50 revision — compare cache scenarios (Q39, approved 2026-12-31)
+
+For measured context, compare full cache reuse (all cached, zero fresh)
+with a full reread (all fresh, zero cached). Show each scenario’s estimated
+five-hour and weekly quota share using its corresponding input rate and
+the same snapshot. Omit unsupported numerical estimates. These are scenarios
+for existing context only. Switching models may prevent reuse. New input,
+output, tools and cache writes can add usage. Neither scenario is a bound
+on a turn. Preserve Q38 triggers, controls, privacy and send behaviour.
+
+The estimate uses context tokens × input rate per million ÷ 1,000,000
+× observed quota percentage ÷ local spend for that window. Use an exact
+cached model price when available, otherwise a shipped family rate for
+known entries. Treat unsupported Fast prices, a reset window, missing
+spend and readings aged 15 minutes or more as unavailable.
+
+Verified both providers with simulated Chromium sessions on desktop and
+360px touch. Checked separate quota rows, missing and stale evidence,
+live updates, dismissal, reversion and unchanged Apply and keyboard Send
+payloads. Pricing and quota tests used local fixtures only.
+
 ### F49. Context window selector in the composer *(fork)* — implemented 2026-12-20
 
 The current context size is hard to find or change while composing.
@@ -1903,5 +1950,7 @@ renumbered or reused (Daniel's rule, 2026-12-15).
   retained files and zero automatic deletions with disposable Git fixtures.
   No new setting. Batch removal approved.
 
+- ~~Q39~~ Approved fresh and cached token counts and quota shares for both full reuse and full reread.
+- ~~Q38~~ Approved the automatic nonblocking token estimate with a persistent marker and no extra confirmation. Include estimated quota percentages.
 - ~~Q37~~ Approved expanding Delete anyway to local changes, retained detached commits and verified stale rebase markers. No real removals authorized.
 - ~~Q36~~ Approved Delete anyway for ignored-only worktrees with an explicit loss warning. Supersedes Q28 and Q35 for this exception only.

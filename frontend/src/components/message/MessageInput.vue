@@ -53,6 +53,7 @@ import ComposerLinkDialog from './ComposerLinkDialog.vue'
 import AgentSettingsSummary from './AgentSettingsSummary.vue'
 import ContextUsageRing from './ContextUsageRing.vue'
 import AgentSettingsPopover from './AgentSettingsPopover.vue'
+import ComposerSettingsImpact from './ComposerSettingsImpact.vue'
 import CollapsedBar from './CollapsedBar.vue'
 import AsyncQuestions from './AsyncQuestions.vue'
 import { ASYNC_QUESTION_RECOVERY_NOTICE_KEY, ASYNC_QUESTION_RECOVERY_NOTICE, classifyAsyncQuestionSend, formatAsyncQuestionMessage, prepareAsyncQuestionSend } from '../../utils/asyncQuestions.js'
@@ -149,6 +150,7 @@ const settingsStore = useSettingsStore()
 const codeCommentsStore = useCodeCommentsStore()
 
 const settings = useSessionAgentSettings(toRef(props, 'sessionId'))
+const agentSettingsOpen = ref(false)
 const {
     selectedModel,
     selectedPermissionMode,
@@ -867,6 +869,12 @@ function focusTextarea(retries = 12) {
     if (!markdown.hasFocus() && retries > 0) {
         setTimeout(() => focusTextarea(retries - 1), 40)
     }
+}
+
+function focusAfterImpactDismiss() {
+    const button = document.getElementById(sendButtonId)
+    if (button && !button.disabled) button.focus()
+    else focusTextarea()
 }
 
 // Focus the composer now if already shown, else as soon as the accordion
@@ -2220,6 +2228,15 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
             @open-at="openAtFromButton"
         />
 
+        <ComposerSettingsImpact
+            v-if="session && hasUnappliedChanges && !isStarting"
+            :key="sessionId"
+            :session="session"
+            :settings="settings"
+            :visible="!agentSettingsOpen && !sendingLocked && !collapsed"
+            @keyboard-dismiss="focusAfterImpactDismiss"
+        />
+
         <div ref="toolbarRef" class="message-input-toolbar" :class="{ 'message-input-toolbar--compact': compactFormatting }">
             <ComposerMarkdownToolbar
                 :formatted="formattedReady"
@@ -2333,6 +2350,7 @@ defineExpose({ startSelectionCommentSend, selectionCommentSendPending, selection
                     :message-text="messageText"
                     :button-label="buttonLabel"
                     :sending-locked="sendingLocked"
+                    @visibility-change="agentSettingsOpen = $event"
                 />
 
                 <wa-button
